@@ -87,7 +87,24 @@ async function prepararCirculo(ruta, an, { lado = null, salida }) {
 }
 
 // 5) todo junto → [{ nombre, foto, lado, alias[] }] (las que no tienen foto utilizable se omiten sin romper el video)
-async function prepararPersonas(beats, { excluir = [], log = () => {}, conocidas = null } = {}) {
+// `carpetas`: [{ carpeta, alias[] }] personas con carpeta de clips (las aprobadas a mano, o las halladas por alias). Su círculo sale de su clip más claro
+// (edl/rostroDeCarpeta.js) antes que de Wikipedia: es la persona correcta seguro y no gasta la llamada de análisis. Una foto puesta a mano (sin .fuente.json) sigue mandando.
+function carpetaDePersona(nombre, carpetas) {
+  const n = normalizar(nombre), palabras = n.split(' ').filter(w => w.length >= 3);
+  for (const c of carpetas || []) {
+    const alias = [c.carpeta.replace(/_/g, ' '), ...(c.alias || [])].map(normalizar).filter(Boolean);
+    if (alias.includes(n)) return c.carpeta;
+    if (palabras.length === 1 && alias.some(a => a.split(' ').includes(palabras[0]))) return c.carpeta; // "Cookies" ↔ alias "cookies"
+    if (palabras.length > 1 && alias.some(a => a.split(' ').length === 1 && palabras.includes(a) && a.length >= 4)) return c.carpeta;
+  }
+  return null;
+}
+function fotoManual(nombre) {
+  const s = slug(nombre);
+  for (const ext of ['jpg', 'jpeg', 'png', 'webp']) { const f = path.join(DIR, `${s}.${ext}`); if (fs.existsSync(f) && !fs.existsSync(path.join(DIR, `${s}.fuente.json`))) return f; }
+  return null;
+}
+async function prepararPersonas(beats, { excluir = [], log = () => {}, conocidas = null, carpetas = null, deCarpeta = null } = {}) {
   // `conocidas`: personas con su NOMBRE COMPLETO ya extraído de la noticia ([{nombre, rol}]); así "Nawat" se busca como "Nawat Itsaragrisil" y no se gasta la llamada de detección.
   const ex = new Set(excluir.map(normalizar)), lista = Array.isArray(conocidas) && conocidas.length
     ? conocidas.filter(p => p && p.nombre && !normalizar(p.nombre).split(' ').some(w => ex.has(w))).slice(0, 6)
@@ -95,6 +112,16 @@ async function prepararPersonas(beats, { excluir = [], log = () => {}, conocidas
   let alterna = 0;
   for (const p of lista) {
     try {
+      const carp = !fotoManual(p.nombre) && carpetaDePersona(p.nombre, carpetas);
+      if (carp) {
+        const fc = (deCarpeta || require('./rostroDeCarpeta').fotoDeCarpeta)(carp, { salida: path.join(DIR, `${slug(p.nombre)}_cuadro.jpg`) });
+        if (fc) {
+          const lado = alterna++ % 2 ? 'der' : 'izq', c = await prepararCirculo(fc.ruta, { rostro: fc.rostro, mira: 'frente' }, { lado, salida: path.join(DIR, `${slug(p.nombre)}_circulo.jpg`) });
+          out.push({ nombre: p.nombre, rol: p.rol, foto: c.foto, lado: c.lado, alias: normalizar(p.nombre).split(' ').filter(w => w.length >= 4), fuente: fc.fuente });
+          log(`  ${p.nombre}: ${fc.fuente} · círculo ${c.lado}`); continue;
+        }
+        log(`  ${p.nombre}: su carpeta ${carp} no tiene un cuadro con su cara sola; se busca otra foto`);
+      }
       const f = await fotoDe(p);
       if (!f) { log(`  sin foto: ${p.nombre}`); continue; }
       const an = await analizarFoto(f.ruta);
@@ -123,4 +150,4 @@ function asignarPersonas(escenas, beats, personas) {
   return escenas;
 }
 
-module.exports = { detectarPersonas, buscarEnWikipedia, fotoDe, analizarFoto, prepararCirculo, prepararPersonas, asignarPersonas, slug, normalizar };
+module.exports = { carpetaDePersona, fotoManual, detectarPersonas, buscarEnWikipedia, fotoDe, analizarFoto, prepararCirculo, prepararPersonas, asignarPersonas, slug, normalizar };

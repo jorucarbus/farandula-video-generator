@@ -47,6 +47,7 @@ function sinNegro(ruta, ss) {
   // una vez, y queda guardado y respaldado. Lo ya etiquetado no gasta IA. --sin-indice-auto lo salta.
   if (!process.argv.includes('--sin-indice-auto') && !process.argv.includes('--sin-clips')) require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'biblioteca-indexar-nuevos.js'), carpeta], { stdio: 'inherit' });
   const canalPortada = arg('--canal', ''); let fotosPersonas = []; // fotos de las otras personas (círculos de la portada)
+  let carpetasDePersonas = []; // [{carpeta, alias}] de las otras personas: su círculo sale de su propia carpeta (edl/rostroDeCarpeta.js)
   const rEtiq = path.join(RAIZ, `${carpeta}.etiquetas.json`), rClips = path.join(RAIZ, `${carpeta}.clips.json`);
   const protagonista = arg('--protagonista', carpeta.replace(/_/g, ' '));
   // Los videos viven en Drive: solo se bajan los que este video va a usar (y se borran solos a las 48 h, salvo las carpetas recurrentes).
@@ -102,6 +103,7 @@ function sinNegro(ruta, ss) {
       }
       const manual = distrib && distrib.frases ? new Map(Object.entries(distrib.frases).map(([i, c]) => [Number(i), c]).filter(([i, c]) => Number.isInteger(i) && c)) : null;
       const otros = await CO.planificar({ manual, rotar: HT, asignar: process.argv.includes('--sin-gemini-otros') ? null : CO.elegirCarpetas, tiempos: V.map(v => ({ t0: v.t0, t1: v.t1 + 0.4 })), beats: g.beats, personas: aprob ? personasAprob : [...(g.personas || []).filter(p => !resueltas.some(r => r.nombre === p.nombre)), ...extra, ...aprendidos, ...resueltas], protagonista: [carpeta, protagonista], existentes: elecciones, carpetasLocales: locales, carpetasDrive: Object.keys(mapaDrive), cargar, indexar, log: m => console.log('OTROS: ' + m) });
+      carpetasDePersonas = (aprob ? personasAprob : [...extra, ...aprendidos, ...resueltas]).filter(p => p && p.carpeta).map(p => ({ carpeta: p.carpeta, alias: [...new Set([p.nombre, ...(p.alias || [])])] }));
       const porCarpeta = new Map(); for (const [id, c] of otros.carpetaDe) { if (!porCarpeta.has(c)) porCarpeta.set(c, []); porCarpeta.get(c).push(id); }
       for (const [c, ids] of otros.pools) for (const id of ids) { if (!porCarpeta.has(c)) porCarpeta.set(c, []); if (!porCarpeta.get(c).includes(id)) porCarpeta.get(c).push(id); } // pool de tomas de calidad de cada carpeta (cubren el tiempo de sus frases)
       for (const [c, ids] of porCarpeta) { // bajar de Drive solo esas tomas y medirlas
@@ -144,7 +146,7 @@ function sinNegro(ruta, ss) {
   if (!process.argv.includes('--sin-personas')) {
     try {
       const P2 = require('../edl/personas'), excluir = require('../edl/storyboard').REACCIONES.protagonista.alias.concat(protagonista.toLowerCase().split(' ')),
-        otras = await P2.prepararPersonas(g.beats, { excluir, log: m => console.log(m), conocidas: g.personas });
+        otras = await P2.prepararPersonas(g.beats, { excluir, log: m => console.log(m), conocidas: g.personas, carpetas: carpetasDePersonas });
       fotosPersonas = otras; P2.asignarPersonas(dir.escenas, g.beats, otras); console.log(`PERSONAS con foto: ${otras.map(p => p.nombre).join(', ') || 'ninguna'}`);
       // VS y apoyo: solo si la frase lo pide y hay fotos de las personas nombradas (la protagonista sale de su mejor cuadro de rostro, medido en local)
       if (!process.argv.includes('--sin-sociales')) {
