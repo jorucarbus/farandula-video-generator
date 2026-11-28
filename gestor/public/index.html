@@ -422,6 +422,9 @@ function panelDistribucion(p, j, caja) {
 }
 async function actualizarCrear() {
   try { trabajosCache = await api('/api/trabajos'); } catch { return; }
+  // Un video que espera aprobación y no tiene pestaña (creado desde otro lado, o la pestaña se cerró) se abre solo: si no, el guion quedaría imposible de leer.
+  if (typeof cAdoptado === 'undefined') window.cAdoptado = new Set();
+  for (const t of trabajosCache) if (t.estado === 'por aprobar' && t.etapas && !cAdoptado.has(t.id + '|' + t.creado) && !cPestanas.some(p => p.jobId === t.id && p.creado === t.creado)) { cAdoptado.add(t.id + '|' + t.creado); const vacia = cPestanas.length === 1 && !cPestanas[0].jobId ? cPestanas[0] : null; cNueva(t.id, t.titulo, t.creado); if (vacia) cCerrar(vacia); cGuardar(); }
   for (const p of cPestanas) if (p.jobId) pintarProgreso(p);
   pintarTabs();
   const espera = cPestanas.some(p => { const j = trabajosCache.find(t => t.id === p.jobId); return j && j.estado === 'por aprobar'; });
@@ -430,7 +433,7 @@ async function actualizarCrear() {
 setInterval(actualizarCrear, 2500);
 (async () => {
   let guardadas = []; try { guardadas = JSON.parse(leerLS('cPestanas') || '[]'); } catch {}
-  await actualizarCrear(); for (const g of guardadas) if (trabajosCache.some(t => t.id === g.jobId && t.creado === g.creado)) cNueva(g.jobId, g.titulo, g.creado);
+  await actualizarCrear(); for (const g of guardadas) if (!cPestanas.some(p => p.jobId === g.jobId && p.creado === g.creado) && trabajosCache.some(t => t.id === g.jobId && t.creado === g.creado)) cNueva(g.jobId, g.titulo, g.creado);
   if (!cPestanas.length) cNueva();
 })();
 
