@@ -146,7 +146,7 @@ function sinNegro(ruta, ss) {
   if (!process.argv.includes('--sin-personas')) {
     try {
       const P2 = require('../edl/personas'), excluir = require('../edl/storyboard').REACCIONES.protagonista.alias.concat(protagonista.toLowerCase().split(' ')),
-        otras = await P2.prepararPersonas(g.beats, { excluir, log: m => console.log(m), conocidas: g.personas, carpetas: carpetasDePersonas });
+        otras = await P2.prepararPersonas(g.beats, { excluir, log: m => console.log(m), conocidas: g.personas, carpetas: carpetasDePersonas, deInstagram: process.argv.includes('--sin-instagram') ? false : null, contexto: (g.hechos || []).slice(0, 2).map(h => h.texto).join(' ') });
       fotosPersonas = otras; P2.asignarPersonas(dir.escenas, g.beats, otras); console.log(`PERSONAS con foto: ${otras.map(p => p.nombre).join(', ') || 'ninguna'}`);
       // VS y apoyo: solo si la frase lo pide y hay fotos de las personas nombradas (la protagonista sale de su mejor cuadro de rostro, medido en local)
       if (!process.argv.includes('--sin-sociales')) {

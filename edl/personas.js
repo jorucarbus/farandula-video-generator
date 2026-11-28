@@ -104,7 +104,7 @@ function fotoManual(nombre) {
   for (const ext of ['jpg', 'jpeg', 'png', 'webp']) { const f = path.join(DIR, `${s}.${ext}`); if (fs.existsSync(f) && !fs.existsSync(path.join(DIR, `${s}.fuente.json`))) return f; }
   return null;
 }
-async function prepararPersonas(beats, { excluir = [], log = () => {}, conocidas = null, carpetas = null, deCarpeta = null } = {}) {
+async function prepararPersonas(beats, { excluir = [], log = () => {}, conocidas = null, carpetas = null, deCarpeta = null, deInstagram = null, contexto = '' } = {}) {
   // `conocidas`: personas con su NOMBRE COMPLETO ya extraído de la noticia ([{nombre, rol}]); así "Nawat" se busca como "Nawat Itsaragrisil" y no se gasta la llamada de detección.
   const ex = new Set(excluir.map(normalizar)), lista = Array.isArray(conocidas) && conocidas.length
     ? conocidas.filter(p => p && p.nombre && !normalizar(p.nombre).split(' ').some(w => ex.has(w))).slice(0, 6)
@@ -121,6 +121,15 @@ async function prepararPersonas(beats, { excluir = [], log = () => {}, conocidas
           log(`  ${p.nombre}: ${fc.fuente} · círculo ${c.lado}`); continue;
         }
         log(`  ${p.nombre}: su carpeta ${carp} no tiene un cuadro con su cara sola; se busca otra foto`);
+      }
+      // 3er recurso: su Instagram oficial (antes que Wikipedia, que con homónimos trae a otra persona). Una foto a mano sigue mandando.
+      if (deInstagram !== false && !fotoManual(p.nombre)) {
+        const fi = await (deInstagram || require('./fotoInstagram').fotoDeInstagram)(p, { log, contexto }).catch(() => null);
+        if (fi) {
+          const lado = fi.an.mira === 'frente' || !fi.an.mira ? (alterna++ % 2 ? 'der' : 'izq') : null, c = await prepararCirculo(fi.ruta, fi.an, { lado, salida: path.join(DIR, `${slug(p.nombre)}_circulo.jpg`) });
+          out.push({ nombre: p.nombre, rol: p.rol, foto: c.foto, lado: c.lado, alias: normalizar(p.nombre).split(' ').filter(w => w.length >= 4), fuente: fi.fuente });
+          log(`  ${p.nombre}: ${fi.fuente} · círculo ${c.lado}`); continue;
+        }
       }
       const f = await fotoDe(p);
       if (!f) { log(`  sin foto: ${p.nombre}`); continue; }
