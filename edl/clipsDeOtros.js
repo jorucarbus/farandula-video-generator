@@ -102,7 +102,7 @@ function puntuarToma(t, fraseToks) {
 
 // tiempos: [{ t0, t1 }] por frase (segundos reales de la voz). Con ellos, cada carpeta recibe un POOL de tomas de calidad suficientes para cubrir el tiempo de las frases que le tocan
 // (el ensamblador lo divide en tomas iguales). Devuelve además carpetaPorFrase (frase → carpeta) y pools (carpeta → ids en orden de preferencia).
-async function planificar({ asignar = null, beats, personas, protagonista = [], existentes = new Map(), carpetasLocales = [], carpetasDrive = [], cargar, indexar = null, maxPorPersona = 8, tiempos = null, log = () => {} }) {
+async function planificar({ asignar = null, manual = null, rotar = null, beats, personas, protagonista = [], existentes = new Map(), carpetasLocales = [], carpetasDrive = [], cargar, indexar = null, maxPorPersona = 8, tiempos = null, log = () => {} }) {
   const { ordenarPorCalidad, dividir } = require('./repartoTomas'), MAXC = 2.6; // toma de ≤ 2,6 s: con la transición no pasa de 3 s en pantalla
   const elecciones = new Map(), carpetaDe = new Map(), avisos = [], usadas = new Set(), carpetaPorFrase = new Map(), pools = new Map();
   const todas = [...new Set([...carpetasLocales, ...carpetasDrive])], libre = i => !elecciones.has(i) && (!existentes.has(i) || existentes.get(i).nivel === 'relacionada');
@@ -118,13 +118,15 @@ async function planificar({ asignar = null, beats, personas, protagonista = [], 
   }
   // 2) qué carpeta va en cada frase: 1 llamada a Gemini si hay 2+ candidatas; con 1 sola (o si falla), las frases que la nombran
   let asignadas = null;
-  if (asignar && cands.length >= 2) { try { asignadas = await asignar(beats, cands.map(c => ({ nombre: c.nombre, carpeta: c.carpeta, colectivo: c.colectivo }))); avisos.push(`Gemini repartió las frases entre ${cands.length} carpetas (1 llamada)`); } catch (e) { avisos.push(`no pude repartir con Gemini (${String(e.message).slice(0, 60)}); se usan las frases que nombran a cada persona`); } }
+  if (manual && manual.size) { asignadas = manual; avisos.push('reparto de frases por carpeta: el que aprobaste a mano'); } // lo aprobado a mano manda: no se le pregunta a Gemini
+  else if (asignar && cands.length >= 2) { try { asignadas = await asignar(beats, cands.map(c => ({ nombre: c.nombre, carpeta: c.carpeta, colectivo: c.colectivo }))); avisos.push(`Gemini repartió las frases entre ${cands.length} carpetas (1 llamada)`); } catch (e) { avisos.push(`no pude repartir con Gemini (${String(e.message).slice(0, 60)}); se usan las frases que nombran a cada persona`); } }
   // 3) por carpeta, las tomas de mejor calidad y relación con su frase
   for (const c of cands) {
     const frases = (asignadas && asignadas.size ? [...asignadas].filter(([, k]) => k === c.carpeta).map(([i]) => i).sort((x, y) => x - y) : c.porNombre).filter(libre).slice(0, maxPorPersona);
     // tiempo real de sus frases → cuántas tomas hacen falta (tomas parejas de ≤ MAXC) → pool de las mejores (calidad), para que el ensamblador cubra TODO el tiempo con su carpeta
     const T = tiempos ? frases.reduce((s, i) => s + Math.max(0, ((tiempos[i] || {}).t1 || 0) - ((tiempos[i] || {}).t0 || 0)), 0) : 0, necesarias = T ? dividir(T, MAXC).n + 1 : 4;
-    const pool = ordenarPorCalidad(c.tomas.map(t => t.id), c.calidad, { necesarias }).slice(0, necesarias + 2), enPool = new Set(pool);
+    const ordenadas = ordenarPorCalidad(c.tomas.map(t => t.id), c.calidad, { necesarias }); // rotación entre videos: primero las tomas que no se han usado en esta carpeta
+    const pool = (rotar ? rotar.rotar(c.carpeta, ordenadas) : ordenadas).slice(0, necesarias + 2), enPool = new Set(pool);
     if (frases.length && pool.length) { pools.set(c.carpeta, pool); for (const i of frases) carpetaPorFrase.set(i, c.carpeta); avisos.push(`${c.nombre}: ${frases.length} frase(s), ${T ? T.toFixed(1) + ' s' : 'sin tiempos'}; pool de ${pool.length} toma(s) de calidad ≥ ${require('./repartoTomas').MIN_CALIDAD()} (necesarias ${necesarias})`); }
     let puestas = 0;
     for (const i of frases) {

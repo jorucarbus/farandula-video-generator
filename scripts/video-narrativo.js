@@ -28,6 +28,7 @@ if (w.duracion + 0.8 > 74.05) console.log(`AVISO: la narración dura ${w.duracio
 let AUDIO_VIDEO = AUDIO;
 if (w.duracion < OBJETIVO_MIN) { const tmp = path.join(require('os').tmpdir(), `voz_${process.pid}.mp3`); require('child_process').execFileSync(process.env.FFMPEG_BIN || require('ffmpeg-static'), ['-y', '-loglevel', 'error', '-i', AUDIO, '-af', `apad=whole_dur=${OBJETIVO_MIN}`, '-c:a', 'libmp3lame', '-q:a', '2', tmp]); AUDIO_VIDEO = tmp; console.log(`MÍNIMO ${OBJETIVO_MIN} s: la voz dura ${w.duracion.toFixed(1)} s; se completa con ${(OBJETIVO_MIN - w.duracion).toFixed(1)} s de música/tomas`); }
 const carpeta = arg('--carpeta', 'Leidy_Alvarez');
+const HT = require('../edl/historialTomas'), rutaAClip = new Map(); // rotación de tomas entre videos: archivo → { carpeta, id }
 
 // Si el clip empieza en negro (fundido de entrada), se corre el inicio de la toma hasta el primer cuadro con imagen.
 function sinNegro(ruta, ss) {
@@ -82,6 +83,7 @@ function sinNegro(ruta, ss) {
       const indexar = async c => { require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'biblioteca-indexar-nuevos.js'), c], { stdio: 'inherit' }); };
       // además de las personas que listó la lectura, las que el guion nombra y tienen carpeta (p. ej. Kike Jav → Kike_Jav_Cuy)
       // Carpetas APROBADAS a mano (pestaña Crear video): solo esas, nada de adivinar ni de buscar en internet. Cada una conserva los nombres con que el guion nombra a la persona.
+      const distrib = arg('--distribucion', null) ? leerJ(arg('--distribucion'), null) : null; // reparto de frases por carpeta aprobado a mano
       const aprob = arg('--carpetas-aprobadas', null) ? leerJ(arg('--carpetas-aprobadas'), null) : null, regAprob = aprob ? require('../edl/aliasPersonas').cargar() : null;
       const personasAprob = aprob ? (aprob.otras || []).filter(o => o.carpeta && o.carpeta !== carpeta).map(o => { const base = o.carpeta.replace(/_/g, ' '); return { nombre: (o.nombres && o.nombres[0]) || base, carpeta: o.carpeta, alias: [...new Set([...(o.nombres || []), base, ...Object.keys(regAprob.alias).filter(a => regAprob.alias[a].carpeta === o.carpeta)])] }; }) : null;
       if (aprob) console.log('OTROS: carpetas aprobadas a mano: ' + (personasAprob.map(p => p.carpeta).join(', ') || 'ninguna'));
@@ -98,11 +100,13 @@ function sinNegro(ruta, ss) {
         const r = await AL.resolver(p.nombre, { carpetas: todasC, reg, excluir: excl, contexto: (g.hechos || []).slice(0, 3).map(h => h.texto).join(' ') });
         if (r.carpeta && r.carpeta !== carpeta) { resueltas.push({ nombre: p.nombre, carpeta: r.carpeta, alias: [p.nombre] }); console.log(`OTROS: "${p.nombre}" es ${r.carpeta} (${r.origen})`); }
       }
-      const otros = await CO.planificar({ asignar: process.argv.includes('--sin-gemini-otros') ? null : CO.elegirCarpetas, tiempos: V.map(v => ({ t0: v.t0, t1: v.t1 + 0.4 })), beats: g.beats, personas: aprob ? personasAprob : [...(g.personas || []).filter(p => !resueltas.some(r => r.nombre === p.nombre)), ...extra, ...aprendidos, ...resueltas], protagonista: [carpeta, protagonista], existentes: elecciones, carpetasLocales: locales, carpetasDrive: Object.keys(mapaDrive), cargar, indexar, log: m => console.log('OTROS: ' + m) });
+      const manual = distrib && distrib.frases ? new Map(Object.entries(distrib.frases).map(([i, c]) => [Number(i), c]).filter(([i, c]) => Number.isInteger(i) && c)) : null;
+      const otros = await CO.planificar({ manual, rotar: HT, asignar: process.argv.includes('--sin-gemini-otros') ? null : CO.elegirCarpetas, tiempos: V.map(v => ({ t0: v.t0, t1: v.t1 + 0.4 })), beats: g.beats, personas: aprob ? personasAprob : [...(g.personas || []).filter(p => !resueltas.some(r => r.nombre === p.nombre)), ...extra, ...aprendidos, ...resueltas], protagonista: [carpeta, protagonista], existentes: elecciones, carpetasLocales: locales, carpetasDrive: Object.keys(mapaDrive), cargar, indexar, log: m => console.log('OTROS: ' + m) });
       const porCarpeta = new Map(); for (const [id, c] of otros.carpetaDe) { if (!porCarpeta.has(c)) porCarpeta.set(c, []); porCarpeta.get(c).push(id); }
       for (const [c, ids] of otros.pools) for (const id of ids) { if (!porCarpeta.has(c)) porCarpeta.set(c, []); if (!porCarpeta.get(c).includes(id)) porCarpeta.get(c).push(id); } // pool de tomas de calidad de cada carpeta (cubren el tiempo de sus frases)
       for (const [c, ids] of porCarpeta) { // bajar de Drive solo esas tomas y medirlas
         const clipsC = leerJ(path.join(RAIZ, `${c}.clips.json`), []), ros = leerJ(path.join(RAIZ, `${c}.rostros.json`), {}), et = cargar(c).etiquetas, ruta = Object.fromEntries(clipsC.map(x => [x.id, x.ruta]));
+        for (const id of ids) if (ruta[id]) rutaAClip.set(ruta[id], { carpeta: c, id });
         const faltan = ids.filter(id => ruta[id] && !fs.existsSync(ruta[id]));
         if (faltan.length) { try { const h = await require('../edl/clipsDrive').asegurar(c, faltan, { log: m => console.log('  ' + m) }); console.log(`DRIVE: ${h.bajados} clip(s) de ${c} bajados`); } catch (e) { console.log('no pude bajar clips de ' + c + ':', String(e.message).slice(0, 120)); } }
         for (const id of ids) {
@@ -165,7 +169,8 @@ function sinNegro(ruta, ss) {
   // tiempo real que le toca a la protagonista (el resto es de otras carpetas) → cuántas tomas hacen falta → solo las de mejor calidad
   const calProt = (() => { try { return JSON.parse(fs.readFileSync(path.join(RAIZ, `${carpeta}.calidad.json`), 'utf8')); } catch { return {}; } })();
   const tProt = V.reduce((s, v, k) => s + (porBeatMontaje.has(k) ? 0 : Math.max(0, v.t1 + 0.4 - v.t0)), 0), necesariasProt = Math.min(40, Math.max(16, Math.ceil(tProt / 2.6) + 3));
-  const cand = etiquetas ? require('../edl/repartoTomas').ordenarPorCalidad(candidatosRelleno(Object.values(etiquetas).filter(t => t.rostro && rutaDe[t.id])), calProt, { necesarias: necesariasProt }) : []; await hidratar(cand.slice(0, necesariasProt)); // se bajan solo las que hacen falta
+  const cand = etiquetas ? HT.rotar(carpeta, require('../edl/repartoTomas').ordenarPorCalidad(candidatosRelleno(Object.values(etiquetas).filter(t => t.rostro && rutaDe[t.id])), calProt, { necesarias: necesariasProt })) : []; // las que no se han usado en videos anteriores, primero
+  if (etiquetas) for (const id of Object.keys(etiquetas)) if (rutaDe[id]) rutaAClip.set(rutaDe[id], { carpeta, id }); await hidratar(cand.slice(0, necesariasProt)); // se bajan solo las que hacen falta
   const lista = cand.filter(id => fs.existsSync(rutaDe[id])); // relleno con criterio: tomas donde sale ella (≤ 2 personas, rostro visible)
   const montaje = etiquetas && !process.argv.includes('--sin-montaje') ? { ids: lista, porBeat: porBeatMontaje, info: id => cfgClips[id] && !rutaDe[id] ? { ...cfgClips[id] } : ({ ruta: rutaDe[id], rostro: etiquetas[id].rostro, duracion: etiquetas[id].duracion, ...dimensiones(rutaDe[id]), caras: rostrosSerie[id] ? rostrosSerie[id].cuadros : null }) } : null;
   const relleno = etiquetas && !montaje ? { ids: lista, info: infoClip } : null;
@@ -184,7 +189,7 @@ function sinNegro(ruta, ss) {
   // REGLA: la protagonista no habla con la voz del narrador, solo reacciona; su boca solo se sincroniza donde el guion la CITA (comillas o beat.cita). --lipsync-total solo para pruebas.
   const citas = ventanasDeCitas(g.beats, palabras, V), voz = process.argv.includes('--lipsync-total') ? vozTotal : vozSoloEnCitas(vozTotal, citas, FPS);
   console.log(citas.length ? `CITAS (la protagonista habla): ${citas.map(c => c.t0.toFixed(1) + '-' + c.t1.toFixed(1) + 's').join(', ')}` : 'Sin citas: la protagonista solo reacciona (no hay sincronía labial).');
-  const { elementos, claves, avisos } = ensamblar(escenas, g.beats.slice(0, escenas.length), V, palabras, { ...cab, serieDe: process.argv.includes('--sin-rostros-locales') ? null : require('../edl/rostrosLocales').serieDensa, cola: hasta > V[V.length - 1].t1 + 0.9 ? { t0: V[V.length - 1].t1 + 0.4, t1: hasta } : null, proporcion: 0.30, clips: cfgClips, relleno, montaje, voz, ajustarSs: sinNegro, alias: require('../edl/storyboard').REACCIONES.protagonista.alias });
+  const { elementos, claves, avisos, rutasUsadas } = ensamblar(escenas, g.beats.slice(0, escenas.length), V, palabras, { ...cab, serieDe: process.argv.includes('--sin-rostros-locales') ? null : require('../edl/rostrosLocales').serieDensa, cola: hasta > V[V.length - 1].t1 + 0.9 ? { t0: V[V.length - 1].t1 + 0.4, t1: hasta } : null, proporcion: 0.30, clips: cfgClips, relleno, montaje, voz, ajustarSs: sinNegro, alias: require('../edl/storyboard').REACCIONES.protagonista.alias });
   if (avisos.length) console.log('AVISOS:', avisos.join(' | '));
   const subtitulos = crearSubtitulos({ palabras: palabras.filter(p => p.t0 < hasta), claves, w: 1080, h: 1920, estilo });
   const salida = arg('--salida', path.join(DM, 'lamina', 'video-narrativo.mp4'));
@@ -206,5 +211,7 @@ function sinNegro(ruta, ss) {
     } catch (e) { console.log('sin portada:', String(e.message).slice(0, 140)); }
   }
   await renderizar({ portada: portadaPng, duracion: hasta, audio: AUDIO_VIDEO, musica: fondo && fondo.listo, salida, estilo, subtitulos, elementos: elementos.filter(e => e.t0 < hasta), alCuadro: (i, n) => process.stdout.write(`\r${i}/${n}  `) });
+  // Rotación entre videos: lo que de verdad salió en pantalla se anota para que el próximo video (y el gemelo) use otras tomas hasta que se agote la carpeta.
+  try { const items = [...(rutasUsadas || [])].map(r => rutaAClip.get(r)).filter(Boolean); if (items.length && !process.argv.includes('--sin-historial')) { HT.registrar(items); console.log(`HISTORIAL: ${items.length} toma(s) anotadas para no repetirlas en el próximo video`); } } catch (e) { console.log('(no se pudo anotar el historial de tomas: ' + String(e.message).slice(0, 80) + ')'); }
   console.log(`\nLISTO ${salida} (${Math.round((Date.now() - ini) / 1000)} s, ${elementos.length} elementos)`);
 })().catch(e => { console.error('\nFALLO', e); process.exit(1); });

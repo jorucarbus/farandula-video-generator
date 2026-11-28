@@ -43,7 +43,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
   const idxEn = (k, ancla) => { const n = tokens(String(ancla))[0]; for (let i = V[k].desde; i < V[k].hasta; i++) if (tokens(palabras[i].palabra)[0] === n) return i; return V[k].desde; };
   const tPal = (k, ancla) => (ancla ? palabras[idxEn(k, ancla)].t0 : V[k].t0);
   const elementos = [], claves = new Set(), avisos = [], uso = new Map(), finClip = new Map(); // finClip: beat → segundo en que termina su clip real
-  let nMarca = 0;
+  let nMarca = 0; const rutasUsadas = new Set(); // archivos de clip que de verdad salieron en el montaje (para la rotación entre videos)
   const marca = (k, ancla) => { if (ancla) claves.add(idxEn(k, ancla)); };
   const cubre = [], tarjetas = [], pedidos = [], zoomsT = []; // zoomsT: segundos de las palabras clave (anclas de insignias, mapas y gráficos): ahí se da un golpe de zoom a la toma; // cubre: intervalos con una pieza PRINCIPAL en pantalla; tarjetas: solo las que van sobre el montaje; pedidos: clips que el director pidió para una frase
   const card = iv => { cubre.push(iv); tarjetas.push(iv); };
@@ -203,7 +203,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
         const ssF = cfg.ajustarSs ? Math.min(cfg.ajustarSs(info.ruta, ss), Math.max(ss, (info.duracion || USO_MAX_S) - dur - E.TRANS)) : ss;
         // Reencuadre: si una tarjeta tapa la parte baja del video mientras sale este tramo y la cara queda debajo, la toma se sube dentro de su tarjeta (sin círculo de por medio: las marcas van en coordenadas fijas)
         let enc = null; if (!marcas.length && info.caras && tarjetas.some(([a, b]) => a < cur + dur + E.TRANS && b > cur)) { enc = encuadreParaTarjeta(info.caras, info.ancho, info.alto, ssF, dur + E.TRANS); if (enc) avisos.push('reencuadre de la toma a los ' + cur.toFixed(1) + ' s (una tarjeta tapaba la cara)'); }
-        cortes.push({ clip: info.ruta, ss: ssF, t0: cur, t1: cur + dur, marcas, enc }); cur += dur;
+        cortes.push({ clip: info.ruta, ss: ssF, t0: cur, t1: cur + dur, marcas, enc }); rutasUsadas.add(info.ruta); cur += dur;
       }
       if (cortes.length) { // un resto mínimo se absorbe en la última toma; el montaje de este tramo termina donde termina el dato
         const ult = cortes[cortes.length - 1]; if (tr.b - ult.t1 > 0 && tr.b - ult.t1 < 0.5) ult.t1 = Math.min(tr.b, ult.t0 + MAXC);
@@ -230,7 +230,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
       }
     }
   }
-  return { elementos, claves, avisos };
+  return { elementos, claves, avisos, rutasUsadas };
 }
 
 module.exports = { ensamblar, SLOTS };

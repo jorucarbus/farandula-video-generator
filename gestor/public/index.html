@@ -320,7 +320,7 @@ function pintarFormulario(p) {
     chk(web, ' buscar contexto en internet', 'solo lo corroborado entra, como contexto opcional'),
     el('div', { className: 'fila' }, el('label', {}, 'Canal', canal), el('label', {}, 'Carpeta de clips (Drive)', carpeta), el('span', { className: 'chip gris', style: 'align-self:end', title: 'Lee las carpetas de Drive y elige la del artista más mencionado en la noticia' }, 'auto = detectar desde la noticia'), el('label', { style: 'flex-direction:row;align-items:center;gap:6px;margin-top:16px' }, gem, ' también el gemelo (canal hermano)')),
     chk(revG, ' aprobar el guion antes de grabar la voz', 'lo lees, lo editas y recién ahí sigue'),
-    chk(revC, ' aprobar las carpetas antes de renderizar', 'corriges o sumas carpetas para que no caigan tomas accidentales'),
+    chk(revC, ' aprobar las carpetas y la distribución por guion antes de renderizar', 'corriges o sumas carpetas y eliges qué carpeta pone las tomas de cada frase'),
     el('div', { className: 'fila' }, ir, el('span', { className: 'chip gris' }, 'usa Gemini y ElevenLabs: cuesta unos centavos por video')), msg));
 }
 
@@ -329,7 +329,7 @@ function etapasDe(j) {
   const hechas = j.fase || 0, items = [];
   (j.etapas || []).forEach((e, i) => {
     if (!e.vacia) items.push({ txt: e.titulo, est: i < hechas ? 'hecho' : (i === hechas && j.estado !== 'por aprobar' ? (j.estado === 'falló' ? 'fallo' : (j.estado === 'listo' ? 'hecho' : 'activo')) : 'espera') });
-    if (e.pausa) items.push({ txt: '✋ aprobar ' + (e.pausa === 'guion' ? 'guion' : 'carpetas'), est: j.estado === 'por aprobar' && i === hechas - 1 ? 'activo' : (i < hechas - 1 || (i === hechas - 1 && j.estado !== 'por aprobar') ? 'hecho' : 'espera') });
+    if (e.pausa) items.push({ txt: '✋ aprobar ' + ({ guion: 'guion', carpetas: 'carpetas', distribucion: 'distribución' }[e.pausa] || e.pausa), est: j.estado === 'por aprobar' && i === hechas - 1 ? 'activo' : (i < hechas - 1 || (i === hechas - 1 && j.estado !== 'por aprobar') ? 'hecho' : 'espera') });
   });
   items.push({ txt: 'Listo', est: j.estado === 'listo' ? 'hecho' : 'espera' });
   return items;
@@ -346,7 +346,7 @@ function pintarProgreso(p) {
   cuerpo.log.textContent = (j.log || '').trim() || '…'; cuerpo.log.scrollTop = cuerpo.log.scrollHeight;
   // paneles de aprobación: se crean UNA vez por pausa (si no, el refresco te borraría lo que estás escribiendo)
   const clave = j.estado === 'por aprobar' ? j.pausa : null;
-  if (p.claveAprob !== clave) { p.claveAprob = clave; cuerpo.aprobar.replaceChildren(); if (clave === 'guion') panelGuion(p, j, cuerpo.aprobar); else if (clave === 'carpetas') panelCarpetas(p, j, cuerpo.aprobar); }
+  if (p.claveAprob !== clave) { p.claveAprob = clave; cuerpo.aprobar.replaceChildren(); if (clave === 'guion') panelGuion(p, j, cuerpo.aprobar); else if (clave === 'carpetas') panelCarpetas(p, j, cuerpo.aprobar); else if (clave === 'distribucion') panelDistribucion(p, j, cuerpo.aprobar); }
   const fin = cuerpo.fin; fin.replaceChildren();
   if (j.estado === 'listo') fin.append(el('div', { className: 'fila' }, el('span', { className: 'chip ok' }, '✔ Listo'), el('button', { className: 'b p', textContent: 'Ver en Videos listos', onclick: () => pestana('videos') }), el('button', { className: 'b', textContent: '＋ Crear otro video', onclick: () => cNueva() })));
   if (j.estado === 'falló') fin.append(el('div', { className: 'msg' }, '✖ Falló. Mira el registro (abajo) para ver en qué paso; lo ya hecho (lectura, guion, voz) se reutiliza si vuelves a crearlo.'));
@@ -398,6 +398,26 @@ function panelCarpetas(p, j, caja) {
     const aprobar = el('button', { className: 'b p', textContent: 'Aprobar carpetas y seguir (voz + video)', onclick: ev => ocupado(ev.currentTarget, 'Aprobando…', () => api('/api/aprobar-carpetas', { id: j.id, carpetas: Object.fromEntries(videos.map(v => [v.ref.nombre, { protagonista: v.principal.value.trim(), otras: v.ref.otras.filter(x => x.cb.checked).map(x => x.carpeta) }])) })).catch(e => { msg.textContent = '⚠ ' + e.message; }) });
     caja.replaceChildren(el('div', { style: 'border:2px solid var(--amarillo);border-radius:10px;padding:10px' }, el('strong', {}, '✋ Aprueba las carpetas de clips'), el('div', { style: 'font-size:12px;color:var(--suave);margin:4px 0' }, 'Solo saldrán tomas de las carpetas marcadas. Las dudosas (⚠) llegan sin marcar: un nombre suelto puede ser otra persona.'), cuerpo,
       el('div', { className: 'fila' }, aprobar, el('button', { className: 'b r', textContent: 'Descartar', onclick: ev => ocupado(ev.currentTarget, 'Descartando…', () => api('/api/descartar-video', { id: j.id })).catch(e => { msg.textContent = '⚠ ' + e.message; }) })), msg));
+  }).catch(e => { caja.replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)); });
+}
+// Distribución por guion (como la app vieja): cada frase con la carpeta que pone sus tomas. Viene repartida; la cambias frase por frase.
+const COLORES_CARPETA = ['#0e8a5f', '#c98a00', '#7a4fd1', '#d1495b', '#2a7fba', '#8a6d3b'];
+function panelDistribucion(p, j, caja) {
+  caja.append(el('div', { className: 'vacio', style: 'padding:10px' }, 'Repartiendo las frases entre las carpetas…'));
+  api('/api/distribucion-pendiente?id=' + j.id).then(d => {
+    const bloques = [], msg = el('div', {});
+    const cuerpo = el('div', {}, ...d.videos.map(v => {
+      const color = c => COLORES_CARPETA[Math.max(0, v.carpetas.findIndex(x => x.carpeta === c)) % COLORES_CARPETA.length], selects = [], resumen = el('div', { className: 'fila', style: 'margin:4px 0' });
+      const contar = () => { resumen.replaceChildren(...v.carpetas.map(c => el('span', { className: 'chip', style: 'background:' + color(c.carpeta) }, c.nombre + ': ' + selects.filter(s => s.value === c.carpeta).length + ' frase(s)'))); };
+      const filas = v.frases.map(f => { const sel = el('select', { style: 'min-width:170px;border-left:6px solid ' + color(f.carpeta) }, ...v.carpetas.map(c => el('option', { value: c.carpeta, textContent: c.nombre + (c.carpeta === v.protagonista ? ' (principal)' : ''), selected: c.carpeta === f.carpeta })));
+        sel.onchange = () => { sel.style.borderLeft = '6px solid ' + color(sel.value); contar(); }; selects.push(sel); return el('div', { style: 'display:flex;gap:10px;align-items:center;padding:4px 0;border-bottom:1px solid var(--borde)' }, el('span', { style: 'color:var(--suave);width:26px;text-align:right' }, String(f.i + 1)), el('span', { style: 'flex:1;font-size:13px' }, f.frase), sel); });
+      contar(); bloques.push({ nombre: v.nombre, selects, frases: v.frases });
+      return el('div', { style: 'margin:12px 0' }, el('strong', {}, (v.canal || '') + ' · ' + (v.titulo || '')), el('div', { style: 'font-size:12px;color:var(--suave)' }, 'Reparto propuesto: ' + v.origen + '. Cambia la carpeta de cualquier frase.'), resumen, ...filas);
+    }));
+    caja.replaceChildren(el('div', { style: 'border:2px solid var(--amarillo);border-radius:10px;padding:10px' }, el('strong', {}, '✋ Aprueba la distribución por guion'), el('div', { style: 'font-size:12px;color:var(--suave);margin:4px 0' }, 'Cada frase se ilustra con tomas de la carpeta que elijas aquí; las tomas no se repiten hasta que se agotan las de esa carpeta.'), cuerpo,
+      el('div', { className: 'fila' },
+        el('button', { className: 'b p', textContent: 'Aprobar distribución y seguir (voz + video)', onclick: ev => ocupado(ev.currentTarget, 'Aprobando…', () => api('/api/aprobar-distribucion', { id: j.id, distribucion: Object.fromEntries(bloques.map(b => [b.nombre, Object.fromEntries(b.frases.map((f, k) => [String(f.i), b.selects[k].value]))])) })).catch(e => { msg.textContent = '⚠ ' + e.message; }) }),
+        el('button', { className: 'b r', textContent: 'Descartar', onclick: ev => ocupado(ev.currentTarget, 'Descartando…', () => api('/api/descartar-video', { id: j.id })).catch(e => { msg.textContent = '⚠ ' + e.message; }) })), msg));
   }).catch(e => { caja.replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)); });
 }
 async function actualizarCrear() {

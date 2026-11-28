@@ -139,3 +139,22 @@ test('propuestaCarpetas: la protagonista por nombre completo, el alias, y lo dud
   assert.strictEqual(por('La_Cukiss').segura, true); assert.strictEqual(por('Edwin_Mendozza').segura, false, 'nombre suelto: sin marcar');
   assert.deepStrictEqual(r.sinCarpeta, ['Jorge']);
 });
+
+test('distribución por guion: se propone frase por frase, se valida contra las carpetas aprobadas y se guarda', async () => {
+  const http = require('http'), S = require('../gestor/servidor'), DM = G.DM, n = 'zz-dist-' + process.pid, CO = require('../edl/clipsDeOtros');
+  const dir = path.join(DM, 'noticias', n); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'guion.json'), JSON.stringify({ canal: 'Chismex Picante', titulo: 'T', beats: [{ frase: 'Bella Cat ganó.' }, { frase: 'Cookies lloró.' }, { frase: 'Todos miraron.' }] }));
+  fs.writeFileSync(path.join(dir, 'carpetas.json'), JSON.stringify({ protagonista: { carpeta: 'Bella_Kath', nombres: ['Bella Cat'] }, otras: [{ carpeta: 'La_Cukiss', nombres: ['Cookies'] }] }));
+  const original = CO.elegirCarpetas; CO.elegirCarpetas = async () => new Map([[1, 'La_Cukiss']]);
+  const fases = [{ titulo: 'Distribución', pasos: [], pausa: 'distribucion' }, { titulo: 'Voz y video', pasos: [{ cmd: process.execPath, args: ['-e', '0'], titulo: 'paso' }] }];
+  const t = { id: 9500 + S.trabajos.length, titulo: 'Video: prueba', estado: 'por aprobar', pausa: 'distribucion', log: '', pasos: [], fases, fase: 1, nombres: [n], carpetaElegida: 'auto' }; S.trabajos.push(t);
+  const srv = http.createServer(S.app).listen(0), base = `http://127.0.0.1:${srv.address().port}`, post = async (u, c) => { const r = await fetch(base + u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(c) }); return { st: r.status, j: await r.json() }; };
+  try {
+    const d = await (await fetch(`${base}/api/distribucion-pendiente?id=${t.id}`)).json(), v = d.videos[0];
+    assert.deepStrictEqual(v.frases.map(f => f.carpeta), ['Bella_Kath', 'La_Cukiss', 'Bella_Kath'], 'lo que Gemini no reparte va a la principal'); assert.strictEqual(v.origen, 'Gemini');
+    assert.strictEqual((await post('/api/aprobar-distribucion', { id: t.id, distribucion: { [n]: { 0: 'Carpeta_Inventada' } } })).st, 400, 'solo carpetas aprobadas');
+    const a = await post('/api/aprobar-distribucion', { id: t.id, distribucion: { [n]: { 0: 'La_Cukiss' } } });
+    assert.strictEqual(a.st, 200); const g = JSON.parse(fs.readFileSync(path.join(dir, 'distribucion.json'), 'utf8'));
+    assert.deepStrictEqual(g.frases, { 0: 'La_Cukiss', 1: 'La_Cukiss', 2: 'Bella_Kath' }, 'lo editado manda; lo demás queda como se propuso');
+  } finally { srv.close(); CO.elegirCarpetas = original; }
+});

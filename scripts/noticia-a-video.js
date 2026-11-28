@@ -36,7 +36,7 @@ const log = (...a) => console.log(...a);
   if (desde) {
     if (!nombre) throw new Error('--desde necesita --nombre (la carpeta de este canal)');
     const o = path.join(DM, 'noticias', desde), d = carpetaTmp;
-    if (rehacer || !fs.existsSync(path.join(d, 'lectura.json'))) { if (!fs.existsSync(path.join(o, 'lectura.json'))) throw new Error(`--desde: no existe la lectura de "${desde}"`); fs.mkdirSync(d, { recursive: true }); fs.copyFileSync(path.join(o, 'lectura.json'), path.join(d, 'lectura.json')); log(`Lectura copiada de "${desde}" (gemelo)`); }
+    if (rehacer || !fs.existsSync(path.join(d, 'lectura.json'))) { if (!fs.existsSync(path.join(o, 'lectura.json'))) throw new Error(`--desde: no existe la lectura de "${desde}"`); fs.mkdirSync(d, { recursive: true }); { const lj = JSON.parse(fs.readFileSync(path.join(o, 'lectura.json'), 'utf8')); delete lj.encuadreAplicado; if (lj.cronicaBase) lj.cronica = lj.cronicaBase; fs.writeFileSync(path.join(d, 'lectura.json'), JSON.stringify(lj, null, 1)); } log(`Lectura copiada de "${desde}" (gemelo)`); }
     if (fs.existsSync(path.join(o, 'guion.json'))) evitar = JSON.parse(fs.readFileSync(path.join(o, 'guion.json'), 'utf8')).script;
   }
   if (ficha) log(`Ficha de canal: ${ficha.nombre}${ficha.sesgo ? ' (con sesgo propio)' : ''}${ficha.vozId ? ' (voz propia)' : ''}`);
@@ -71,6 +71,21 @@ const log = (...a) => console.log(...a);
     fs.writeFileSync(path.join(DM, 'noticias', nombre, 'lectura.json'), JSON.stringify(lectura, null, 1));
     log(`Lectura (${tipoReal}) → "${cr.titulo}" · crónica de ${contarPalabras(cr.cronica)} palabras`);
   } else log(`Lectura ya hecha (${nombre}); se reutiliza`);
+  // GEMELOS (--gemelos): cada video cuenta los MISMOS hechos desde una puerta de entrada distinta (encuadre). El primero toma el encuadre 1 y el gemelo el 2; cada uno re-escribe su
+  // propia crónica con el suyo (misma idea de la app vieja: "los grafos solo convierten esas crónicas a guiones"). Sin esto los dos guiones salían de la MISMA crónica y se parecían demasiado.
+  if (bandera('--gemelos') && !lectura.encuadreAplicado && lectura.acta) {
+    try {
+      const EN = require('../encuadres');
+      if (!lectura.encuadres) { lectura.encuadres = await EN.proponerDos(gemini, [lectura.acta], instruccionUsuario); log(`Encuadres para los gemelos: ${lectura.encuadres.encuadres.map(e => e.marco).join(' + ')}${lectura.encuadres.suficiente ? '' : ' (la noticia solo da para un ángulo honesto)'}`); }
+      const idx = desde ? 1 : 0, enc = lectura.encuadres.encuadres[idx];
+      if (enc && (desde || lectura.encuadres.encuadres.length >= 1)) {
+        if (!lectura.cronicaBase) lectura.cronicaBase = lectura.cronica;
+        lectura.cronica = await gemini.sintetizarCronica([lectura.acta], 'neutral', EN.instruccionPara(enc), instruccionUsuario); lectura.encuadreAplicado = enc.marco;
+        log(`Encuadre de este video: ${enc.marco} — ${enc.titulo}`);
+      } else lectura.encuadreAplicado = 'ninguno';
+      fs.writeFileSync(path.join(DM, 'noticias', nombre, 'lectura.json'), JSON.stringify(lectura, null, 1));
+    } catch (e) { log('Encuadres: no se pudieron aplicar (' + String(e.message).slice(0, 100) + '); los dos videos parten de la misma crónica'); }
+  }
   const dir = path.join(DM, 'noticias', nombre), fGuion = path.join(dir, 'guion.json'), fPal = path.join(dir, 'palabras.json');
   const cronica = typeof lectura.cronica === 'string' ? lectura.cronica : lectura.cronica.cronica;
 
@@ -198,7 +213,7 @@ const log = (...a) => console.log(...a);
     try { const p = require('child_process').spawnSync('python', [path.join(__dirname, 'rostros-clips.py'), carpeta], { stdio: 'inherit', cwd: RAIZ }); if (p.status !== 0) log('(rostros locales no disponibles: se usan los del modelo)'); } catch { log('(sin python: se usan los rostros del modelo)'); }
     try { correr('calidad-clips.js', [carpeta]); } catch (e) { log('(no se pudo medir la calidad: ' + e.message + ')'); } // mide los clips nuevos (gratis, reanuda: no repite los ya medidos)
   }
-  correr('video-narrativo.js', ['--guion', fGuion, '--palabras', fPal, '--audio', audio, '--carpeta', carpeta, '--canal', canal, '--sin-muneco', '--salida', salida, ...minimo, ...(excluirPortada.length ? ['--portada-excluir', excluirPortada.join(',')] : []), ...(aprobadas ? ['--carpetas-aprobadas', fAprob] : []), ...(ficha && ficha.tonoMusica !== 'auto' && !extra.includes('--tono') ? ['--tono', ficha.tonoMusica] : []), ...extra]);
+  correr('video-narrativo.js', ['--guion', fGuion, '--palabras', fPal, '--audio', audio, '--carpeta', carpeta, '--canal', canal, '--sin-muneco', '--salida', salida, ...minimo, ...(excluirPortada.length ? ['--portada-excluir', excluirPortada.join(',')] : []), ...(aprobadas ? ['--carpetas-aprobadas', fAprob] : []), ...(fs.existsSync(path.join(dir, 'distribucion.json')) ? ['--distribucion', path.join(dir, 'distribucion.json')] : []), ...(ficha && ficha.tonoMusica !== 'auto' && !extra.includes('--tono') ? ['--tono', ficha.tonoMusica] : []), ...extra]);
   // ---- 6) juez: una mirada barata (1 llamada, 1 imagen) a lo que se ve mal. Nunca rompe el flujo; --sin-juez lo salta.
   if (!bandera('--sin-juez') && !process.env.SIN_JUEZ) {
     try { await require('../edl/juezVideo').juzgar({ video: salida, guion: g, dir, minimo: objetivo.id === 'corto' ? 0 : 60, log }); }

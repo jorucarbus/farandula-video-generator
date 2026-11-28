@@ -145,7 +145,7 @@ app.post('/api/crear-video', async (req, res) => {
     const nombre = `gestor-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`;
     const tmpP = path.join(G.DM, 'tmp'); fs.mkdirSync(tmpP, { recursive: true }); const fPedido = path.join(tmpP, `pedido-${nombre}.json`);
     fs.writeFileSync(fPedido, JSON.stringify({ fuentes, instruccion: String(instruccion || '').slice(0, 400), web: Boolean(web) }));
-    const render = (n, c, ...extra) => node('noticia-a-video.js', ...extra, '--fuentes-json', fPedido, '--canal', c.nombre, '--carpeta', carpeta, '--nombre', n, ...(n === nombre ? [] : ['--desde', nombre]), '--salida', path.join(G.DM, 'renders', `${n}.mp4`));
+    const render = (n, c, ...extra) => node('noticia-a-video.js', ...extra, '--fuentes-json', fPedido, '--canal', c.nombre, '--carpeta', carpeta, '--nombre', n, ...(n === nombre ? [] : ['--desde', nombre]), ...(gemelo ? ['--gemelos'] : []), '--salida', path.join(G.DM, 'renders', `${n}.mp4`));
     // al final de cada video se sube a Drive: "para publicar" / subcarpeta de su canal (paso opcional: si falla, el video queda local y se reintenta con scripts/publicar-en-drive.js)
     const subir = (n, c) => ({ ...node('publicar-en-drive.js', n, '--canal', c.nombre), opcional: true, titulo: `Subir a Drive: para publicar / ${c.nombre}` });
     const hermano = gemelo ? canales.hermanoDe(canal) : null; if (gemelo && !hermano) throw new Error(`"${ficha.nombre}" no tiene canal hermano en canales.json`);
@@ -156,7 +156,7 @@ app.post('/api/crear-video', async (req, res) => {
     // Fases: guion (se detiene a que lo apruebes) → carpetas (se detiene a que las apruebes) → voz, render y subida. Cada aprobación se puede desmarcar: sin ellas corre de corrido, como antes.
     const revG = revisarGuion !== false, revC = revisarCarpetas !== false, fases = [];
     if (revG || revC) fases.push({ titulo: 'Guion', pasos: nombres.map((n, i) => render(n, canalesDe[i], '--hasta-guion')), pausa: revG ? 'guion' : null });
-    if (revC) fases.push({ titulo: 'Carpetas', pasos: [], pausa: 'carpetas' });
+    if (revC) fases.push({ titulo: 'Carpetas', pasos: [], pausa: 'carpetas' }, { titulo: 'Distribución', pasos: [], pausa: 'distribucion' });
     fases.push({ titulo: 'Voz y video', pasos });
     const t = encolar(titulo, fases[0].pasos, { fases, nombres, carpetaElegida: carpeta, canales: canalesDe.map(c => c.nombre) });
     ok(res, { id: t.id, creado: t.creado, salidas, nombres });
@@ -167,7 +167,7 @@ app.post('/api/crear-video', async (req, res) => {
 const leerJ = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const dirNoticia = n => path.join(G.DM, 'noticias', n);
 const contar = t => (String(t).match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length;
-function pendiente(id, pausa) { const t = trabajos.find(x => x.id === Number(id)); if (!t || !t.fases || t.estado !== 'por aprobar' || (pausa && t.pausa !== pausa)) throw new Error(pausa ? `ese trabajo no está esperando la aprobación de ${pausa === 'guion' ? 'su guion' : 'sus carpetas'}` : 'ese trabajo no está esperando aprobación'); return t; }
+function pendiente(id, pausa) { const t = trabajos.find(x => x.id === Number(id)); if (!t || !t.fases || t.estado !== 'por aprobar' || (pausa && t.pausa !== pausa)) throw new Error(pausa ? `ese trabajo no está esperando la aprobación de ${{ guion: 'su guion', carpetas: 'sus carpetas', distribucion: 'su distribución por guion' }[pausa] || pausa}` : 'ese trabajo no está esperando aprobación'); return t; }
 const seguir = t => { t.estado = 'en cola'; t.pausa = null; bombear(); };
 app.get('/api/guion-pendiente', (req, res) => {
   try {
@@ -197,7 +197,7 @@ app.post('/api/aprobar-guion', async (req, res) => {
 app.post('/api/rehacer-guion', (req, res) => {
   try {
     const t = pendiente(req.body.id, 'guion');
-    for (const n of t.nombres) for (const a of ['guion.json', 'puntaje.json', 'carpetas.json']) { try { fs.unlinkSync(path.join(dirNoticia(n), a)); } catch { /* ya no estaba */ } }
+    for (const n of t.nombres) for (const a of ['guion.json', 'puntaje.json', 'carpetas.json', 'distribucion.json']) { try { fs.unlinkSync(path.join(dirNoticia(n), a)); } catch { /* ya no estaba */ } }
     t.fase = 0; t.log += '\n↻ Escribiendo otra versión del guion\n'; seguir(t); ok(res, { id: t.id });
   } catch (e) { mal(res, e); }
 });
@@ -233,8 +233,42 @@ app.post('/api/aprobar-carpetas', async (req, res) => {
       escribir.push([path.join(dirNoticia(n), 'carpetas.json'), { protagonista: { carpeta: c.protagonista, nombres: nombresDe(c.protagonista) }, otras: otras.map(k => ({ carpeta: k, nombres: nombresDe(k) })), aprobado: new Date().toISOString() }]);
     }
     for (const [f, d] of escribir) fs.writeFileSync(f, JSON.stringify(d, null, 1));
+    t.propuestaDistribucion = null; // si cambiaron las carpetas, la propuesta de reparto se vuelve a calcular
     t.log += `\n✔ Carpetas aprobadas: ${escribir.map(([, d]) => d.protagonista.carpeta + (d.otras.length ? ' + ' + d.otras.map(o => o.carpeta).join(', ') : '')).join(' | ')}\n`; seguir(t);
     ok(res, { id: t.id });
+  } catch (e) { mal(res, e); }
+});
+
+// Distribución por guion: qué carpeta pone las tomas de cada frase. Propuesta: Gemini reparte las frases entre las carpetas APROBADAS (1 llamada barata, se guarda para no repetirla);
+// si falla, cada frase que nombra a una persona va a su carpeta y el resto a la principal. Se aprueba frase por frase, como en la app vieja.
+const nombreDeCarpeta = (c, nombres) => (nombres && nombres[0]) || c.replace(/_/g, ' ');
+async function distribucionDe(t, n) {
+  t.propuestaDistribucion = t.propuestaDistribucion || {}; if (t.propuestaDistribucion[n]) return t.propuestaDistribucion[n];
+  const g = leerJ(path.join(dirNoticia(n), 'guion.json')) || { beats: [] }, ap = leerJ(path.join(dirNoticia(n), 'carpetas.json')) || {}, CO = require('../edl/clipsDeOtros');
+  const prot = ap.protagonista || {}, todas = [prot, ...(ap.otras || [])].filter(x => x && x.carpeta).map(x => ({ carpeta: x.carpeta, nombres: x.nombres || [], nombre: nombreDeCarpeta(x.carpeta, x.nombres) }));
+  const frases = (g.beats || []).map((b, i) => ({ i, frase: b.frase, carpeta: prot.carpeta }));
+  let origen = 'todas con la principal';
+  if (todas.length >= 2) {
+    let mapa = null; try { mapa = await CO.elegirCarpetas(g.beats, todas.map(x => ({ nombre: x.nombre, carpeta: x.carpeta, colectivo: false }))); origen = 'Gemini'; } catch { mapa = null; }
+    if (!mapa || !mapa.size) { mapa = new Map(); origen = 'por los nombres de cada frase'; for (const o of todas.slice(1)) { const alias = [o.nombre, ...o.nombres]; for (const a of alias) for (const i of CO.frasesQueLaNombran(g.beats, a, { min: 3 })) if (!mapa.has(i)) mapa.set(i, o.carpeta); } }
+    for (const f of frases) if (mapa.has(f.i)) f.carpeta = mapa.get(f.i);
+  }
+  return (t.propuestaDistribucion[n] = { nombre: n, canal: g.canal, titulo: g.titulo, protagonista: prot.carpeta, carpetas: todas.map(x => ({ carpeta: x.carpeta, nombre: x.nombre })), frases, origen });
+}
+app.get('/api/distribucion-pendiente', async (req, res) => {
+  try { const t = pendiente(req.query.id, 'distribucion'); ok(res, { id: t.id, titulo: t.titulo, videos: await Promise.all(t.nombres.map(n => distribucionDe(t, n))) }); } catch (e) { mal(res, e); }
+});
+// distribucion: { nombre: { "0": "Carpeta", "1": "Carpeta", … } } (índice de frase, desde 0)
+app.post('/api/aprobar-distribucion', async (req, res) => {
+  try {
+    const t = pendiente(req.body.id, 'distribucion'), pedido = req.body.distribucion || {}, escribir = [];
+    for (const n of t.nombres) {
+      const base = await distribucionDe(t, n), validas = new Set(base.carpetas.map(c => c.carpeta)), dado = pedido[n] || {}, frases = {};
+      for (const f of base.frases) { const c = dado[String(f.i)] !== undefined ? dado[String(f.i)] : f.carpeta; if (!validas.has(c)) throw new Error(`la frase ${f.i + 1} de ${n} apunta a una carpeta que no está aprobada: "${c}"`); frases[f.i] = c; }
+      escribir.push([path.join(dirNoticia(n), 'distribucion.json'), { frases, aprobado: new Date().toISOString() }]);
+    }
+    for (const [f, d] of escribir) fs.writeFileSync(f, JSON.stringify(d, null, 1));
+    t.log += '\n✔ Distribución por guion aprobada\n'; seguir(t); ok(res, { id: t.id });
   } catch (e) { mal(res, e); }
 });
 
