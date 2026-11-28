@@ -100,3 +100,24 @@ test('reemplazar-render: reemplaza solo si el nuevo existe y no está vacío; gu
   assert.strictEqual(fs.statSync(path.join(d, 'v.mp4')).size, 60000); assert.strictEqual(fs.readFileSync(path.join(d, 'v.anterior.mp4'), 'utf8'), 'viejo');
   assert.strictEqual(fs.readFileSync(path.join(d, 'v.portada.jpg'), 'utf8'), 'p'); assert.ok(!fs.existsSync(path.join(d, 'v.rerender.mp4')));
 });
+
+test('aprobar el guion: el trabajo espera, se puede leer, aprobar sin cambios (encola voz+render), rehacer o descartar', async () => {
+  const http = require('http'), S = require('../gestor/servidor'), DM = G.DM, n = 'zz-guion-' + process.pid;
+  const g = { canal: 'Chismex Picante', titulo: 'T', script: 'Una frase de prueba. Otra frase más para el guion.', palabras: 9, control: { datosCubiertosPct: 80, faltan: ['dato x'], posiblesInventos: [] }, cambiosRevision: [] };
+  const f = path.join(DM, 'noticias', n, 'guion.json'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(g)); fs.writeFileSync(path.join(path.dirname(f), 'puntaje.json'), '{}');
+  const pasoFinal = { cmd: process.execPath, args: ['-e', '0'], titulo: 'voz y render' }, paso1 = [{ cmd: process.execPath, args: ['-e', '0'], titulo: 'guion' }];
+  const nuevoPendiente = () => { const t = { id: 9000 + S.trabajos.length, titulo: 'Guion: prueba', estado: 'por aprobar', log: '', pasos: paso1, estadoFinal: 'por aprobar', espera: { titulo: 'Video: prueba', pasos: [pasoFinal], paso1, nombres: [n] } }; S.trabajos.push(t); return t; };
+  const srv = http.createServer(S.app).listen(0), base = `http://127.0.0.1:${srv.address().port}`, post = async (u, c) => { const r = await fetch(base + u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(c) }); return { st: r.status, j: await r.json() }; };
+  try {
+    const t = nuevoPendiente(), lista = await (await fetch(base + '/api/trabajos')).json(), vista = lista.find(x => x.id === t.id);
+    assert.strictEqual(vista.porAprobar, true); assert.strictEqual(vista.espera, undefined, 'no se filtra la cola interna al navegador');
+    const d = await (await fetch(`${base}/api/guion-pendiente?id=${t.id}`)).json();
+    assert.strictEqual(d.guiones[0].script, g.script); assert.deepStrictEqual(d.guiones[0].faltan, ['dato x']);
+    const antes = S.trabajos.length, a = await post('/api/aprobar-guion', { id: t.id, guiones: { [n]: g.script } });
+    assert.strictEqual(a.st, 200); assert.strictEqual(a.j.editados, 0); assert.strictEqual(t.estado, 'aprobado'); assert.strictEqual(S.trabajos.length, antes + 1, 'se encola la voz y el render');
+    assert.strictEqual((await post('/api/aprobar-guion', { id: t.id, guiones: {} })).st, 400, 'no se aprueba dos veces');
+    const t2 = nuevoPendiente(), r = await post('/api/rehacer-guion', { id: t2.id });
+    assert.strictEqual(r.st, 200); assert.strictEqual(t2.estado, 'reemplazado'); assert.ok(!fs.existsSync(f), 'el guion viejo se borra para escribir otro');
+    const t3 = nuevoPendiente(); assert.strictEqual((await post('/api/descartar-guion', { id: t3.id })).st, 200); assert.strictEqual(t3.estado, 'descartado');
+  } finally { srv.close(); }
+});

@@ -85,8 +85,12 @@ const log = (...a) => console.log(...a);
     if ((pedido.web || bandera('--web')) && !lectura.contextoWeb) {
       try {
         const inv = await require('../edl/investigarHechos').investigarHechos(lectura.hechos, { tema: lectura.cronica.titulo || '', personas: lectura.acta.personas || [] });
-        lectura.contextoWeb = inv.nuevos.map(n => n.texto); lectura.contextoCitas = inv.citas; lectura.contextoApartado = inv.apartados || [];
-        lectura.hechos = [...lectura.hechos, ...inv.nuevos.map(n => (n.confirmado ? { texto: n.texto } : { texto: n.texto, confirmado: false }))];
+        lectura.contextoCitas = inv.citas; lectura.contextoApartado = inv.apartados || [];
+        // Solo lo corroborado entra, y como contexto OPCIONAL (el guion no está obligado a usarlo). Lo no corroborado queda apartado: antes se colaba con "supuestamente" y mezcló programas de nombre parecido.
+        const sinCorroborar = inv.nuevos.filter(n => !n.confirmado); lectura.contextoApartado = [...lectura.contextoApartado, ...sinCorroborar.map(n => ({ ...n, motivo: 'sin corroborar' }))];
+        inv.nuevos = inv.nuevos.filter(n => n.confirmado);
+        lectura.contextoWeb = inv.nuevos.map(n => n.texto); // lo que valida invenciones: solo lo corroborado
+        lectura.hechos = [...lectura.hechos, ...inv.nuevos.map(n => ({ texto: n.texto, contexto: true }))];
         fs.writeFileSync(path.join(dir, 'lectura.json'), JSON.stringify(lectura, null, 1));
         log(`Contexto de internet: +${inv.nuevos.length} dato(s) con fuente${(inv.apartados || []).length ? `, ${inv.apartados.length} sensible(s) apartado(s) (no entran al guion)` : ''}`);
         inv.avisos.forEach(a => log('  contexto:', a));
@@ -162,7 +166,7 @@ const log = (...a) => console.log(...a);
   if (!carpeta || carpeta === 'auto') { // detección automática: la persona de la noticia que tiene carpeta en Drive (la más mencionada)
     const A = require('../edl/carpetaAuto'); let nombres;
     try { nombres = Object.keys(await require('../drive').obtenerCarpetasFamosos()); } catch (e) { throw new Error('No pude leer las carpetas de Drive para detectar al artista (' + String(e.message).slice(0, 80) + '). Elige la carpeta a mano.'); }
-    const r = A.elegir(lectura, nombres);
+    const r = A.elegir(lectura, nombres, { alias: require('../edl/aliasPersonas').cargar().alias });
     if (!r) throw new Error(`No encontré en Drive una carpeta para ninguna de las personas de la noticia (${(lectura.acta.personas || []).join(', ') || 'ninguna'}). Elige la carpeta a mano; la lectura y el guion ya hechos se reutilizan.`);
     carpeta = r.carpeta; log(`CARPETA automática: ${carpeta} (por "${r.persona}", coincidencia ${r.confianza}, ${r.menciones} menciones${r.otras.length ? '; otras posibles: ' + r.otras.map(o => o.carpeta).join(', ') : ''})`);
   }

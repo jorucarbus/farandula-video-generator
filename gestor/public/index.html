@@ -80,6 +80,7 @@
         <span class="chip gris" style="align-self:end" title="Lee las carpetas de Drive y elige la del artista más mencionado en la noticia">auto = detectar desde la noticia</span>
         <label style="flex-direction:row;align-items:center;gap:6px;margin-top:16px"><input type="checkbox" id="cGemelo"> también el gemelo (canal hermano)</label>
       </div>
+      <div class="fila"><label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="cRevisar" checked> revisar el guion antes de grabar la voz y renderizar <span class="chip gris">se detiene con el guion escrito; lo apruebas o lo editas en Trabajos</span></label></div>
       <div class="fila"><button class="b p" id="cIr">Crear video</button><span class="chip gris">usa Gemini y ElevenLabs: cuesta unos centavos por video</span></div>
       <div id="cMsg"></div>
     </div>
@@ -272,7 +273,7 @@ $('#visor').addEventListener('close', () => $('#visorVideo').pause());
 // ---------------------------------------------------------------- crear video
 $('#cIr').onclick = async () => {
   const m = $('#cMsg'); m.replaceChildren();
-  try { const r = await api('/api/crear-video', { fuentes: $('#cFuentes').value, instruccion: $('#cInstr').value.trim(), web: $('#cWeb').checked, canal: $('#cCanal').value, carpeta: $('#cCarpeta').value.trim() || 'auto', gemelo: $('#cGemelo').checked }); m.append(el('div', { className: 'msg' }, `Trabajo #${r.id} en marcha: ${r.salidas.join(', ')}. Tarda unos minutos; míralo en Trabajos y luego en Videos listos.`)); }
+  try { const r = await api('/api/crear-video', { fuentes: $('#cFuentes').value, instruccion: $('#cInstr').value.trim(), web: $('#cWeb').checked, canal: $('#cCanal').value, carpeta: $('#cCarpeta').value.trim() || 'auto', gemelo: $('#cGemelo').checked, revisarGuion: $('#cRevisar').checked }); m.append(el('div', { className: 'msg' }, r.revisar ? `Trabajo #${r.id}: escribiendo el guion (${r.salidas.join(', ')}). Cuando termine aparece en Trabajos para que lo apruebes o lo edites; recién ahí se graba la voz y se renderiza.` : `Trabajo #${r.id} en marcha: ${r.salidas.join(', ')}. Tarda unos minutos; míralo en Trabajos y luego en Videos listos.`)); }
   catch (e) { m.append(el('div', { className: 'msg' }, '⚠ ' + e.message)); }
 };
 
@@ -324,7 +325,34 @@ async function cargarPapelera() {
 async function cargarTrabajos() {
   const c = $('#listaTrabajos'); const l = await api('/api/trabajos'); c.replaceChildren();
   if (!l.length) c.append(el('div', { className: 'vacio' }, 'Sin trabajos todavía.'));
-  for (const t of l) c.append(el('div', { className: 'panel trabajo' }, el('strong', {}, `#${t.id} ${t.titulo} `), el('span', { className: 'chip ' + ({ listo: 'ok', falló: 'no', corriendo: 'med' }[t.estado] || 'gris') }, t.estado), el('pre', {}, t.log.trim() || '…')));
+  for (const t of l) {
+    if (t.porAprobar) { c.append(panelAprobar(t)); continue; }
+    c.append(el('div', { className: 'panel trabajo' }, el('strong', {}, `#${t.id} ${t.titulo} `), el('span', { className: 'chip ' + ({ listo: 'ok', falló: 'no', corriendo: 'med' }[t.estado] || 'gris') }, t.estado), el('pre', {}, t.log.trim() || '…')));
+  }
+}
+// Guion por aprobar: el panel se crea UNA vez y se reutiliza en cada refresco (si no, la lista se repinta cada 3 s y te borraría lo que estás escribiendo).
+const panelesGuion = new Map();
+function panelAprobar(t) {
+  if (panelesGuion.has(t.id)) return panelesGuion.get(t.id);
+  const caja = el('div', { className: 'panel trabajo', style: 'border:2px solid var(--acento,#d9a400)' }, el('strong', {}, `#${t.id} ${t.titulo} `), el('span', { className: 'chip med' }, 'por aprobar'), el('div', { className: 'vacio' }, 'Cargando el guion…'));
+  panelesGuion.set(t.id, caja);
+  api('/api/guion-pendiente?id=' + t.id).then(d => {
+    const editores = {}, cuerpo = el('div', {});
+    for (const g of d.guiones) {
+      const ta = el('textarea', { rows: 12, style: 'width:100%;resize:vertical;font-size:15px;line-height:1.45', value: g.script }); editores[g.nombre] = ta;
+      const cuenta = el('span', { className: 'chip gris' }), act = () => { const n = (ta.value.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length; cuenta.textContent = n + ' palabras · ~' + Math.round(n / 2.7) + ' s de voz'; }; ta.oninput = act; act();
+      const avisos = [g.faltan.length ? 'No cubre: ' + g.faltan.join(' | ') : '', g.posiblesInventos.length ? '⚠ Posibles invenciones: ' + g.posiblesInventos.join(', ') : ''].filter(Boolean);
+      cuerpo.append(el('div', { style: 'margin:10px 0' }, el('div', { className: 'fila', style: 'margin:0 0 4px' }, el('strong', {}, g.canal + ' · ' + (g.titulo || '')), cuenta, g.cambiosRevision ? el('span', { className: 'chip gris' }, g.cambiosRevision + ' ajuste(s) del revisor') : ''), ta, ...avisos.map(a => el('div', { style: 'font-size:12px;color:var(--suave);margin-top:3px' }, a))));
+    }
+    const msg = el('div', {});
+    const accion = (url, cuerpoPeticion, ok) => async ev => { ev.target.disabled = true; try { await api(url, cuerpoPeticion()); panelesGuion.delete(t.id); msg.textContent = ok; cargarTrabajos(); } catch (e) { msg.textContent = '⚠ ' + e.message; ev.target.disabled = false; } };
+    caja.replaceChildren(el('strong', {}, `#${t.id} ${t.titulo} `), el('span', { className: 'chip med' }, 'por aprobar'), el('div', { style: 'font-size:12px;color:var(--suave);margin:4px 0' }, 'Lee el guion, corrígelo si hace falta y apruébalo. Hasta entonces no se gasta ElevenLabs ni se renderiza.'), cuerpo,
+      el('div', { className: 'fila' },
+        el('button', { className: 'b p', textContent: 'Aprobar y seguir (voz + video)', onclick: accion('/api/aprobar-guion', () => ({ id: t.id, guiones: Object.fromEntries(Object.entries(editores).map(([n, ta]) => [n, ta.value])) }), 'Aprobado: sigue la voz y el render.') }),
+        el('button', { className: 'b', textContent: 'Escribir otra versión', title: 'Vuelve a escribir el guion con Gemini (la lectura de la noticia se conserva)', onclick: accion('/api/rehacer-guion', () => ({ id: t.id }), 'Escribiendo otra versión…') }),
+        el('button', { className: 'b', textContent: 'Descartar', onclick: accion('/api/descartar-guion', () => ({ id: t.id }), 'Descartado.') })), msg);
+  }).catch(e => { caja.append(el('div', { className: 'msg' }, '⚠ ' + e.message)); panelesGuion.delete(t.id); });
+  return caja;
 }
 $('#bResp').onclick = async () => { $('#bResp').disabled = true; try { const r = await api('/api/respaldar', {}); mensaje(`Índice respaldado en Drive: ${r.carpetas} carpetas, ${r.subidos} archivos subidos${r.traidos ? `, ${r.traidos} entradas traídas de Drive` : ''}.`); } catch (e) { mensaje('⚠ ' + e.message); } $('#bResp').disabled = false; };
 setInterval(() => { if (!$('#t-trabajos').classList.contains('oculto')) cargarTrabajos(); }, 3000);

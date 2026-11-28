@@ -34,18 +34,40 @@ async function extraerHechos(material, { llamar = null } = {}) {
 const PICANTE = `TONO (importante): cuenta la noticia con chisme y gancho, como una amiga que se la cuenta a otra: frases cortas, preguntas al espectador, ironía suave, énfasis en lo más jugoso de los DATOS. NO suenes a periódico.
 PARA LLENAR ESPACIO no inventes: vuelve sobre los mismos DATOS desde otro ángulo (el contraste, el antes y el después, la cuenta regresiva, lo que significa, la pregunta que deja) o háblale al espectador.
 PROHIBIDO: agregar hechos, intenciones, motivos, reacciones, resultados, citas o cifras que no estén en los DATOS; decir qué hará, piensa o siente alguien si los DATOS no lo dicen; metáforas que afirmen algo nuevo (p. ej. que alguien va a quitarle algo a otra persona). Una cita textual se copia tal cual y puede acortarse a su frase más fuerte (máximo 20 palabras).
+RITMO (lo que hace que se vea hasta el final): frases cortas, casi todas de 6 a 14 palabras y NINGUNA de más de 20; una idea por frase, sin cadenas de subordinadas ni gerundios encadenados; alterna con alguna frase de 3 a 5 palabras para dar golpe. Abre con el dato más fuerte o una pregunta que enganche (nada de titular genérico ni frases de efecto vacías). Ordena por lo más jugoso, no por el orden en que llegaron los datos.
+CIERRE: remata sobre lo que acaba de pasar (giro, contraste o pregunta abierta). PROHIBIDO cerrar o rellenar con fechas, edades, año o lugar de nacimiento, estudios o títulos de alguien: eso no es chisme. Tampoco los metas en el medio salvo que los DATOS OBLIGATORIOS los traigan.
+NOMBRES: el programa, evento o grupo se llama EXACTAMENTE como en la crónica; no lo cambies ni lo mezcles con otro de nombre parecido.
 FORMATO: fechas y cifras con dígitos (26 de noviembre, 12 de diciembre, 0,99 dólares), no en letras.`;
 
 // corto = canal de ~30 s: no caben todos los datos, así que se pide elegir los más fuertes (y solo afirmar esos).
 function bloqueMaterial(cronica, hechos, nota = '', { corto = false } = {}) {
   const titulo = corto ? 'DATOS DISPONIBLES (el guion es MUY corto: elige los 4 o 5 más fuertes y llamativos; no hace falta usarlos todos; son lo único que puedes afirmar)' : 'DATOS OBLIGATORIOS (TODOS deben aparecer en el guion; son lo único que puedes afirmar)';
-  return `${cronica}\n\n=== ${titulo} ===\n${hechos.map((h, i) => `${i + 1}. ${h.texto}${h.confirmado === false ? ' [NO CONFIRMADO: cuéntalo como versión, no como hecho]' : ''}`).join('\n')}\n=== FIN DE LOS DATOS ===\n\n=== PAUTA DE TONO ===\n${PICANTE}\n=== FIN DE LA PAUTA ===${nota ? `\n\n${nota}` : ''}`;
+  const linea = (h, i) => `${i + 1}. ${h.texto}${h.confirmado === false ? ' [NO CONFIRMADO: cuéntalo como versión, no como hecho]' : ''}`;
+  const base = hechos.map((h, i) => ({ h, i })).filter(x => !x.h.contexto), ctx = hechos.map((h, i) => ({ h, i })).filter(x => x.h.contexto);
+  // El contexto de internet es OPCIONAL: antes entraba con los datos obligatorios y el guion se llenaba de antecedentes (dónde nació, qué estudió, fechas).
+  const opcional = ctx.length ? `
+
+=== CONTEXTO OPCIONAL (de internet; usa como mucho 1 o 2 si de verdad suben el chisme; si no, IGNÓRALO; nunca para cerrar el video) ===
+${ctx.map(x => linea(x.h, x.i)).join('\n')}
+=== FIN DEL CONTEXTO ===` : '';
+  return `${cronica}
+
+=== ${titulo} ===
+${base.map(x => linea(x.h, x.i)).join('\n')}
+=== FIN DE LOS DATOS ===${opcional}
+
+=== PAUTA DE TONO ===
+${PICANTE}
+=== FIN DE LA PAUTA ===${nota ? `
+
+${nota}` : ''}`;
 }
 
 // ¿Qué datos del hecho aparecen en el guion? Un dato cuenta como cubierto si al menos el 60 % de sus palabras clave (cifras y palabras de 5+ letras,
 // comparadas por sus primeras 5 letras para tolerar conjugaciones) están en el guion. Sin modelo, determinista.
 function cobertura(script, hechos) {
   const enGuion = new Set(clave(script)), faltan = [];
+  hechos = hechos.filter(h => !h.contexto); // el contexto de internet es opcional: no cuenta como dato faltante
   hechos.forEach((h, i) => { const k = clave(h.texto); if (k.length && k.filter(w => enGuion.has(w)).length / k.length < 0.6) faltan.push({ n: i + 1, texto: h.texto }); });
   return { total: hechos.length, faltan, pct: hechos.length ? (hechos.length - faltan.length) / hechos.length : 1 };
 }
@@ -89,6 +111,16 @@ function relleno(script, hechos) {
   return partir(script).filter(f => !/[?»]/.test(f) && !f.includes('«')).filter(f => { const k = clave(f); return k.length >= 4 && k.filter(w => dat.has(w)).length / k.length < 0.25; });
 }
 
+// Datos de biografía (nacimiento, estudios) que NO vienen en los datos de la noticia: relleno que mata el ritmo. Determinista, sin modelo.
+const BIO = /(?<![\p{L}])(nacid[oa]s?|naci[oó]|originari[oa]s?|oriund[oa]s?|licenciad[oa]s?|titulad[oa]s?|abogad[oa]s? por|egresad[oa]s?|estudi[oó]|cumpli[oó] \d+ años|años de edad)(?![\p{L}])/iu;
+function biograficos(script, hechos) {
+  const propios = hechos.filter(h => !h.contexto).map(h => h.texto).join(' ');
+  return partir(script).filter(f => BIO.test(f) && !BIO.test(propios));
+}
+
+// Ritmo: una frase de más de 22 palabras se lee como locutor de noticiero. Determinista, sin modelo.
+const largas = script => partir(script).filter(f => (f.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length > 22);
+
 function problemas(script, hechos, base, { maxPalabras = null, corto = false } = {}) {
   const c = cobertura(script, hechos), inv = inventados(script, base);
   const lista = [];
@@ -96,14 +128,16 @@ function problemas(script, hechos, base, { maxPalabras = null, corto = false } =
   if (inv.numeros.length) lista.push(`cifras que no están en la noticia: ${inv.numeros.join(', ')}`);
   if (inv.nombres.length) lista.push(`nombres que no están en la noticia: ${inv.nombres.join(', ')}`);
   const rep = repetidos(script), rel = relleno(script, hechos), n = (script.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length, largo = maxPalabras && n > maxPalabras;
+  const lar = largas(script); if (lar.length > 2) lista.push(`ritmo: ${lar.length} frases de más de 22 palabras; parte cada una en dos o tres frases cortas (6 a 14 palabras): ${lar.slice(0, 3).map(f => '"' + f.slice(0, 60) + '…"').join(' | ')}`);
+  const bio = biograficos(script, hechos); if (bio.length) lista.push(`datos de biografía sin relación con la noticia (nacimiento, estudios): quítalos y no cierres con ellos: ${bio.map(f => '"' + f.slice(0, 70) + '…"').join(' | ')}`);
   if (rep.length) lista.push(`repeticiones: ${rep.join(' | ')}`);
   if (rel.length > 1) lista.push(`frases de relleno sin ningún dato (quítalas o reemplázalas por un dato que aún no hayas usado): ${rel.map(f => '"' + f.slice(0, 70) + '…"').join(' | ')}`);
   if (largo) lista.push(`demasiado largo: ${n} palabras, el máximo es ${maxPalabras}; quita relleno, no datos`);
-  return { cobertura: c, inventados: inv, repetidos: rep, relleno: rel, palabras: n, lista, ok: (corto || c.pct >= 0.85) && !inv.numeros.length && !inv.nombres.length && !rep.length && rel.length <= 1 && !largo };
+  return { cobertura: c, inventados: inv, repetidos: rep, relleno: rel, palabras: n, lista, ok: (corto || c.pct >= 0.85) && !inv.numeros.length && !inv.nombres.length && !rep.length && rel.length <= 1 && !largo && !bio.length && lar.length <= 2 };
 }
 
 function notaDeCorreccion(p) {
   return `CORRECCIÓN: el intento anterior de este guion tuvo estos problemas: ${p.lista.join('; ')}. Escríbelo de nuevo incluyendo TODOS los DATOS OBLIGATORIOS, sin ninguna cifra ni nombre que no esté en ellos, y conservando el tono de chisme. LA LONGITUD NO CAMBIA: respeta el número de palabras pedido; para que quepan los datos, sé más conciso con cada uno.`;
 }
 
-module.exports = { repetidos, relleno, extraerHechos, bloqueMaterial, cobertura, inventados, problemas, notaDeCorreccion, aDigitos, PICANTE, PROMPT_HECHOS };
+module.exports = { largas, BIO, biograficos, repetidos, relleno, extraerHechos, bloqueMaterial, cobertura, inventados, problemas, notaDeCorreccion, aDigitos, PICANTE, PROMPT_HECHOS };

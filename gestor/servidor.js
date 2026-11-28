@@ -95,7 +95,7 @@ app.post('/api/importar', (req, res) => { try { ok(res, G.importarDeSelector(Arr
 
 // ---------------------------------------------------------------- trabajos en segundo plano (uno a la vez: comparten GPU/CPU y la rotación de clips)
 const trabajos = []; let corriendo = false;
-function encolar(titulo, pasos) { const t = { id: trabajos.length + 1, titulo, estado: 'en cola', log: '', inicio: null, fin: null, pasos }; trabajos.push(t); bombear(); return t; }
+function encolar(titulo, pasos, extra = {}) { const t = { id: trabajos.length + 1, titulo, estado: 'en cola', log: '', inicio: null, fin: null, pasos, ...extra }; trabajos.push(t); bombear(); return t; }
 async function bombear() {
   if (corriendo) return; const t = trabajos.find(x => x.estado === 'en cola'); if (!t) return;
   corriendo = true; t.estado = 'corriendo'; t.inicio = new Date().toISOString();
@@ -104,7 +104,7 @@ async function bombear() {
       t.log += `\n▶ ${p.titulo || p.cmd + ' ' + p.args.join(' ')}\n`;
       const code = await new Promise(r => { const h = spawn(p.cmd, p.args, { cwd: RAIZ, env: process.env, windowsHide: true }); const a = c => { t.log = (t.log + c).slice(-12000); }; h.stdout.on('data', a); h.stderr.on('data', a); h.on('error', e => { a(String(e)); r(1); }); h.on('close', r); });
       if (code !== 0 && !p.opcional) { t.estado = 'falló'; t.log += `\n✖ terminó con código ${code}\n`; break; }
-      if (i === t.pasos.length - 1) t.estado = 'listo';
+      if (i === t.pasos.length - 1) t.estado = t.estadoFinal || 'listo'; // 'por aprobar': el guion ya está escrito y espera tu visto bueno
     }
   } catch (e) { t.estado = 'falló'; t.log += String(e); }
   try { const d = path.join(G.DM, 'gestor', 'logs'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `trabajo-${t.id}.log`), t.log); } catch { /* opcional */ }
@@ -118,7 +118,7 @@ function pasosDeIndice(carpeta, etiquetar, opcionalTraer) {
 const node = (script, ...args) => ({ cmd: process.execPath, args: [path.join(RAIZ, 'scripts', script), ...args], titulo: `${script} ${args.join(' ')}` });
 const py = (script, ...args) => ({ cmd: 'python', args: [path.join(RAIZ, 'scripts', script), ...args], titulo: `${script} ${args.join(' ')}`, opcional: true });
 
-app.get('/api/trabajos', (req, res) => ok(res, trabajos.map(({ pasos, ...t }) => ({ ...t, log: t.log.slice(-2500) })).reverse()));
+app.get('/api/trabajos', (req, res) => ok(res, trabajos.map(({ pasos, espera, ...t }) => ({ ...t, porAprobar: Boolean(espera) && t.estado === 'por aprobar', log: t.log.slice(-2500) })).reverse()));
 
 // Preparar una carpeta: medir calidad y rostros (gratis, local) y, si se pide, etiquetar con Gemini (cuesta llamadas).
 app.post('/api/preparar', (req, res) => {
@@ -131,7 +131,7 @@ app.post('/api/preparar', (req, res) => {
 // Crear video desde un link: uno solo o con su gemelo (canal hermano). Usa la tubería automática (Gemini + voz ElevenLabs).
 app.post('/api/crear-video', async (req, res) => {
   try {
-    const { link, canal, carpeta, gemelo, fuentes: fuentesTexto, instruccion, web } = req.body || {};
+    const { link, canal, carpeta, gemelo, fuentes: fuentesTexto, instruccion, web, revisarGuion } = req.body || {};
     // Varias fuentes en una caja (links uno por línea y/o texto pegado). "link" suelto sigue valiendo (compatibilidad).
     const FM = require('../edl/fuentesMultiples'), fuentes = FM.parsearFuentes(fuentesTexto || link || '');
     if (!fuentes.length) throw new Error('pon al menos una fuente: un link que empiece con http:// o https://, o pega el texto de la noticia (mínimo una línea de 20 letras)');
@@ -147,9 +147,56 @@ app.post('/api/crear-video', async (req, res) => {
     const pasos = [render(nombre, ficha)], subidas = [subir(nombre, ficha)];
     if (gemelo) { const h = canales.hermanoDe(canal); if (!h) throw new Error(`"${ficha.nombre}" no tiene canal hermano en canales.json`); const n2 = `${nombre}-${h.clave}`; pasos.push(render(n2, h)); subidas.push(subir(n2, h)); }
     pasos.push(...subidas);
-    ok(res, { id: encolar(`Video: ${ficha.nombre}${gemelo ? ' + gemelo' : ''} · ${FM.etiquetaDe(fuentes[0])}${fuentes.length > 1 ? ` (+${fuentes.length - 1} fuente(s))` : ''}${web ? ' · con contexto web' : ''}`, pasos).id, salidas: [`${nombre}.mp4`].concat(gemelo ? [`${nombre}-${canales.hermanoDe(canal).clave}.mp4`] : []) });
+    const titulo = `Video: ${ficha.nombre}${gemelo ? ' + gemelo' : ''} · ${FM.etiquetaDe(fuentes[0])}${fuentes.length > 1 ? ` (+${fuentes.length - 1} fuente(s))` : ''}${web ? ' · con contexto web' : ''}`;
+    const salidas = [`${nombre}.mp4`].concat(gemelo ? [`${nombre}-${canales.hermanoDe(canal).clave}.mp4`] : []);
+    // Por defecto el video se detiene con el guion escrito (sin gastar voz ni render) hasta que lo apruebes o lo edites en Trabajos. revisarGuion:false = de corrido, como antes.
+    if (revisarGuion !== false) {
+      const nombres = [nombre].concat(gemelo ? [`${nombre}-${canales.hermanoDe(canal).clave}`] : []), paso1 = [render(nombre, ficha, '--hasta-guion')];
+      if (gemelo) paso1.push(render(nombres[1], canales.hermanoDe(canal), '--hasta-guion'));
+      return ok(res, { id: encolar(`Guion: ${titulo.replace(/^Video: /, '')}`, paso1, { estadoFinal: 'por aprobar', espera: { titulo, pasos, paso1, nombres } }).id, salidas, revisar: true });
+    }
+    ok(res, { id: encolar(titulo, pasos).id, salidas });
   } catch (e) { mal(res, e); }
 });
+
+// ---------------------------------------------------------------- aprobar el guion antes de gastar voz y render
+const leerJ = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+const dirNoticia = n => path.join(G.DM, 'noticias', n);
+const contar = t => (String(t).match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length;
+function pendiente(id) { const t = trabajos.find(x => x.id === Number(id)); if (!t || !t.espera || t.estado !== 'por aprobar') throw new Error('ese trabajo no está esperando aprobación de guion'); return t; }
+app.get('/api/guion-pendiente', (req, res) => {
+  try {
+    const t = pendiente(req.query.id);
+    ok(res, { id: t.id, titulo: t.titulo, guiones: t.espera.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); const c = g.control || {};
+      return { nombre: n, canal: g.canal, titulo: g.titulo, script: g.script, palabras: g.palabras, datosCubiertosPct: c.datosCubiertosPct, faltan: c.faltan || [], posiblesInventos: c.posiblesInventos || [], cambiosRevision: (g.cambiosRevision || []).length }; }) });
+  } catch (e) { mal(res, e); }
+});
+// guiones: { nombre: textoDelGuion }. Si el texto cambió se rehacen las frases con su rol (1 llamada barata) para que las tomas sigan el guion nuevo; la voz aún no se ha pagado.
+app.post('/api/aprobar-guion', async (req, res) => {
+  try {
+    const t = pendiente(req.body.id), editados = req.body.guiones || {}, cambios = [];
+    for (const n of t.espera.nombres) {
+      const f = path.join(dirNoticia(n), 'guion.json'), g = leerJ(f), nuevo = typeof editados[n] === 'string' ? editados[n].replace(/\s+/g, ' ').trim() : null;
+      if (!g || nuevo === null || nuevo === g.script) continue;
+      if (nuevo.length < 80 || nuevo.length > 3500) throw new Error(`el guion de ${n} debe tener entre 80 y 3500 letras`);
+      const lectura = leerJ(path.join(dirNoticia(n), 'lectura.json')) || {}, cron = lectura.cronica && (typeof lectura.cronica === 'string' ? lectura.cronica : lectura.cronica.cronica) || '';
+      const b = await require('../edl/guionABeats').guionABeats(nuevo, cron, { hechosDados: lectura.hechos || g.hechos });
+      cambios.push({ f, g: { ...g, script: nuevo, beats: b.beats, hechos: b.hechos, palabras: contar(nuevo), origen: String(g.origen || '').replace(/ \+ editado a mano$/, '') + ' + editado a mano' } });
+    }
+    for (const c of cambios) fs.writeFileSync(c.f, JSON.stringify(c.g, null, 2));
+    t.estado = 'aprobado'; t.log += '\n✔ Guion aprobado' + (cambios.length ? ` (${cambios.length} editado(s) a mano)` : '') + '\n';
+    ok(res, { id: encolar(t.espera.titulo, t.espera.pasos).id, editados: cambios.length });
+  } catch (e) { mal(res, e); }
+});
+// Otra versión del guion: borra el guion escrito (la lectura de la noticia se conserva) y lo escribe de nuevo. Cuesta una pasada de Gemini por canal.
+app.post('/api/rehacer-guion', (req, res) => {
+  try {
+    const t = pendiente(req.body.id);
+    for (const n of t.espera.nombres) for (const a of ['guion.json', 'puntaje.json']) { try { fs.unlinkSync(path.join(dirNoticia(n), a)); } catch { /* ya no estaba */ } }
+    t.estado = 'reemplazado'; ok(res, { id: encolar(t.titulo, t.espera.paso1.map(p => ({ ...p })), { estadoFinal: 'por aprobar', espera: t.espera }).id });
+  } catch (e) { mal(res, e); }
+});
+app.post('/api/descartar-guion', (req, res) => { try { const t = pendiente(req.body.id); t.estado = 'descartado'; ok(res, { id: t.id }); } catch (e) { mal(res, e); } });
 
 // ---------------------------------------------------------------- carpetas de Drive (las mismas que usa la app de farándula)
 // Se detectan solas: GOOGLE_DRIVE_FOLDER_ID del .env es la carpeta de famosos; cada subcarpeta es una persona. Lista en caché 10 min.
