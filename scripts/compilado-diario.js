@@ -130,4 +130,8 @@ if (require.main === module) (async () => {
   const salida = arg('--salida', path.join(dir, `${nombre}.mp4`)), ini = Date.now();
   await require('../lienzo/render').renderizar({ w: CP.W, h: CP.H, fps: 30, duracion: dur, audio: fVoz, musica: fondo && fondo.listo, salida, estilo, subtitulos, elementos: [escena], alCuadro: (i, n) => process.stdout.write(`\r${i}/${n}  `) });
   log(`\nLISTO ${salida} (${Math.round((Date.now() - ini) / 1000)} s de render)\nTítulo: ${g.titulo}\nDescripción: ${g.descripcion}`);
+  // a Drive: "para publicar/YouTube <canal>" (se crea si falta). Opcional: si falla, el video queda local y se reintenta con publicar-en-drive.js <nombre> --compilado
+  if (!bandera('--sin-drive') && salida === path.join(dir, `${nombre}.mp4`)) {
+    try { await require('./publicar-en-drive').publicarCompilado(nombre, { forzar: rehacer, log }); } catch (e) { log('Drive: no se subió (' + String(e.message).slice(0, 120) + '); reintenta con: node scripts/publicar-en-drive.js ' + nombre + ' --compilado'); }
+  }
 })().catch(e => { console.error('FALLO', e.message); process.exit(1); });

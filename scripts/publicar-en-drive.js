@@ -39,10 +39,46 @@ async function publicar(nombre, canal, { forzar = false, log = console.log, clie
   return out;
 }
 
-module.exports = { publicar, carpetaDelCanal, nombreSeguro, normCanal };
+// Subcarpeta que se crea si falta (la de los canales de YouTube: "YouTube La Naple", "YouTube Supe Lupe").
+async function asegurarCarpeta(cliente, nombre, padre = PUBLICAR_ID) {
+  const c = await carpetaDelCanal(cliente, nombre, padre); if (c) return c;
+  const r = await cliente.files.create({ requestBody: { name: nombre, mimeType: 'application/vnd.google-apps.folder', parents: [padre] }, fields: 'id, name', supportsAllDrives: true });
+  return r.data;
+}
+// Los compilados de YouTube van a "para publicar/YouTube <canal de YouTube>": el prefijo los separa de las carpetas de TikTok
+// (hay un TikTok "Supe Lupe" y un YouTube "Supe Lupe"; sin el prefijo se mezclarían).
+const carpetaYoutube = youtube => `YouTube ${String(youtube || '').trim()}`;
+
+// Uso: publicar-en-drive.js <nombre-del-compilado> --compilado   (lee data-motor/compilados/<nombre>/<nombre>.mp4 y su guion.json)
+async function publicarCompilado(nombre, { forzar = false, log = console.log, cliente = null, subir = null } = {}) {
+  const dir = path.join(DM, 'compilados', nombre), mp4 = path.join(dir, `${nombre}.mp4`), marca = path.join(dir, `${nombre}.drive.json`);
+  if (!fs.existsSync(mp4)) throw new Error('no existe el compilado: ' + mp4);
+  if (fs.existsSync(marca) && !forzar) { log('Ya estaba en Drive:', JSON.parse(fs.readFileSync(marca, 'utf8')).nombreArchivo); return JSON.parse(fs.readFileSync(marca, 'utf8')); }
+  let g = {}; try { g = JSON.parse(fs.readFileSync(path.join(dir, 'guion.json'), 'utf8')); } catch { /* sin guion */ }
+  if (!g.youtube) throw new Error('el guion del compilado no dice a qué canal de YouTube va');
+  const drive = require('../drive'); cliente = cliente || drive.getDriveOAuth() || drive.getDrive(); subir = subir || drive.subirVideo;
+  const carpeta = await asegurarCarpeta(cliente, carpetaYoutube(g.youtube));
+  const previa = fs.existsSync(marca) ? JSON.parse(fs.readFileSync(marca, 'utf8')) : null, version = previa ? (previa.version || 1) + 1 : 1;
+  const base0 = nombreSeguro(`${g.fecha || ''} Resumen ${g.youtube} - ${g.titulo || nombre}`), base = version > 1 ? `${base0} v${version}` : base0;
+  log(`Subiendo a "para publicar/${carpeta.name}": ${base}.mp4`);
+  const v = await subir(mp4, `${base}.mp4`, carpeta.id);
+  let miniaturaId = null; const jpg = [path.join(dir, `${nombre}.miniatura.jpg`), path.join(dir, `${nombre}.portada.jpg`)].find(f => fs.existsSync(f));
+  if (jpg) { try { miniaturaId = (await subir(jpg, `${base}.jpg`, carpeta.id, 'image/jpeg')).id; } catch (e) { log('  la miniatura no subió: ' + String(e.message).slice(0, 100)); } }
+  // título y descripción al lado, para copiar y pegar en YouTube
+  let textoId = null; const txt = path.join(dir, `${nombre}.youtube.txt`);
+  try { fs.writeFileSync(txt, `${g.titulo || ''}\n\n${g.descripcion || ''}\n`); textoId = (await subir(txt, `${base}.txt`, carpeta.id, 'text/plain')).id; } catch { /* opcional */ }
+  const out = { version, nombreArchivo: `${base}.mp4`, driveId: v.id, link: v.webViewLink || null, miniaturaId, textoId, carpeta: carpeta.name, carpetaId: carpeta.id, subido: new Date().toISOString() };
+  fs.writeFileSync(marca, JSON.stringify(out, null, 2)); log('Listo en Drive:', out.link || out.driveId);
+  return out;
+}
+
+module.exports = { publicar, publicarCompilado, asegurarCarpeta, carpetaYoutube, carpetaDelCanal, nombreSeguro, normCanal };
 
 if (require.main === module) {
   const a = process.argv.slice(2), nombre = a.find(x => !x.startsWith('--')), i = a.indexOf('--canal'), canal = i >= 0 ? a[i + 1] : '';
-  if (!nombre || !canal) { console.error('Uso: publicar-en-drive.js <nombre> --canal "<canal>" [--forzar]'); process.exit(1); }
-  publicar(nombre, canal, { forzar: a.includes('--forzar') }).catch(e => { console.error('FALLO', e.message); process.exit(1); });
+  if (nombre && a.includes('--compilado')) { publicarCompilado(nombre, { forzar: a.includes('--forzar') }).catch(e => { console.error('FALLO', e.message); process.exit(1); }); }
+  else {
+    if (!nombre || !canal) { console.error('Uso: publicar-en-drive.js <nombre> --canal "<canal>" [--forzar]   |   publicar-en-drive.js <compilado> --compilado [--forzar]'); process.exit(1); }
+    publicar(nombre, canal, { forzar: a.includes('--forzar') }).catch(e => { console.error('FALLO', e.message); process.exit(1); });
+  }
 }
