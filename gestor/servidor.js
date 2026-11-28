@@ -95,24 +95,48 @@ app.post('/api/importar', (req, res) => { try { ok(res, G.importarDeSelector(Arr
 
 // ---------------------------------------------------------------- trabajos en segundo plano (uno a la vez: comparten GPU/CPU y la rotación de clips)
 const trabajos = []; let corriendo = false;
+// Los trabajos se guardan en disco (data-motor/gestor/trabajos.json): si el gestor se cierra o se reinicia, un guion que esperaba
+// aprobación sigue ahí al volver; lo que estaba corriendo queda "interrumpido" con un botón Reanudar (lo ya hecho se reutiliza).
+const F_TRABAJOS = path.join(G.DM, 'gestor', 'trabajos.json');
+let sucio = false;
+function guardarTrabajos() {
+  sucio = false;
+  try { fs.mkdirSync(path.dirname(F_TRABAJOS), { recursive: true }); const tmp = F_TRABAJOS + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(trabajos.slice(-200))); fs.renameSync(tmp, F_TRABAJOS); } catch (e) { anotar('No pude guardar los trabajos:', e.message); }
+}
+const marcar = () => { sucio = true; };
+setInterval(() => { if (sucio) guardarTrabajos(); }, 2000).unref();
+function cargarTrabajos() {
+  let l = null; try { l = JSON.parse(fs.readFileSync(F_TRABAJOS, 'utf8')); } catch { return; }
+  if (!Array.isArray(l)) return;
+  for (const t of l) {
+    if (t.estado === 'corriendo') { t.estado = 'interrumpido'; t.paso = null; t.log = (t.log || '') + '\n⚠ El gestor se cerró mientras corría este paso. Pulsa «Reanudar»: lo ya hecho (lectura, guion, voz) se reutiliza.\n'; }
+    trabajos.push(t);
+  }
+}
+// Registro del servidor: si el gestor se cae, aquí queda por qué (antes se cerraba sin dejar rastro y la página solo decía NetworkError).
+const F_LOG = path.join(G.DM, 'gestor', 'servidor.log');
+function anotar(...partes) {
+  const s = `[${new Date().toISOString()}] ${partes.map(x => (x && x.stack) || String(x)).join(' ')}\n`;
+  try { fs.mkdirSync(path.dirname(F_LOG), { recursive: true }); fs.appendFileSync(F_LOG, s); } catch { /* sin registro */ }
+}
 // Un trabajo tiene FASES. Cada fase corre sus pasos y puede terminar en una PAUSA que espera tu aprobación ('guion', 'carpetas'): mientras espera no ocupa la cola,
 // así otro video puede avanzar. Un trabajo sin fases (índice, rerender…) es una sola fase, como siempre.
-function encolar(titulo, pasos, extra = {}) { const t = { id: trabajos.length + 1, titulo, estado: 'en cola', log: '', creado: new Date().toISOString(), inicio: null, fin: null, pasos, fases: [{ titulo: 'Trabajo', pasos }], fase: 0, ...extra }; trabajos.push(t); bombear(); return t; }
+function encolar(titulo, pasos, extra = {}) { const t = { id: trabajos.reduce((m, x) => Math.max(m, x.id), 0) + 1, titulo, estado: 'en cola', log: '', creado: new Date().toISOString(), inicio: null, fin: null, pasos, fases: [{ titulo: 'Trabajo', pasos }], fase: 0, ...extra }; trabajos.push(t); guardarTrabajos(); bombear(); return t; }
 async function bombear() {
   if (corriendo) return; const t = trabajos.find(x => x.estado === 'en cola'); if (!t) return;
-  corriendo = true; t.estado = 'corriendo'; t.inicio = t.inicio || new Date().toISOString(); t.pausa = null;
+  corriendo = true; t.estado = 'corriendo'; t.inicio = t.inicio || new Date().toISOString(); t.pausa = null; guardarTrabajos();
   try {
     const f = t.fases[t.fase]; let fallo = false; t.etapa = f.titulo;
     for (const p of f.pasos) {
       t.paso = p.titulo || p.cmd + ' ' + p.args.join(' '); t.log += `\n▶ ${t.paso}\n`;
-      const code = await new Promise(r => { const h = spawn(p.cmd, p.args, { cwd: RAIZ, env: process.env, windowsHide: true }); const a = c => { t.log = (t.log + c).slice(-12000); }; h.stdout.on('data', a); h.stderr.on('data', a); h.on('error', e => { a(String(e)); r(1); }); h.on('close', r); });
+      const code = await new Promise(r => { const h = spawn(p.cmd, p.args, { cwd: RAIZ, env: process.env, windowsHide: true }); const a = c => { t.log = (t.log + c).slice(-12000); marcar(); }; h.stdout.on('data', a); h.stderr.on('data', a); h.on('error', e => { a(String(e)); r(1); }); h.on('close', r); });
       if (code !== 0 && !p.opcional) { t.estado = 'falló'; t.log += `\n✖ terminó con código ${code}\n`; fallo = true; break; }
     }
     t.paso = null;
     if (!fallo) { t.fase++; if (f.pausa) { t.estado = 'por aprobar'; t.pausa = f.pausa; } else t.estado = t.fase >= t.fases.length ? 'listo' : 'en cola'; }
   } catch (e) { t.estado = 'falló'; t.paso = null; t.log += String(e); }
   if (t.estado === 'listo' || t.estado === 'falló') { t.fin = new Date().toISOString(); try { const d = path.join(G.DM, 'gestor', 'logs'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `trabajo-${t.id}.log`), t.log); } catch { /* opcional */ } }
-  corriendo = false; bombear();
+  corriendo = false; guardarTrabajos(); bombear();
 }
 // Índice de una carpeta: baja de Drive lo que falte (temporal), mide calidad y rostros, etiqueta (opcional), guarda miniaturas y libera el disco (salvo carpetas recurrentes).
 function pasosDeIndice(carpeta, etiquetar, opcionalTraer) {
@@ -144,31 +168,67 @@ app.post('/api/crear-video', async (req, res) => {
     const ficha = canales.obtener(canal); if (!ficha) throw new Error('canal desconocido');
     const nombre = `gestor-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`;
     const tmpP = path.join(G.DM, 'tmp'); fs.mkdirSync(tmpP, { recursive: true }); const fPedido = path.join(tmpP, `pedido-${nombre}.json`);
-    fs.writeFileSync(fPedido, JSON.stringify({ fuentes, instruccion: String(instruccion || '').slice(0, 400), web: Boolean(web) }));
-    const render = (n, c, ...extra) => node('noticia-a-video.js', ...extra, '--fuentes-json', fPedido, '--canal', c.nombre, '--carpeta', carpeta, '--nombre', n, ...(n === nombre ? [] : ['--desde', nombre]), ...(gemelo ? ['--gemelos'] : []), '--salida', path.join(G.DM, 'renders', `${n}.mp4`));
-    // al final de cada video se sube a Drive: "para publicar" / subcarpeta de su canal (paso opcional: si falla, el video queda local y se reintenta con scripts/publicar-en-drive.js)
-    const subir = (n, c) => ({ ...node('publicar-en-drive.js', n, '--canal', c.nombre), opcional: true, titulo: `Subir a Drive: para publicar / ${c.nombre}` });
     const hermano = gemelo ? canales.hermanoDe(canal) : null; if (gemelo && !hermano) throw new Error(`"${ficha.nombre}" no tiene canal hermano en canales.json`);
-    const nombres = [nombre].concat(hermano ? [`${nombre}-${hermano.clave}`] : []), canalesDe = [ficha].concat(hermano ? [hermano] : []);
-    const pasos = [...nombres.map((n, i) => render(n, canalesDe[i])), ...nombres.map((n, i) => subir(n, canalesDe[i]))];
+    fs.writeFileSync(fPedido, JSON.stringify({ fuentes, instruccion: String(instruccion || '').slice(0, 400), web: Boolean(web), canal: ficha.nombre, carpeta, gemelo: Boolean(gemelo), revisarGuion: revisarGuion !== false, revisarCarpetas: revisarCarpetas !== false }));
     const titulo = `Video: ${ficha.nombre}${gemelo ? ' + gemelo' : ''} · ${FM.etiquetaDe(fuentes[0])}${fuentes.length > 1 ? ` (+${fuentes.length - 1} fuente(s))` : ''}${web ? ' · con contexto web' : ''}`;
-    const salidas = nombres.map(n => `${n}.mp4`);
-    // Fases: guion (se detiene a que lo apruebes) → carpetas (se detiene a que las apruebes) → voz, render y subida. Cada aprobación se puede desmarcar: sin ellas corre de corrido, como antes.
-    const revG = revisarGuion !== false, revC = revisarCarpetas !== false, fases = [];
-    if (revG || revC) fases.push({ titulo: 'Guion', pasos: nombres.map((n, i) => render(n, canalesDe[i], '--hasta-guion')), pausa: revG ? 'guion' : null });
-    if (revC) fases.push({ titulo: 'Carpetas', pasos: [], pausa: 'carpetas' }, { titulo: 'Distribución', pasos: [], pausa: 'distribucion' });
-    fases.push({ titulo: 'Voz y video', pasos });
-    const t = encolar(titulo, fases[0].pasos, { fases, nombres, carpetaElegida: carpeta, canales: canalesDe.map(c => c.nombre) });
-    ok(res, { id: t.id, creado: t.creado, salidas, nombres });
+    const v = armarVideo({ nombre, fPedido, canalesDe: [ficha].concat(hermano ? [hermano] : []), carpeta, gemelo, revG: revisarGuion !== false, revC: revisarCarpetas !== false });
+    const t = encolar(titulo, v.fases[0].pasos, { fases: v.fases, nombres: v.nombres, carpetaElegida: carpeta, canales: v.canales });
+    ok(res, { id: t.id, creado: t.creado, salidas: v.nombres.map(n => `${n}.mp4`), nombres: v.nombres });
   } catch (e) { mal(res, e); }
 });
+// Fases de un video: guion (se detiene a que lo apruebes) → carpetas → distribución → voz, render y subida. Cada aprobación se puede desmarcar: sin ellas corre de corrido.
+function armarVideo({ nombre, fPedido, canalesDe, carpeta, gemelo, revG, revC }) {
+  const nombres = canalesDe.map((c, i) => (i === 0 ? nombre : `${nombre}-${c.clave}`));
+  const render = (n, c, ...extra) => node('noticia-a-video.js', ...extra, '--fuentes-json', fPedido, '--canal', c.nombre, '--carpeta', carpeta, '--nombre', n, ...(n === nombre ? [] : ['--desde', nombre]), ...(gemelo ? ['--gemelos'] : []), '--salida', path.join(G.DM, 'renders', `${n}.mp4`));
+  // al final de cada video se sube a Drive: "para publicar" / subcarpeta de su canal (paso opcional: si falla, el video queda local y se reintenta con scripts/publicar-en-drive.js)
+  const subir = (n, c) => ({ ...node('publicar-en-drive.js', n, '--canal', c.nombre), opcional: true, titulo: `Subir a Drive: para publicar / ${c.nombre}` });
+  const pasos = [...nombres.map((n, i) => render(n, canalesDe[i])), ...nombres.map((n, i) => subir(n, canalesDe[i]))], fases = [];
+  if (revG || revC) fases.push({ titulo: 'Guion', pasos: nombres.map((n, i) => render(n, canalesDe[i], '--hasta-guion')), pausa: revG ? 'guion' : null });
+  if (revC) fases.push({ titulo: 'Carpetas', pasos: [], pausa: 'carpetas' }, { titulo: 'Distribución', pasos: [], pausa: 'distribucion' });
+  fases.push({ titulo: 'Voz y video', pasos });
+  return { nombres, fases, canales: canalesDe.map(c => c.nombre) };
+}
+// Videos huérfanos: guion escrito en data-motor/noticias/gestor-* pero sin trabajo que lo espere (el gestor se cerró antes de guardar trabajos.json,
+// como pasó el 2026-11-28). Se reconstruyen desde el pedido guardado en data-motor/tmp y quedan esperando la aprobación donde iban.
+function recuperarHuerfanos() {
+  const dN = path.join(G.DM, 'noticias'), dT = path.join(G.DM, 'tmp'), recuperados = [];
+  let dirs = []; try { dirs = fs.readdirSync(dN); } catch { return recuperados; }
+  const conocidos = new Set(trabajos.flatMap(t => t.nombres || []));
+  for (const nombre of dirs) {
+    if (!/^gestor-\d{4}-\d{2}-\d{2}-[a-z0-9]+$/.test(nombre) || conocidos.has(nombre)) continue;
+    const dir = path.join(dN, nombre), fPedido = path.join(dT, `pedido-${nombre}.json`), g = leerJ(path.join(dir, 'guion.json')), pedido = leerJ(fPedido);
+    if (!g || !pedido || fs.existsSync(path.join(dir, 'descartado.json')) || fs.existsSync(path.join(G.DM, 'renders', `${nombre}.mp4`))) continue;
+    if (Date.now() - fs.statSync(path.join(dir, 'guion.json')).mtimeMs > 4 * 864e5) continue; // solo lo reciente
+    const ficha = canales.obtener(pedido.canal || g.canal); if (!ficha) continue;
+    const gemelos = dirs.filter(d => d.startsWith(nombre + '-')), hermano = gemelos.length ? canales.hermanoDe(ficha.nombre) : null;
+    const canalesDe = [ficha].concat(hermano && gemelos.includes(`${nombre}-${hermano.clave}`) ? [hermano] : []);
+    if (canalesDe.slice(1).some((c, i) => !leerJ(path.join(dN, `${nombre}-${c.clave}`, 'guion.json')))) continue; // el gemelo no alcanzó a escribir su guion
+    const carpeta = pedido.carpeta || 'auto', v = armarVideo({ nombre, fPedido, canalesDe, carpeta, gemelo: canalesDe.length > 1, revG: true, revC: pedido.revisarCarpetas !== false });
+    // ¿Dónde iba? Sin carpetas aprobadas → el guion; con carpetas → la distribución.
+    const conCarpetas = v.nombres.every(n => fs.existsSync(path.join(dN, n, 'carpetas.json'))), iPausa = v.fases.findIndex(f => f.pausa === (conCarpetas && pedido.revisarCarpetas !== false ? 'distribucion' : 'guion'));
+    const titulo = `Video: ${ficha.nombre}${canalesDe.length > 1 ? ' + gemelo' : ''} · ${require('../edl/fuentesMultiples').etiquetaDe((pedido.fuentes || [])[0] || { tipo: 'texto', contenido: g.titulo || '' })} · recuperado`;
+    const t = { id: trabajos.reduce((m, x) => Math.max(m, x.id), 0) + 1, titulo, estado: 'por aprobar', pausa: v.fases[iPausa].pausa, fase: iPausa + 1, fases: v.fases, pasos: v.fases[v.fases.length - 1].pasos, nombres: v.nombres, carpetaElegida: carpeta, canales: v.canales,
+      log: `⚠ Recuperado: el gestor se cerró mientras este video esperaba tu aprobación. Sigue donde iba (${v.fases[iPausa].pausa}).\n`, creado: new Date(fs.statSync(fPedido).mtimeMs).toISOString(), inicio: null, fin: null };
+    trabajos.push(t); recuperados.push(t.id);
+  }
+  if (recuperados.length) guardarTrabajos();
+  return recuperados;
+}
+// Reanudar un video interrumpido (el gestor se cerró a medio paso) o que falló: vuelve a correr la fase donde quedó; lo ya hecho se reutiliza.
+app.post('/api/reanudar', (req, res) => {
+  try {
+    const t = trabajos.find(x => x.id === Number(req.body.id)); if (!t || !['interrumpido', 'falló'].includes(t.estado)) throw new Error('ese trabajo no está interrumpido ni falló');
+    t.estado = 'en cola'; t.fin = null; t.log += '\n↻ Reanudado\n'; guardarTrabajos(); bombear(); ok(res, { id: t.id });
+  } catch (e) { mal(res, e); }
+});
+app.get('/api/salud', (req, res) => ok(res, { ok: true, corriendo, trabajos: trabajos.length, pid: process.pid }));
 
 // ---------------------------------------------------------------- aprobar el guion y las carpetas antes de gastar voz y render
 const leerJ = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const dirNoticia = n => path.join(G.DM, 'noticias', n);
 const contar = t => (String(t).match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length;
 function pendiente(id, pausa) { const t = trabajos.find(x => x.id === Number(id)); if (!t || !t.fases || t.estado !== 'por aprobar' || (pausa && t.pausa !== pausa)) throw new Error(pausa ? `ese trabajo no está esperando la aprobación de ${{ guion: 'su guion', carpetas: 'sus carpetas', distribucion: 'su distribución por guion' }[pausa] || pausa}` : 'ese trabajo no está esperando aprobación'); return t; }
-const seguir = t => { t.estado = 'en cola'; t.pausa = null; bombear(); };
+const seguir = t => { t.estado = 'en cola'; t.pausa = null; guardarTrabajos(); bombear(); };
 app.get('/api/guion-pendiente', (req, res) => {
   try {
     const t = pendiente(req.query.id, 'guion');
@@ -201,7 +261,14 @@ app.post('/api/rehacer-guion', (req, res) => {
     t.fase = 0; t.log += '\n↻ Escribiendo otra versión del guion\n'; seguir(t); ok(res, { id: t.id });
   } catch (e) { mal(res, e); }
 });
-app.post('/api/descartar-video', (req, res) => { try { const t = pendiente(req.body.id); t.estado = 'descartado'; t.pausa = null; t.fin = new Date().toISOString(); ok(res, { id: t.id }); } catch (e) { mal(res, e); } });
+app.post('/api/descartar-video', (req, res) => {
+  try {
+    const t = trabajos.find(x => x.id === Number(req.body.id)); if (!t || !t.fases || !['por aprobar', 'interrumpido', 'falló'].includes(t.estado)) throw new Error('ese trabajo no se puede descartar ahora');
+    t.estado = 'descartado'; t.pausa = null; t.fin = new Date().toISOString();
+    for (const n of t.nombres || []) { try { fs.writeFileSync(path.join(dirNoticia(n), 'descartado.json'), JSON.stringify({ fecha: t.fin })); } catch { /* la carpeta puede no existir */ } } // para no "recuperarlo" al reiniciar
+    guardarTrabajos(); ok(res, { id: t.id });
+  } catch (e) { mal(res, e); }
+});
 
 // Carpetas: propuesta sin IA (alias, nombres de la noticia, nombres del guion). Lo dudoso llega SIN marcar. Se puede cambiar la principal y sumar cualquier carpeta que se pasó por alto.
 async function todasLasCarpetas() { const mapa = await carpetasDrive(false).catch(() => ({})); return [...new Set([...G.carpetasBiblioteca(), ...Object.keys(mapa)])].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' })); }
@@ -427,6 +494,20 @@ app.get('/render', (req, res) => { const f = path.join(G.DM, 'renders', path.bas
 
 const limpiarCaducadosYa = () => { try { const r = clipsDrive.limpiarCaducados(); if (r.borrados) console.log(`Caché: ${r.borrados} videos viejos liberados (${(r.bytes / 1e6).toFixed(0)} MB)`); } catch (e) { console.log('Caché: no pude limpiar:', e.message); } };
 const respaldarYa = () => respaldo.respaldarTodas().then(r => { if (r.subidos) console.log(`Índice respaldado en Drive: ${r.subidos} archivos`); }).catch(e => console.log('Respaldo del índice: no pude (', String(e.message).slice(0, 80), ')'));
-const iniciar = () => { respaldo.restaurarFaltantes().then(t => { if (t.length) console.log(`Índice restaurado de Drive: ${t.length} archivos`); }).catch(() => {}).then(respaldarYa); setInterval(respaldarYa, 3600e3).unref(); limpiarCaducadosYa(); setInterval(limpiarCaducadosYa, 3600e3).unref(); return app.listen(PUERTO, '127.0.0.1', () => console.log(`Superapp lista: http://127.0.0.1:${PUERTO}  (Selector en http://127.0.0.1:8765)`)); };
+const iniciar = () => {
+  // Un error suelto (un stream de Drive que se corta, un archivo bloqueado…) ya no tumba el gestor: se anota y sigue atendiendo.
+  process.on('uncaughtException', e => { anotar('ERROR no capturado (el gestor sigue):', e); console.error(e); });
+  process.on('unhandledRejection', e => { anotar('Promesa rechazada (el gestor sigue):', e); });
+  process.on('exit', c => { guardarTrabajos(); anotar(`El gestor se cierra (código ${c})`); });
+  for (const s of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) process.on(s, () => process.exit(0));
+  cargarTrabajos(); const rec = recuperarHuerfanos();
+  anotar(`Arranca el gestor (pid ${process.pid}); trabajos guardados: ${trabajos.length}${rec.length ? `; recuperados: #${rec.join(', #')}` : ''}`);
+  if (rec.length) console.log(`Recuperé ${rec.length} video(s) que esperaban aprobación: #${rec.join(', #')}`);
+  bombear();
+  return iniciarServicio();
+};
+const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.length) console.log(`Índice restaurado de Drive: ${t.length} archivos`); }).catch(() => {}).then(respaldarYa); setInterval(respaldarYa, 3600e3).unref(); limpiarCaducadosYa(); setInterval(limpiarCaducadosYa, 3600e3).unref(); const srv = app.listen(PUERTO, '127.0.0.1', () => console.log(`Superapp lista: http://127.0.0.1:${PUERTO}  (Selector en http://127.0.0.1:8765)`));
+  srv.on('error', e => { anotar('No pude abrir el puerto', PUERTO, e); console.error(e.code === 'EADDRINUSE' ? `El puerto ${PUERTO} ya está ocupado: ¿hay otro gestor abierto?` : e); process.exit(1); });
+  return srv; };
 if (require.main === module) iniciar();
 module.exports = { app, iniciar, encolar, trabajos };

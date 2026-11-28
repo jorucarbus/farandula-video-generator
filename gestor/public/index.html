@@ -96,7 +96,22 @@
 <script>
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...hijos) => { const e = Object.assign(document.createElement(tag), props); for (const h of hijos.flat()) e.append(h instanceof Node ? h : document.createTextNode(h ?? '')); return e; };
-const api = async (url, cuerpo) => { const r = await fetch(url, cuerpo ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) } : undefined); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j; };
+// Si el gestor no responde (se cerró o se está reiniciando), el navegador solo dice "NetworkError": aquí se traduce a algo que se pueda resolver.
+const SIN_GESTOR = 'El gestor no responde (se cerró o se está reiniciando). Ábrelo de nuevo con el ícono «Superapp Farandula» y vuelve a intentar: el video que esperaba aprobación se conserva.';
+let gestorCaido = false;
+function avisoGestor(caido) {
+  if (caido === gestorCaido) return; gestorCaido = caido; let b = document.getElementById('avisoGestor');
+  if (!b) { b = el('div', { id: 'avisoGestor', style: 'position:sticky;top:0;z-index:50;background:#d1495b;color:#fff;padding:8px 14px;font-weight:600;text-align:center' }); document.body.prepend(b); }
+  b.textContent = '⚠ ' + SIN_GESTOR; b.style.display = caido ? '' : 'none';
+}
+const api = async (url, cuerpo) => {
+  let r;
+  for (let intento = 0; ; intento++) {
+    try { r = await fetch(url, cuerpo ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) } : undefined); avisoGestor(false); break; }
+    catch (e) { if (intento < 1 && !cuerpo) { await new Promise(ok => setTimeout(ok, 1500)); continue; } avisoGestor(true); throw new Error(SIN_GESTOR); }
+  }
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j;
+};
 const q = ruta => encodeURIComponent(ruta);
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch {} }, leerLS = k => { try { return localStorage.getItem(k); } catch { return null; } };
 
@@ -269,7 +284,7 @@ async function ocupado(btn, texto, fn) {
   const antes = btn.textContent; btn.disabled = true; btn.classList.add('activo'); btn.textContent = '⏳ ' + texto;
   try { return await fn(); } catch (e) { btn.disabled = false; btn.classList.remove('activo'); btn.textContent = antes; throw e; }
 }
-const SUBE = { listo: 'ok', falló: 'no', corriendo: 'med', 'por aprobar': 'med', descartado: 'gris', 'en cola': 'gris' };
+const SUBE = { listo: 'ok', falló: 'no', interrumpido: 'no', corriendo: 'med', 'por aprobar': 'med', descartado: 'gris', 'en cola': 'gris' };
 let cPestanas = [], cActiva = null, trabajosCache = [], cSerie = 0;
 const cGuardar = () => guardar('cPestanas', JSON.stringify(cPestanas.filter(p => p.jobId).map(p => ({ jobId: p.jobId, creado: p.creado, titulo: p.titulo }))));
 
@@ -287,7 +302,7 @@ function cCerrar(p) {
 function pintarTabs() {
   const c = $('#cTabs'); c.replaceChildren();
   for (const p of cPestanas) {
-    const j = p.jobId ? trabajosCache.find(t => t.id === p.jobId) : null, icono = !j ? '✎' : ({ listo: '✔', falló: '✖', corriendo: '⏳', 'por aprobar': '✋', descartado: '—' }[j.estado] || '⏳');
+    const j = p.jobId ? trabajosCache.find(t => t.id === p.jobId) : null, icono = !j ? '✎' : ({ listo: '✔', falló: '✖', interrumpido: '⏸', corriendo: '⏳', 'por aprobar': '✋', descartado: '—' }[j.estado] || '⏳');
     c.append(el('span', { style: 'display:inline-flex;align-items:center;gap:2px' },
       el('button', { className: 'b' + (cActiva === p.k ? ' p' : '') + (j && j.estado === 'por aprobar' ? ' aviso' : ''), textContent: `${icono} ${p.titulo.slice(0, 28)}`, title: p.titulo, onclick: () => cElegir(p.k) }),
       el('button', { className: 'b', textContent: '×', title: 'Cerrar esta pestaña', style: 'padding:7px 8px', onclick: () => cCerrar(p) })));
@@ -349,7 +364,11 @@ function pintarProgreso(p) {
   if (p.claveAprob !== clave) { p.claveAprob = clave; cuerpo.aprobar.replaceChildren(); if (clave === 'guion') panelGuion(p, j, cuerpo.aprobar); else if (clave === 'carpetas') panelCarpetas(p, j, cuerpo.aprobar); else if (clave === 'distribucion') panelDistribucion(p, j, cuerpo.aprobar); }
   const fin = cuerpo.fin; fin.replaceChildren();
   if (j.estado === 'listo') fin.append(el('div', { className: 'fila' }, el('span', { className: 'chip ok' }, '✔ Listo'), el('button', { className: 'b p', textContent: 'Ver en Videos listos', onclick: () => pestana('videos') }), el('button', { className: 'b', textContent: '＋ Crear otro video', onclick: () => cNueva() })));
-  if (j.estado === 'falló') fin.append(el('div', { className: 'msg' }, '✖ Falló. Mira el registro (abajo) para ver en qué paso; lo ya hecho (lectura, guion, voz) se reutiliza si vuelves a crearlo.'));
+  if (j.estado === 'falló' || j.estado === 'interrumpido') {
+    const m = el('div', {}), boton = (txt, url, clase) => el('button', { className: 'b' + (clase ? ' ' + clase : ''), textContent: txt, onclick: ev => ocupado(ev.currentTarget, txt + '…', () => api(url, { id: j.id })).then(actualizarCrear).catch(e => { m.textContent = '⚠ ' + e.message; }) });
+    fin.append(el('div', { className: 'msg' }, j.estado === 'falló' ? '✖ Falló. Mira el registro (abajo) para ver en qué paso. Reanudar vuelve a correr ese paso; lo ya hecho (lectura, guion, voz) se reutiliza.' : '⏸ Interrumpido: el gestor se cerró a medio paso. Reanudar sigue desde ahí; lo ya hecho se reutiliza.'),
+      j.etapas && j.etapas.length ? el('div', { className: 'fila' }, boton('Reanudar', '/api/reanudar', 'p'), boton('Descartar', '/api/descartar-video', 'r')) : '', m);
+  }
   if (j.estado === 'descartado') fin.append(el('div', { className: 'msg' }, 'Descartado.'));
 }
 const nPalabras = t => (t.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length;
@@ -486,7 +505,7 @@ async function cargarTrabajos() {
   const c = $('#listaTrabajos'); const l = await api('/api/trabajos'); c.replaceChildren();
   if (!l.length) c.append(el('div', { className: 'vacio' }, 'Sin trabajos todavía.'));
   for (const t of l) {
-    c.append(el('div', { className: 'panel trabajo' }, el('strong', {}, `#${t.id} ${t.titulo} `), el('span', { className: 'chip ' + ({ listo: 'ok', falló: 'no', corriendo: 'med', 'por aprobar': 'med' }[t.estado] || 'gris') }, t.estado), el('pre', {}, t.log.trim() || '…')));
+    c.append(el('div', { className: 'panel trabajo' }, el('strong', {}, `#${t.id} ${t.titulo} `), el('span', { className: 'chip ' + (SUBE[t.estado] || 'gris') }, t.estado), el('pre', {}, t.log.trim() || '…')));
   }
 }
 $('#bResp').onclick = async () => { $('#bResp').disabled = true; $('#bResp').classList.add('activo'); try { const r = await api('/api/respaldar', {}); mensaje(`Índice respaldado en Drive: ${r.carpetas} carpetas, ${r.subidos} archivos subidos${r.traidos ? `, ${r.traidos} entradas traídas de Drive` : ''}.`); } catch (e) { mensaje('⚠ ' + e.message); } $('#bResp').disabled = false; $('#bResp').classList.remove('activo'); };
