@@ -1,0 +1,28 @@
+// PROPUESTA DE CARPETAS para aprobar a mano (como en la app vieja): qué carpeta de clips va con la protagonista y de qué OTRAS personas del guion
+// se pueden usar tomas. Sin IA ni internet (cero costo): sale de los nombres de la noticia, los alias aprendidos y el texto del guion.
+// Cada carpeta trae `segura`: true si la coincidencia es firme (alias, nombre completo, nombrada en el guion) y false si es una suposición
+// (un nombre suelto como "Edwin" que coincide con "Edwin_Mendozza"): esas llegan SIN marcar para que no caigan tomas de otra persona por accidente.
+const A = require('./carpetaAuto'), CO = require('./clipsDeOtros');
+
+// guion: { script, personas:[{nombre}] }, lectura: { acta:{personas, hechos}, cronica }, carpetas: [nombres], alias: registro de aliasPersonas
+function proponer({ guion, lectura, carpetas, alias = {}, cotejar }) {
+  const personas = [...new Set([...((lectura && lectura.acta && lectura.acta.personas) || []), ...((guion && guion.personas) || []).map(p => p.nombre)].filter(Boolean))];
+  const base = { ...(lectura || {}), acta: { ...((lectura && lectura.acta) || {}), personas } };
+  const opciones = cotejar ? { alias, cotejar } : { alias };
+  const r = A.elegir(base, carpetas, opciones), nombresDe = c => personas.filter(p => { const a = alias[CO.norm(p)]; return a && a.carpeta === c; });
+  const out = { protagonista: null, otras: [], sinCarpeta: [] }, vistas = new Set();
+  if (r) {
+    vistas.add(r.carpeta); out.protagonista = { carpeta: r.carpeta, nombres: [...new Set([r.persona, ...nombresDe(r.carpeta)])], motivo: `${r.menciones} mención(es) en la noticia`, segura: !r.parcial };
+    for (const o of r.otras) { vistas.add(o.carpeta); out.otras.push({ carpeta: o.carpeta, nombres: [...new Set([o.persona, ...nombresDe(o.carpeta)])], motivo: o.parcial ? 'solo coincide el nombre de pila: ¿es la misma persona?' : 'nombrada en la noticia', segura: !o.parcial }); }
+  }
+  // personas que el guion nombra y tienen carpeta (aunque la lectura no las haya listado) y alias aprendidos
+  const texto = (guion && guion.script) || '', prot = out.protagonista ? [out.protagonista.carpeta] : [];
+  for (const x of CO.personasEnTexto(texto, carpetas, { excluir: prot, yaListadas: personas })) if (!vistas.has(x.carpeta)) { vistas.add(x.carpeta); out.otras.push({ carpeta: x.carpeta, nombres: [x.nombre], motivo: 'nombrada en el guion', segura: true }); }
+  const T = ' ' + CO.norm(texto) + ' ';
+  for (const [a, v] of Object.entries(alias)) if (carpetas.includes(v.carpeta) && !vistas.has(v.carpeta) && T.includes(' ' + a + ' ')) { vistas.add(v.carpeta); out.otras.push({ carpeta: v.carpeta, nombres: [a], motivo: `alias "${a}"`, segura: true }); }
+  const conCarpeta = new Set([...(out.protagonista ? out.protagonista.nombres : []), ...out.otras.flatMap(o => o.nombres)].map(CO.norm));
+  out.sinCarpeta = personas.filter(p => !conCarpeta.has(CO.norm(p)) && !alias[CO.norm(p)] && !CO.buscarCarpeta(p, carpetas));
+  return out;
+}
+
+module.exports = { proponer };

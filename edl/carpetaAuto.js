@@ -34,7 +34,7 @@ function elegir(lectura, carpetas, { cotejar = famosos.cotejar, alias = {} } = {
   // la más mencionada; a igualdad, la que no es suposición, la de confianza alta y luego la que la noticia nombra primero
   cand.sort((a, b) => b.menciones - a.menciones || a.parcial - b.parcial || (b.confianza === 'alta') - (a.confianza === 'alta') || a.orden - b.orden);
   const [mejor, ...otras] = cand;
-  return { ...mejor, otras: otras.map(o => ({ carpeta: o.carpeta, persona: o.persona, menciones: o.menciones })) };
+  return { ...mejor, otras: otras.map(o => ({ carpeta: o.carpeta, persona: o.persona, menciones: o.menciones, parcial: o.parcial, confianza: o.confianza })) };
 }
 
 module.exports = { elegir, menciones };

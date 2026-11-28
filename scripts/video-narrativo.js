@@ -81,12 +81,16 @@ function sinNegro(ruta, ss) {
       const cargar = c => { let et = leerJ(path.join(RAIZ, `${c}.etiquetas.json`), {}); const cal = leerJ(path.join(RAIZ, `${c}.calidad.json`), null); if (cal && Object.keys(et).length) et = require('../edl/calidadClip').filtrarAptos(et, cal).etiquetas; const duraciones = {}; for (const x of leerJ(path.join(RAIZ, `${c}.clips.json`), [])) if (x && x.duracion) duraciones[x.id] = x.duracion; return { etiquetas: et, duraciones, calidad: cal || {} }; };
       const indexar = async c => { require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'biblioteca-indexar-nuevos.js'), c], { stdio: 'inherit' }); };
       // además de las personas que listó la lectura, las que el guion nombra y tienen carpeta (p. ej. Kike Jav → Kike_Jav_Cuy)
-      const textoGuion = g.script || g.beats.map(b => b.frase).join(' '), extra = CO.personasEnTexto(textoGuion, [...new Set([...locales, ...Object.keys(mapaDrive)])], { excluir: [carpeta, protagonista], yaListadas: (g.personas || []).map(p => p.nombre) });
+      // Carpetas APROBADAS a mano (pestaña Crear video): solo esas, nada de adivinar ni de buscar en internet. Cada una conserva los nombres con que el guion nombra a la persona.
+      const aprob = arg('--carpetas-aprobadas', null) ? leerJ(arg('--carpetas-aprobadas'), null) : null, regAprob = aprob ? require('../edl/aliasPersonas').cargar() : null;
+      const personasAprob = aprob ? (aprob.otras || []).filter(o => o.carpeta && o.carpeta !== carpeta).map(o => { const base = o.carpeta.replace(/_/g, ' '); return { nombre: (o.nombres && o.nombres[0]) || base, carpeta: o.carpeta, alias: [...new Set([...(o.nombres || []), base, ...Object.keys(regAprob.alias).filter(a => regAprob.alias[a].carpeta === o.carpeta)])] }; }) : null;
+      if (aprob) console.log('OTROS: carpetas aprobadas a mano: ' + (personasAprob.map(p => p.carpeta).join(', ') || 'ninguna'));
+      const textoGuion = g.script || g.beats.map(b => b.frase).join(' '), extra = aprob ? [] : CO.personasEnTexto(textoGuion, [...new Set([...locales, ...Object.keys(mapaDrive)])], { excluir: [carpeta, protagonista], yaListadas: (g.personas || []).map(p => p.nombre) });
       if (extra.length) console.log('OTROS: nombrados con carpeta propia: ' + extra.map(x => x.nombre + ' → ' + x.carpeta).join(', '));
       // alias aprendidos (sin IA) y, para los nombres sin carpeta, una búsqueda en internet UNA sola vez (queda guardada en data-motor/alias-personas.json)
       const AL = require('../edl/aliasPersonas'); await AL.sincronizar({ log: m => console.log('OTROS: ' + m) }); const todasC = [...new Set([...locales, ...Object.keys(mapaDrive)])], reg = AL.cargar(), excl = [carpeta, protagonista];
-      const aprendidos = AL.personasEnTexto(textoGuion, todasC, reg).filter(x => x.carpeta !== carpeta && !extra.some(e => e.carpeta === x.carpeta));
-      const porResolver = (g.personas || []).filter(p => !CO.buscarCarpeta(p.nombre, todasC, { excluir: excl }) && !aprendidos.some(x => x.alias.includes(CO.norm(p.nombre))));
+      const aprendidos = aprob ? [] : AL.personasEnTexto(textoGuion, todasC, reg).filter(x => x.carpeta !== carpeta && !extra.some(e => e.carpeta === x.carpeta));
+      const porResolver = aprob ? [] : (g.personas || []).filter(p => !CO.buscarCarpeta(p.nombre, todasC, { excluir: excl }) && !aprendidos.some(x => x.alias.includes(CO.norm(p.nombre))));
       const resueltas = []; let consultas = 0;
       for (const p of porResolver) {
         if (process.argv.includes('--sin-alias-web') || consultas >= 4) break;
@@ -94,7 +98,7 @@ function sinNegro(ruta, ss) {
         const r = await AL.resolver(p.nombre, { carpetas: todasC, reg, excluir: excl, contexto: (g.hechos || []).slice(0, 3).map(h => h.texto).join(' ') });
         if (r.carpeta && r.carpeta !== carpeta) { resueltas.push({ nombre: p.nombre, carpeta: r.carpeta, alias: [p.nombre] }); console.log(`OTROS: "${p.nombre}" es ${r.carpeta} (${r.origen})`); }
       }
-      const otros = await CO.planificar({ asignar: process.argv.includes('--sin-gemini-otros') ? null : CO.elegirCarpetas, tiempos: V.map(v => ({ t0: v.t0, t1: v.t1 + 0.4 })), beats: g.beats, personas: [...(g.personas || []).filter(p => !resueltas.some(r => r.nombre === p.nombre)), ...extra, ...aprendidos, ...resueltas], protagonista: [carpeta, protagonista], existentes: elecciones, carpetasLocales: locales, carpetasDrive: Object.keys(mapaDrive), cargar, indexar, log: m => console.log('OTROS: ' + m) });
+      const otros = await CO.planificar({ asignar: process.argv.includes('--sin-gemini-otros') ? null : CO.elegirCarpetas, tiempos: V.map(v => ({ t0: v.t0, t1: v.t1 + 0.4 })), beats: g.beats, personas: aprob ? personasAprob : [...(g.personas || []).filter(p => !resueltas.some(r => r.nombre === p.nombre)), ...extra, ...aprendidos, ...resueltas], protagonista: [carpeta, protagonista], existentes: elecciones, carpetasLocales: locales, carpetasDrive: Object.keys(mapaDrive), cargar, indexar, log: m => console.log('OTROS: ' + m) });
       const porCarpeta = new Map(); for (const [id, c] of otros.carpetaDe) { if (!porCarpeta.has(c)) porCarpeta.set(c, []); porCarpeta.get(c).push(id); }
       for (const [c, ids] of otros.pools) for (const id of ids) { if (!porCarpeta.has(c)) porCarpeta.set(c, []); if (!porCarpeta.get(c).includes(id)) porCarpeta.get(c).push(id); } // pool de tomas de calidad de cada carpeta (cubren el tiempo de sus frases)
       for (const [c, ids] of porCarpeta) { // bajar de Drive solo esas tomas y medirlas

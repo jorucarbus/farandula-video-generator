@@ -101,23 +101,41 @@ test('reemplazar-render: reemplaza solo si el nuevo existe y no está vacío; gu
   assert.strictEqual(fs.readFileSync(path.join(d, 'v.portada.jpg'), 'utf8'), 'p'); assert.ok(!fs.existsSync(path.join(d, 'v.rerender.mp4')));
 });
 
-test('aprobar el guion: el trabajo espera, se puede leer, aprobar sin cambios (encola voz+render), rehacer o descartar', async () => {
+test('aprobar guion y carpetas: el trabajo se pausa por fases, se lee, se aprueba, se rehace o se descarta', async () => {
   const http = require('http'), S = require('../gestor/servidor'), DM = G.DM, n = 'zz-guion-' + process.pid;
-  const g = { canal: 'Chismex Picante', titulo: 'T', script: 'Una frase de prueba. Otra frase más para el guion.', palabras: 9, control: { datosCubiertosPct: 80, faltan: ['dato x'], posiblesInventos: [] }, cambiosRevision: [] };
-  const f = path.join(DM, 'noticias', n, 'guion.json'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(g)); fs.writeFileSync(path.join(path.dirname(f), 'puntaje.json'), '{}');
-  const pasoFinal = { cmd: process.execPath, args: ['-e', '0'], titulo: 'voz y render' }, paso1 = [{ cmd: process.execPath, args: ['-e', '0'], titulo: 'guion' }];
-  const nuevoPendiente = () => { const t = { id: 9000 + S.trabajos.length, titulo: 'Guion: prueba', estado: 'por aprobar', log: '', pasos: paso1, estadoFinal: 'por aprobar', espera: { titulo: 'Video: prueba', pasos: [pasoFinal], paso1, nombres: [n] } }; S.trabajos.push(t); return t; };
+  const g = { canal: 'Chismex Picante', titulo: 'T', script: 'Una frase de prueba. Otra frase más para el guion de Mara Topic.', palabras: 9, personas: [{ nombre: 'Mara Topic' }], control: { datosCubiertosPct: 80, faltan: ['dato x'], posiblesInventos: [] }, cambiosRevision: [] };
+  const dir = path.join(DM, 'noticias', n), f = path.join(dir, 'guion.json'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(f, JSON.stringify(g)); fs.writeFileSync(path.join(dir, 'puntaje.json'), '{}'); fs.writeFileSync(path.join(dir, 'lectura.json'), JSON.stringify({ acta: { personas: ['Mara Topic'], hechos: 'Mara Topic habló.' }, cronica: { titulo: 'T', cronica: 'x' } }));
+  const nada = { cmd: process.execPath, args: ['-e', '0'], titulo: 'paso' };
+  // un trabajo YA pausado en la fase 'guion' (como queda después de escribir el guion)
+  const pausado = (pausa = 'guion', fase = 1) => { const fases = [{ titulo: 'Guion', pasos: [nada], pausa: 'guion' }, { titulo: 'Carpetas', pasos: [], pausa: 'carpetas' }, { titulo: 'Voz y video', pasos: [nada] }]; const t = { id: 9000 + S.trabajos.length, titulo: 'Video: prueba', estado: 'por aprobar', pausa, log: '', pasos: [], fases, fase, nombres: [n], carpetaElegida: 'auto' }; S.trabajos.push(t); return t; };
   const srv = http.createServer(S.app).listen(0), base = `http://127.0.0.1:${srv.address().port}`, post = async (u, c) => { const r = await fetch(base + u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(c) }); return { st: r.status, j: await r.json() }; };
   try {
-    const t = nuevoPendiente(), lista = await (await fetch(base + '/api/trabajos')).json(), vista = lista.find(x => x.id === t.id);
-    assert.strictEqual(vista.porAprobar, true); assert.strictEqual(vista.espera, undefined, 'no se filtra la cola interna al navegador');
+    const t = pausado(), lista = await (await fetch(base + '/api/trabajos')).json(), vista = lista.find(x => x.id === t.id);
+    assert.strictEqual(vista.pausa, 'guion'); assert.deepStrictEqual(vista.etapas.map(e => e.titulo), ['Guion', 'Carpetas', 'Voz y video']); assert.strictEqual(vista.fases, undefined, 'no se filtra la cola interna al navegador');
     const d = await (await fetch(`${base}/api/guion-pendiente?id=${t.id}`)).json();
     assert.strictEqual(d.guiones[0].script, g.script); assert.deepStrictEqual(d.guiones[0].faltan, ['dato x']);
-    const antes = S.trabajos.length, a = await post('/api/aprobar-guion', { id: t.id, guiones: { [n]: g.script } });
-    assert.strictEqual(a.st, 200); assert.strictEqual(a.j.editados, 0); assert.strictEqual(t.estado, 'aprobado'); assert.strictEqual(S.trabajos.length, antes + 1, 'se encola la voz y el render');
+    assert.strictEqual((await fetch(`${base}/api/carpetas-pendiente?id=${t.id}`)).status, 400, 'todavía no toca aprobar carpetas');
+    const a = await post('/api/aprobar-guion', { id: t.id, guiones: { [n]: g.script } });
+    assert.strictEqual(a.st, 200); assert.strictEqual(a.j.editados, 0);
+    assert.ok(['en cola', 'corriendo', 'por aprobar'].includes(t.estado), 'el mismo trabajo sigue a la fase siguiente');
     assert.strictEqual((await post('/api/aprobar-guion', { id: t.id, guiones: {} })).st, 400, 'no se aprueba dos veces');
-    const t2 = nuevoPendiente(), r = await post('/api/rehacer-guion', { id: t2.id });
-    assert.strictEqual(r.st, 200); assert.strictEqual(t2.estado, 'reemplazado'); assert.ok(!fs.existsSync(f), 'el guion viejo se borra para escribir otro');
-    const t3 = nuevoPendiente(); assert.strictEqual((await post('/api/descartar-guion', { id: t3.id })).st, 200); assert.strictEqual(t3.estado, 'descartado');
+    // carpetas: la validación rechaza carpetas inexistentes y falta de principal
+    const tc = pausado('carpetas', 2);
+    assert.strictEqual((await post('/api/aprobar-carpetas', { id: tc.id, carpetas: {} })).st, 400);
+    assert.strictEqual((await post('/api/aprobar-carpetas', { id: tc.id, carpetas: { [n]: { protagonista: 'Carpeta_Que_No_Existe', otras: [] } } })).st, 400);
+    const t2 = pausado(); const r = await post('/api/rehacer-guion', { id: t2.id });
+    assert.strictEqual(r.st, 200); assert.strictEqual(t2.fase <= 1, true); assert.ok(!fs.existsSync(f), 'el guion viejo se borra para escribir otro');
+    const t3 = pausado(); assert.strictEqual((await post('/api/descartar-video', { id: t3.id })).st, 200); assert.strictEqual(t3.estado, 'descartado');
   } finally { srv.close(); }
+});
+
+test('propuestaCarpetas: la protagonista por nombre completo, el alias, y lo dudoso llega sin marcar', () => {
+  const P = require('../edl/propuestaCarpetas'), carpetas = ['Bella_Kath', 'Edwin_Mendozza', 'La_Cukiss'];
+  const cotejar = nombre => { const n = nombre.toLowerCase(); if (n === 'bella cat') return { carpeta: 'Bella_Kath', confianza: 'alta' }; if (n === 'edwin') return { carpeta: 'Edwin_Mendozza', confianza: 'alta' }; return { carpeta: null, confianza: null }; };
+  const lectura = { acta: { personas: ['Bella Cat', 'Cookies', 'Edwin', 'Jorge'], hechos: 'Bella Cat y Cookies ganaron. Edwin perdió puntos.' }, cronica: { titulo: 'Bella Cat gana', cronica: 'Bella Cat y Cookies.' } };
+  const r = P.proponer({ guion: { script: 'Bella Cat y Cookies ganaron.', personas: [] }, lectura, carpetas, alias: { cookies: { carpeta: 'La_Cukiss', fuente: 'manual' } }, cotejar });
+  assert.strictEqual(r.protagonista.carpeta, 'Bella_Kath');
+  const por = c => r.otras.find(o => o.carpeta === c);
+  assert.strictEqual(por('La_Cukiss').segura, true); assert.strictEqual(por('Edwin_Mendozza').segura, false, 'nombre suelto: sin marcar');
+  assert.deepStrictEqual(r.sinCarpeta, ['Jorge']);
 });

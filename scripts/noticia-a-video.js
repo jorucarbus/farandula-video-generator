@@ -163,6 +163,9 @@ const log = (...a) => console.log(...a);
 
   // ---- 4) voz + tiempos por palabra (ElevenLabs) — se paga una vez por guion
   let carpeta = arg('--carpeta', null);
+  // Carpetas aprobadas a mano en la pestaña Crear video (carpetas.json): mandan sobre la detección automática.
+  const fAprob = path.join(dir, 'carpetas.json'); let aprobadas = null; try { aprobadas = JSON.parse(fs.readFileSync(fAprob, 'utf8')); } catch { /* sin aprobación: todo automático como siempre */ }
+  if (aprobadas && aprobadas.protagonista && aprobadas.protagonista.carpeta) { carpeta = aprobadas.protagonista.carpeta; log(`CARPETA aprobada a mano: ${carpeta}${(aprobadas.otras || []).length ? ' + otras: ' + aprobadas.otras.map(o => o.carpeta).join(', ') : ''}`); }
   if (!carpeta || carpeta === 'auto') { // detección automática: la persona de la noticia que tiene carpeta en Drive (la más mencionada)
     const A = require('../edl/carpetaAuto'); let nombres;
     try { nombres = Object.keys(await require('../drive').obtenerCarpetasFamosos()); } catch (e) { throw new Error('No pude leer las carpetas de Drive para detectar al artista (' + String(e.message).slice(0, 80) + '). Elige la carpeta a mano.'); }
@@ -195,7 +198,7 @@ const log = (...a) => console.log(...a);
     try { const p = require('child_process').spawnSync('python', [path.join(__dirname, 'rostros-clips.py'), carpeta], { stdio: 'inherit', cwd: RAIZ }); if (p.status !== 0) log('(rostros locales no disponibles: se usan los del modelo)'); } catch { log('(sin python: se usan los rostros del modelo)'); }
     try { correr('calidad-clips.js', [carpeta]); } catch (e) { log('(no se pudo medir la calidad: ' + e.message + ')'); } // mide los clips nuevos (gratis, reanuda: no repite los ya medidos)
   }
-  correr('video-narrativo.js', ['--guion', fGuion, '--palabras', fPal, '--audio', audio, '--carpeta', carpeta, '--canal', canal, '--sin-muneco', '--salida', salida, ...minimo, ...(excluirPortada.length ? ['--portada-excluir', excluirPortada.join(',')] : []), ...(ficha && ficha.tonoMusica !== 'auto' && !extra.includes('--tono') ? ['--tono', ficha.tonoMusica] : []), ...extra]);
+  correr('video-narrativo.js', ['--guion', fGuion, '--palabras', fPal, '--audio', audio, '--carpeta', carpeta, '--canal', canal, '--sin-muneco', '--salida', salida, ...minimo, ...(excluirPortada.length ? ['--portada-excluir', excluirPortada.join(',')] : []), ...(aprobadas ? ['--carpetas-aprobadas', fAprob] : []), ...(ficha && ficha.tonoMusica !== 'auto' && !extra.includes('--tono') ? ['--tono', ficha.tonoMusica] : []), ...extra]);
   // ---- 6) juez: una mirada barata (1 llamada, 1 imagen) a lo que se ve mal. Nunca rompe el flujo; --sin-juez lo salta.
   if (!bandera('--sin-juez') && !process.env.SIN_JUEZ) {
     try { await require('../edl/juezVideo').juzgar({ video: salida, guion: g, dir, minimo: objetivo.id === 'corto' ? 0 : 60, log }); }

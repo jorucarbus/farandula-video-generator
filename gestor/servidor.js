@@ -95,20 +95,24 @@ app.post('/api/importar', (req, res) => { try { ok(res, G.importarDeSelector(Arr
 
 // ---------------------------------------------------------------- trabajos en segundo plano (uno a la vez: comparten GPU/CPU y la rotación de clips)
 const trabajos = []; let corriendo = false;
-function encolar(titulo, pasos, extra = {}) { const t = { id: trabajos.length + 1, titulo, estado: 'en cola', log: '', inicio: null, fin: null, pasos, ...extra }; trabajos.push(t); bombear(); return t; }
+// Un trabajo tiene FASES. Cada fase corre sus pasos y puede terminar en una PAUSA que espera tu aprobación ('guion', 'carpetas'): mientras espera no ocupa la cola,
+// así otro video puede avanzar. Un trabajo sin fases (índice, rerender…) es una sola fase, como siempre.
+function encolar(titulo, pasos, extra = {}) { const t = { id: trabajos.length + 1, titulo, estado: 'en cola', log: '', creado: new Date().toISOString(), inicio: null, fin: null, pasos, fases: [{ titulo: 'Trabajo', pasos }], fase: 0, ...extra }; trabajos.push(t); bombear(); return t; }
 async function bombear() {
   if (corriendo) return; const t = trabajos.find(x => x.estado === 'en cola'); if (!t) return;
-  corriendo = true; t.estado = 'corriendo'; t.inicio = new Date().toISOString();
+  corriendo = true; t.estado = 'corriendo'; t.inicio = t.inicio || new Date().toISOString(); t.pausa = null;
   try {
-    for (const [i, p] of t.pasos.entries()) {
-      t.log += `\n▶ ${p.titulo || p.cmd + ' ' + p.args.join(' ')}\n`;
+    const f = t.fases[t.fase]; let fallo = false; t.etapa = f.titulo;
+    for (const p of f.pasos) {
+      t.paso = p.titulo || p.cmd + ' ' + p.args.join(' '); t.log += `\n▶ ${t.paso}\n`;
       const code = await new Promise(r => { const h = spawn(p.cmd, p.args, { cwd: RAIZ, env: process.env, windowsHide: true }); const a = c => { t.log = (t.log + c).slice(-12000); }; h.stdout.on('data', a); h.stderr.on('data', a); h.on('error', e => { a(String(e)); r(1); }); h.on('close', r); });
-      if (code !== 0 && !p.opcional) { t.estado = 'falló'; t.log += `\n✖ terminó con código ${code}\n`; break; }
-      if (i === t.pasos.length - 1) t.estado = t.estadoFinal || 'listo'; // 'por aprobar': el guion ya está escrito y espera tu visto bueno
+      if (code !== 0 && !p.opcional) { t.estado = 'falló'; t.log += `\n✖ terminó con código ${code}\n`; fallo = true; break; }
     }
-  } catch (e) { t.estado = 'falló'; t.log += String(e); }
-  try { const d = path.join(G.DM, 'gestor', 'logs'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `trabajo-${t.id}.log`), t.log); } catch { /* opcional */ }
-  t.fin = new Date().toISOString(); corriendo = false; bombear();
+    t.paso = null;
+    if (!fallo) { t.fase++; if (f.pausa) { t.estado = 'por aprobar'; t.pausa = f.pausa; } else t.estado = t.fase >= t.fases.length ? 'listo' : 'en cola'; }
+  } catch (e) { t.estado = 'falló'; t.paso = null; t.log += String(e); }
+  if (t.estado === 'listo' || t.estado === 'falló') { t.fin = new Date().toISOString(); try { const d = path.join(G.DM, 'gestor', 'logs'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `trabajo-${t.id}.log`), t.log); } catch { /* opcional */ } }
+  corriendo = false; bombear();
 }
 // Índice de una carpeta: baja de Drive lo que falte (temporal), mide calidad y rostros, etiqueta (opcional), guarda miniaturas y libera el disco (salvo carpetas recurrentes).
 function pasosDeIndice(carpeta, etiquetar, opcionalTraer) {
@@ -118,7 +122,7 @@ function pasosDeIndice(carpeta, etiquetar, opcionalTraer) {
 const node = (script, ...args) => ({ cmd: process.execPath, args: [path.join(RAIZ, 'scripts', script), ...args], titulo: `${script} ${args.join(' ')}` });
 const py = (script, ...args) => ({ cmd: 'python', args: [path.join(RAIZ, 'scripts', script), ...args], titulo: `${script} ${args.join(' ')}`, opcional: true });
 
-app.get('/api/trabajos', (req, res) => ok(res, trabajos.map(({ pasos, espera, ...t }) => ({ ...t, porAprobar: Boolean(espera) && t.estado === 'por aprobar', log: t.log.slice(-2500) })).reverse()));
+app.get('/api/trabajos', (req, res) => ok(res, trabajos.map(({ pasos, fases, ...t }) => ({ ...t, etapas: (fases || []).map(f => ({ titulo: f.titulo, pausa: f.pausa || null, vacia: !f.pasos.length })), log: t.log.slice(-2500) })).reverse()));
 
 // Preparar una carpeta: medir calidad y rostros (gratis, local) y, si se pide, etiquetar con Gemini (cuesta llamadas).
 app.post('/api/preparar', (req, res) => {
@@ -131,7 +135,7 @@ app.post('/api/preparar', (req, res) => {
 // Crear video desde un link: uno solo o con su gemelo (canal hermano). Usa la tubería automática (Gemini + voz ElevenLabs).
 app.post('/api/crear-video', async (req, res) => {
   try {
-    const { link, canal, carpeta, gemelo, fuentes: fuentesTexto, instruccion, web, revisarGuion } = req.body || {};
+    const { link, canal, carpeta, gemelo, fuentes: fuentesTexto, instruccion, web, revisarGuion, revisarCarpetas } = req.body || {};
     // Varias fuentes en una caja (links uno por línea y/o texto pegado). "link" suelto sigue valiendo (compatibilidad).
     const FM = require('../edl/fuentesMultiples'), fuentes = FM.parsearFuentes(fuentesTexto || link || '');
     if (!fuentes.length) throw new Error('pon al menos una fuente: un link que empiece con http:// o https://, o pega el texto de la noticia (mínimo una línea de 20 letras)');
@@ -144,38 +148,39 @@ app.post('/api/crear-video', async (req, res) => {
     const render = (n, c, ...extra) => node('noticia-a-video.js', ...extra, '--fuentes-json', fPedido, '--canal', c.nombre, '--carpeta', carpeta, '--nombre', n, ...(n === nombre ? [] : ['--desde', nombre]), '--salida', path.join(G.DM, 'renders', `${n}.mp4`));
     // al final de cada video se sube a Drive: "para publicar" / subcarpeta de su canal (paso opcional: si falla, el video queda local y se reintenta con scripts/publicar-en-drive.js)
     const subir = (n, c) => ({ ...node('publicar-en-drive.js', n, '--canal', c.nombre), opcional: true, titulo: `Subir a Drive: para publicar / ${c.nombre}` });
-    const pasos = [render(nombre, ficha)], subidas = [subir(nombre, ficha)];
-    if (gemelo) { const h = canales.hermanoDe(canal); if (!h) throw new Error(`"${ficha.nombre}" no tiene canal hermano en canales.json`); const n2 = `${nombre}-${h.clave}`; pasos.push(render(n2, h)); subidas.push(subir(n2, h)); }
-    pasos.push(...subidas);
+    const hermano = gemelo ? canales.hermanoDe(canal) : null; if (gemelo && !hermano) throw new Error(`"${ficha.nombre}" no tiene canal hermano en canales.json`);
+    const nombres = [nombre].concat(hermano ? [`${nombre}-${hermano.clave}`] : []), canalesDe = [ficha].concat(hermano ? [hermano] : []);
+    const pasos = [...nombres.map((n, i) => render(n, canalesDe[i])), ...nombres.map((n, i) => subir(n, canalesDe[i]))];
     const titulo = `Video: ${ficha.nombre}${gemelo ? ' + gemelo' : ''} · ${FM.etiquetaDe(fuentes[0])}${fuentes.length > 1 ? ` (+${fuentes.length - 1} fuente(s))` : ''}${web ? ' · con contexto web' : ''}`;
-    const salidas = [`${nombre}.mp4`].concat(gemelo ? [`${nombre}-${canales.hermanoDe(canal).clave}.mp4`] : []);
-    // Por defecto el video se detiene con el guion escrito (sin gastar voz ni render) hasta que lo apruebes o lo edites en Trabajos. revisarGuion:false = de corrido, como antes.
-    if (revisarGuion !== false) {
-      const nombres = [nombre].concat(gemelo ? [`${nombre}-${canales.hermanoDe(canal).clave}`] : []), paso1 = [render(nombre, ficha, '--hasta-guion')];
-      if (gemelo) paso1.push(render(nombres[1], canales.hermanoDe(canal), '--hasta-guion'));
-      return ok(res, { id: encolar(`Guion: ${titulo.replace(/^Video: /, '')}`, paso1, { estadoFinal: 'por aprobar', espera: { titulo, pasos, paso1, nombres } }).id, salidas, revisar: true });
-    }
-    ok(res, { id: encolar(titulo, pasos).id, salidas });
+    const salidas = nombres.map(n => `${n}.mp4`);
+    // Fases: guion (se detiene a que lo apruebes) → carpetas (se detiene a que las apruebes) → voz, render y subida. Cada aprobación se puede desmarcar: sin ellas corre de corrido, como antes.
+    const revG = revisarGuion !== false, revC = revisarCarpetas !== false, fases = [];
+    if (revG || revC) fases.push({ titulo: 'Guion', pasos: nombres.map((n, i) => render(n, canalesDe[i], '--hasta-guion')), pausa: revG ? 'guion' : null });
+    if (revC) fases.push({ titulo: 'Carpetas', pasos: [], pausa: 'carpetas' });
+    fases.push({ titulo: 'Voz y video', pasos });
+    const t = encolar(titulo, fases[0].pasos, { fases, nombres, carpetaElegida: carpeta, canales: canalesDe.map(c => c.nombre) });
+    ok(res, { id: t.id, creado: t.creado, salidas, nombres });
   } catch (e) { mal(res, e); }
 });
 
-// ---------------------------------------------------------------- aprobar el guion antes de gastar voz y render
+// ---------------------------------------------------------------- aprobar el guion y las carpetas antes de gastar voz y render
 const leerJ = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const dirNoticia = n => path.join(G.DM, 'noticias', n);
 const contar = t => (String(t).match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length;
-function pendiente(id) { const t = trabajos.find(x => x.id === Number(id)); if (!t || !t.espera || t.estado !== 'por aprobar') throw new Error('ese trabajo no está esperando aprobación de guion'); return t; }
+function pendiente(id, pausa) { const t = trabajos.find(x => x.id === Number(id)); if (!t || !t.fases || t.estado !== 'por aprobar' || (pausa && t.pausa !== pausa)) throw new Error(pausa ? `ese trabajo no está esperando la aprobación de ${pausa === 'guion' ? 'su guion' : 'sus carpetas'}` : 'ese trabajo no está esperando aprobación'); return t; }
+const seguir = t => { t.estado = 'en cola'; t.pausa = null; bombear(); };
 app.get('/api/guion-pendiente', (req, res) => {
   try {
-    const t = pendiente(req.query.id);
-    ok(res, { id: t.id, titulo: t.titulo, guiones: t.espera.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); const c = g.control || {};
+    const t = pendiente(req.query.id, 'guion');
+    ok(res, { id: t.id, titulo: t.titulo, guiones: t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); const c = g.control || {};
       return { nombre: n, canal: g.canal, titulo: g.titulo, script: g.script, palabras: g.palabras, datosCubiertosPct: c.datosCubiertosPct, faltan: c.faltan || [], posiblesInventos: c.posiblesInventos || [], cambiosRevision: (g.cambiosRevision || []).length }; }) });
   } catch (e) { mal(res, e); }
 });
 // guiones: { nombre: textoDelGuion }. Si el texto cambió se rehacen las frases con su rol (1 llamada barata) para que las tomas sigan el guion nuevo; la voz aún no se ha pagado.
 app.post('/api/aprobar-guion', async (req, res) => {
   try {
-    const t = pendiente(req.body.id), editados = req.body.guiones || {}, cambios = [];
-    for (const n of t.espera.nombres) {
+    const t = pendiente(req.body.id, 'guion'), editados = req.body.guiones || {}, cambios = [];
+    for (const n of t.nombres) {
       const f = path.join(dirNoticia(n), 'guion.json'), g = leerJ(f), nuevo = typeof editados[n] === 'string' ? editados[n].replace(/\s+/g, ' ').trim() : null;
       if (!g || nuevo === null || nuevo === g.script) continue;
       if (nuevo.length < 80 || nuevo.length > 3500) throw new Error(`el guion de ${n} debe tener entre 80 y 3500 letras`);
@@ -184,19 +189,54 @@ app.post('/api/aprobar-guion', async (req, res) => {
       cambios.push({ f, g: { ...g, script: nuevo, beats: b.beats, hechos: b.hechos, palabras: contar(nuevo), origen: String(g.origen || '').replace(/ \+ editado a mano$/, '') + ' + editado a mano' } });
     }
     for (const c of cambios) fs.writeFileSync(c.f, JSON.stringify(c.g, null, 2));
-    t.estado = 'aprobado'; t.log += '\n✔ Guion aprobado' + (cambios.length ? ` (${cambios.length} editado(s) a mano)` : '') + '\n';
-    ok(res, { id: encolar(t.espera.titulo, t.espera.pasos).id, editados: cambios.length });
+    t.log += '\n✔ Guion aprobado' + (cambios.length ? ` (${cambios.length} editado(s) a mano)` : '') + '\n'; seguir(t);
+    ok(res, { id: t.id, editados: cambios.length });
   } catch (e) { mal(res, e); }
 });
 // Otra versión del guion: borra el guion escrito (la lectura de la noticia se conserva) y lo escribe de nuevo. Cuesta una pasada de Gemini por canal.
 app.post('/api/rehacer-guion', (req, res) => {
   try {
-    const t = pendiente(req.body.id);
-    for (const n of t.espera.nombres) for (const a of ['guion.json', 'puntaje.json']) { try { fs.unlinkSync(path.join(dirNoticia(n), a)); } catch { /* ya no estaba */ } }
-    t.estado = 'reemplazado'; ok(res, { id: encolar(t.titulo, t.espera.paso1.map(p => ({ ...p })), { estadoFinal: 'por aprobar', espera: t.espera }).id });
+    const t = pendiente(req.body.id, 'guion');
+    for (const n of t.nombres) for (const a of ['guion.json', 'puntaje.json', 'carpetas.json']) { try { fs.unlinkSync(path.join(dirNoticia(n), a)); } catch { /* ya no estaba */ } }
+    t.fase = 0; t.log += '\n↻ Escribiendo otra versión del guion\n'; seguir(t); ok(res, { id: t.id });
   } catch (e) { mal(res, e); }
 });
-app.post('/api/descartar-guion', (req, res) => { try { const t = pendiente(req.body.id); t.estado = 'descartado'; ok(res, { id: t.id }); } catch (e) { mal(res, e); } });
+app.post('/api/descartar-video', (req, res) => { try { const t = pendiente(req.body.id); t.estado = 'descartado'; t.pausa = null; t.fin = new Date().toISOString(); ok(res, { id: t.id }); } catch (e) { mal(res, e); } });
+
+// Carpetas: propuesta sin IA (alias, nombres de la noticia, nombres del guion). Lo dudoso llega SIN marcar. Se puede cambiar la principal y sumar cualquier carpeta que se pasó por alto.
+async function todasLasCarpetas() { const mapa = await carpetasDrive(false).catch(() => ({})); return [...new Set([...G.carpetasBiblioteca(), ...Object.keys(mapa)])].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' })); }
+function propuestaDe(t, n, todas) {
+  const g = leerJ(path.join(dirNoticia(n), 'guion.json')) || {}, lectura = leerJ(path.join(dirNoticia(n), 'lectura.json')) || {};
+  const p = require('../edl/propuestaCarpetas').proponer({ guion: g, lectura, carpetas: todas, alias: require('../edl/aliasPersonas').cargar().alias, cotejar: require('../famosos').cotejar });
+  if (t.carpetaElegida && t.carpetaElegida !== 'auto') { // la carpeta que elegiste al crear el video manda como principal
+    const antes = p.protagonista; p.otras = p.otras.filter(o => o.carpeta !== t.carpetaElegida);
+    if (antes && antes.carpeta !== t.carpetaElegida) p.otras.unshift({ ...antes, motivo: 'la detectó la noticia', segura: antes.segura });
+    p.protagonista = { carpeta: t.carpetaElegida, nombres: [], motivo: 'la elegiste al crear el video', segura: true };
+  }
+  return { nombre: n, canal: g.canal, titulo: g.titulo, propuesta: p };
+}
+app.get('/api/carpetas-pendiente', async (req, res) => {
+  try {
+    const t = pendiente(req.query.id, 'carpetas'), todas = await todasLasCarpetas(), locales = new Set(G.carpetasBiblioteca());
+    ok(res, { id: t.id, titulo: t.titulo, todas: todas.map(c => ({ nombre: c, local: locales.has(c) })), videos: t.nombres.map(n => propuestaDe(t, n, todas)) });
+  } catch (e) { mal(res, e); }
+});
+// carpetas: { nombre: { protagonista: 'Carpeta', otras: ['Carpeta', …] } }
+app.post('/api/aprobar-carpetas', async (req, res) => {
+  try {
+    const t = pendiente(req.body.id, 'carpetas'), todas = new Set(await todasLasCarpetas()), pedido = req.body.carpetas || {}, escribir = [];
+    for (const n of t.nombres) {
+      const c = pedido[n]; if (!c || !c.protagonista) throw new Error(`falta la carpeta principal de ${n}`);
+      const otras = [...new Set((Array.isArray(c.otras) ? c.otras : []).filter(x => x !== c.protagonista))];
+      for (const x of [c.protagonista, ...otras]) if (!carpetaValida(x) || !todas.has(x)) throw new Error(`la carpeta "${x}" no existe en Drive ni en la biblioteca`);
+      const p = propuestaDe(t, n, [...todas]).propuesta, nombresDe = k => [p.protagonista, ...p.otras].filter(Boolean).filter(o => o.carpeta === k).flatMap(o => o.nombres || []);
+      escribir.push([path.join(dirNoticia(n), 'carpetas.json'), { protagonista: { carpeta: c.protagonista, nombres: nombresDe(c.protagonista) }, otras: otras.map(k => ({ carpeta: k, nombres: nombresDe(k) })), aprobado: new Date().toISOString() }]);
+    }
+    for (const [f, d] of escribir) fs.writeFileSync(f, JSON.stringify(d, null, 1));
+    t.log += `\n✔ Carpetas aprobadas: ${escribir.map(([, d]) => d.protagonista.carpeta + (d.otras.length ? ' + ' + d.otras.map(o => o.carpeta).join(', ') : '')).join(' | ')}\n`; seguir(t);
+    ok(res, { id: t.id });
+  } catch (e) { mal(res, e); }
+});
 
 // ---------------------------------------------------------------- carpetas de Drive (las mismas que usa la app de farándula)
 // Se detectan solas: GOOGLE_DRIVE_FOLDER_ID del .env es la carpeta de famosos; cada subcarpeta es una persona. Lista en caché 10 min.
