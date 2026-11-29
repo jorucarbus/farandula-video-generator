@@ -100,11 +100,17 @@ function carpetaDePersona(nombre, carpetas) {
   return null;
 }
 // Foto APROBADA por la dueña (data-motor/personas/<slug>.jpg + <slug>.rostro.json con dónde está la cara): manda sobre todo y no gasta análisis.
-function fotoAprobada(nombre) {
-  const f = fotoManual(nombre); if (!f) return null;
-  try { const j = JSON.parse(fs.readFileSync(path.join(DIR, `${slug(nombre)}.rostro.json`), 'utf8')); if (j && j.rostro) return { ruta: f, an: { rostro: j.rostro, mira: j.mira || 'frente', una_persona: true, nitida: true } }; } catch { /* sin datos de la cara */ }
-  return { ruta: f, an: null };
+// Se busca por el nombre de la persona y por el de su carpeta ("Cookies" → La_Cukiss → la-cukiss.jpg): el gestor aprueba por carpeta.
+function fotoAprobada(nombre, carpeta = null) {
+  for (const n of [nombre, carpeta && String(carpeta).replace(/_/g, ' ')].filter(Boolean)) {
+    const f = fotoManual(n); if (!f) continue;
+    try { const j = JSON.parse(fs.readFileSync(path.join(DIR, `${slug(n)}.rostro.json`), 'utf8')); if (j && j.rostro) return { ruta: f, an: { rostro: j.rostro, mira: j.mira || 'frente', una_persona: true, nitida: true } }; } catch { /* sin datos de la cara */ }
+    return { ruta: f, an: null };
+  }
+  return null;
 }
+// "Ninguna es" (marcado en el gestor): esa persona no lleva foto (ni de su carpeta, ni de Instagram, ni de Wikipedia).
+const sinFoto = (nombre, carpeta) => [nombre, carpeta && String(carpeta).replace(/_/g, ' ')].filter(Boolean).some(n => fs.existsSync(path.join(DIR, `${slug(n)}.ninguna.json`)));
 function fotoManual(nombre) {
   const s = slug(nombre);
   for (const ext of ['jpg', 'jpeg', 'png', 'webp']) { const f = path.join(DIR, `${s}.${ext}`); if (fs.existsSync(f) && !fs.existsSync(path.join(DIR, `${s}.fuente.json`))) return f; }
@@ -118,15 +124,19 @@ async function prepararPersonas(beats, { excluir = [], log = () => {}, conocidas
   let alterna = 0;
   for (const p of lista) {
     try {
-      const ap = fotoAprobada(p.nombre);
+      const carpP = carpetaDePersona(p.nombre, carpetas), ap = fotoAprobada(p.nombre, carpP);
+      if (sinFoto(p.nombre, carpP)) { log(`  ${p.nombre}: marcada "ninguna es": sin círculo`); continue; }
       if (ap && ap.an) {
         const lado = ap.an.mira === 'frente' ? (alterna++ % 2 ? 'der' : 'izq') : null, c = await prepararCirculo(ap.ruta, ap.an, { lado, salida: path.join(DIR, `${slug(p.nombre)}_circulo.jpg`) });
         out.push({ nombre: p.nombre, rol: p.rol, foto: c.foto, lado: c.lado, alias: normalizar(p.nombre).split(' ').filter(w => w.length >= 4), fuente: 'aprobada' });
         log(`  ${p.nombre}: foto aprobada · círculo ${c.lado}`); continue;
       }
-      const carp = !fotoManual(p.nombre) && carpetaDePersona(p.nombre, carpetas);
+      // Cara de su carpeta SIN aprobar: solo si se pide a propósito (deCarpeta). Las carpetas mezclan a otras personas, incluso menores:
+      // lo normal es aprobarla una vez en el gestor (edl/carasAprobadas.js) y entonces sale arriba como "aprobada".
+      const carp = deCarpeta && !fotoManual(p.nombre) && carpP;
+      if (carpP && !carp) log(`  ${p.nombre}: su cara de la carpeta ${carpP} no está aprobada (apruébala en el gestor); se busca en su Instagram`);
       if (carp) {
-        const fc = (deCarpeta || require('./rostroDeCarpeta').fotoDeCarpeta)(carp, { salida: path.join(DIR, `${slug(p.nombre)}_cuadro.jpg`) });
+        const fc = deCarpeta(carp, { salida: path.join(DIR, `${slug(p.nombre)}_cuadro.jpg`) });
         if (fc) {
           const lado = alterna++ % 2 ? 'der' : 'izq', c = await prepararCirculo(fc.ruta, { rostro: fc.rostro, mira: 'frente' }, { lado, salida: path.join(DIR, `${slug(p.nombre)}_circulo.jpg`) });
           out.push({ nombre: p.nombre, rol: p.rol, foto: c.foto, lado: c.lado, alias: normalizar(p.nombre).split(' ').filter(w => w.length >= 4), fuente: fc.fuente });
@@ -171,4 +181,4 @@ function asignarPersonas(escenas, beats, personas) {
   return escenas;
 }
 
-module.exports = { carpetaDePersona, fotoManual, fotoAprobada, DIR, detectarPersonas, buscarEnWikipedia, fotoDe, analizarFoto, prepararCirculo, prepararPersonas, asignarPersonas, slug, normalizar };
+module.exports = { carpetaDePersona, fotoManual, fotoAprobada, sinFoto, DIR, detectarPersonas, buscarEnWikipedia, fotoDe, analizarFoto, prepararCirculo, prepararPersonas, asignarPersonas, slug, normalizar };

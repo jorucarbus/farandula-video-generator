@@ -339,6 +339,31 @@ app.post('/api/aprobar-distribucion', async (req, res) => {
   } catch (e) { mal(res, e); }
 });
 
+// ---------------------------------------------------------------- caras aprobadas (una vez por persona; círculos, protagonista, portadas y miniaturas)
+const CA = require('../edl/carasAprobadas');
+const imgCara = (carpeta, i) => `/api/cara-img?carpeta=${encodeURIComponent(carpeta)}${i === undefined ? '' : '&i=' + i}&v=${Date.now()}`;
+app.get('/api/cara', (req, res) => { try { const c = String(req.query.carpeta || ''), e = CA.estado(c); ok(res, { carpeta: c, estado: e.estado, img: e.estado === 'aprobada' ? imgCara(c) : null }); } catch (e) { mal(res, e); } });
+app.get('/api/caras', (req, res) => { try { ok(res, { caras: G.carpetasBiblioteca().map(c => { const e = CA.estado(c); return { carpeta: c, estado: e.estado, img: e.estado === 'aprobada' ? imgCara(c) : null }; }) }); } catch (e) { mal(res, e); } });
+app.get('/api/caras-candidatas', async (req, res) => {
+  try { const c = String(req.query.carpeta || ''); if (!G.carpetasBiblioteca().includes(c)) throw new Error('esa carpeta no está en la biblioteca local (sin clips medidos no hay caras que mostrar)'); const l = await CA.candidatas(c); ok(res, { carpeta: c, candidatas: l.map(x => ({ i: x.i, origen: x.origen, img: imgCara(c, x.i) })) }); } catch (e) { mal(res, e); }
+});
+app.get('/api/cara-img', (req, res) => {
+  try {
+    const c = String(req.query.carpeta || ''), s = CA.slugCarpeta(c); if (!/^[a-z0-9ñ-]+$/.test(s)) throw new Error('carpeta inválida');
+    const f = req.query.i !== undefined ? path.join(CA.DIR, 'candidatas', s, `k${Number(req.query.i) | 0}.jpg`) : path.join(CA.DIR, `${s}.jpg`);
+    if (!fs.existsSync(f)) return res.status(404).end();
+    if (req.query.i === undefined) { // la aprobada se muestra ya recortada en círculo
+      const out = path.join(CA.DIR, 'candidatas', `${s}-aprobada.jpg`); fs.mkdirSync(path.dirname(out), { recursive: true });
+      const j = JSON.parse(fs.readFileSync(path.join(CA.DIR, `${s}.rostro.json`), 'utf8'));
+      return require('../edl/personas').prepararCirculo(f, { rostro: j.rostro, mira: 'frente' }, { lado: 'izq', salida: out }).then(() => res.sendFile(out)).catch(e => mal(res, e));
+    }
+    res.sendFile(f);
+  } catch (e) { mal(res, e); }
+});
+app.post('/api/aprobar-cara', (req, res) => {
+  try { const { carpeta, i, ninguna } = req.body || {}; if (!G.carpetasBiblioteca().includes(carpeta)) throw new Error('carpeta desconocida'); const e = ninguna ? CA.marcarNinguna(carpeta) : CA.aprobar(carpeta, i); ok(res, { carpeta, estado: e.estado, img: e.estado === 'aprobada' ? imgCara(carpeta) : null }); } catch (e) { mal(res, e); }
+});
+
 // ---------------------------------------------------------------- carpetas de Drive (las mismas que usa la app de farándula)
 // Se detectan solas: GOOGLE_DRIVE_FOLDER_ID del .env es la carpeta de famosos; cada subcarpeta es una persona. Lista en caché 10 min.
 let cacheDrive = null;

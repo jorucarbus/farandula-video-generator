@@ -9,7 +9,9 @@ const Tit = require('./portadaTitular');
 // g: guion.json ({ titulo, descripcion, ...}); personas: [{ nombre, foto, alias }] de edl/personas.prepararPersonas (ya con foto de círculo).
 async function crear({ g, carpeta, canal = '', personas = [], estilo, salida, foto = null, llamarTitular = null, excluir = [] }) {
   let f = null;
+  const ap = !foto && carpeta ? require('./personas').fotoAprobada(String(carpeta).replace(/_/g, ' ')) : null; // su cara aprobada (la carpeta puede tener a otras personas)
   if (foto && fs.existsSync(foto)) f = { buffer: fs.readFileSync(foto), foco: { x: 0.5, y: 0.35 }, clipId: 'manual' };
+  else if (ap && ap.an) f = { buffer: fs.readFileSync(ap.ruta), foco: { x: ap.an.rostro.cx, y: ap.an.rostro.cy }, radio: ap.an.rostro.r, clipId: 'aprobada' };
   else if (carpeta) f = await Foto.elegirFoto(carpeta, { semilla: (g && g.titulo) || carpeta, excluir });
   if (!f) return null;
   const t = await Tit.generar({ titulo: (g && g.titulo) || '', descripcion: (g && g.descripcion) || '', llamar: llamarTitular });

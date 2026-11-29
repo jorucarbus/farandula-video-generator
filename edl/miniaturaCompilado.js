@@ -22,17 +22,19 @@ function protagonistas(g) {
 
 // → [{ foto, rostro, nombre }] hasta `max`. Dependencias inyectables (pruebas).
 async function caras(lista, { dir, max = 3, deCarpeta = null, deInstagram = null, log = () => {} } = {}) {
-  deCarpeta = deCarpeta || require('./rostroDeCarpeta').fotoDeCarpeta; deInstagram = deInstagram || require('./fotoInstagram').fotoDeInstagram;
-  const out = [];
+  // deCarpeta (cara de la carpeta SIN aprobar) solo si se pasa a propósito: las carpetas mezclan a otras personas, incluso menores.
+  deInstagram = deInstagram || require('./fotoInstagram').fotoDeInstagram;
+  const out = [], P = require('./personas');
   for (const p of lista) {
     if (out.length >= max) break;
     let f = null;
-    const ap = p.nombre ? require('./personas').fotoAprobada(p.nombre) : null; // la foto que aprobó la dueña manda (las carpetas mezclan a otras personas)
+    if (P.sinFoto(p.nombre, p.carpeta)) { log(`  ${p.nombre}: marcada "ninguna es"`); continue; }
+    const ap = P.fotoAprobada(p.nombre, p.carpeta); // la foto que aprobó la dueña manda
     if (ap) { const an = ap.an || await require('./personas').analizarFoto(ap.ruta).catch(() => null); if (an && an.rostro) { out.push({ foto: ap.ruta, rostro: an.rostro, nombre: p.nombre }); log(`  cara ${out.length}: ${p.nombre} (foto aprobada)`); continue; } }
-    if (p.carpeta) { try { f = deCarpeta(p.carpeta, { salida: path.join(dir, `mini-cara-${out.length}.jpg`) }); } catch { f = null; } }
+    if (p.carpeta && deCarpeta) { try { f = deCarpeta(p.carpeta, { salida: path.join(dir, `mini-cara-${out.length}.jpg`) }); } catch { f = null; } }
     if (f) { out.push({ foto: f.ruta, rostro: f.rostro, nombre: p.nombre }); log(`  cara ${out.length}: ${p.nombre} (${f.fuente})`); continue; }
     if (p.nombre) { const i = await deInstagram({ nombre: p.nombre, rol: p.titulo }, { log }).catch(() => null); if (i) { out.push({ foto: i.ruta, rostro: i.an && i.an.rostro, nombre: p.nombre }); log(`  cara ${out.length}: ${p.nombre} (${i.fuente})`); continue; } }
-    log(`  sin cara para ${p.nombre || p.carpeta}`);
+    log(`  sin cara para ${p.nombre || p.carpeta}${p.carpeta ? ` (aprueba su cara de ${p.carpeta} en el gestor → pestaña Caras)` : ''}`);
   }
   return out;
 }

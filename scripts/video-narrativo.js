@@ -151,8 +151,10 @@ function sinNegro(ruta, ss) {
       // VS y apoyo: solo si la frase lo pide y hay fotos de las personas nombradas (la protagonista sale de su mejor cuadro de rostro, medido en local)
       if (!process.argv.includes('--sin-sociales')) {
         const figuras = otras.map(p => ({ nombre: p.nombre, foto: p.foto, alias: p.alias }));
-        const mejor = etiquetas ? Object.values(etiquetas).filter(t => t.rostroLocal && rutaDe[t.id] && fs.existsSync(rutaDe[t.id]) && (t.carasEnTomaPrincipal || 1) <= 1).sort((x, y) => y.rostro.r - x.rostro.r)[0] : null;
-        const apP = P2.fotoAprobada(protagonista) || P2.fotoAprobada(carpeta.replace(/_/g, ' ')); // la foto aprobada manda: su carpeta puede tener a otras personas
+        // sin cara aprobada, la "mejor cara" de su carpeta solo con --cara-sin-aprobar (la carpeta puede tener a otras personas, incluso menores)
+        const mejor = etiquetas && process.argv.includes('--cara-sin-aprobar') ? Object.values(etiquetas).filter(t => t.rostroLocal && rutaDe[t.id] && fs.existsSync(rutaDe[t.id]) && (t.carasEnTomaPrincipal || 1) <= 1).sort((x, y) => y.rostro.r - x.rostro.r)[0] : null;
+        const apP = P2.fotoAprobada(protagonista, carpeta); // la foto aprobada manda: su carpeta puede tener a otras personas
+        if (!apP && !mejor) console.log(`sin foto aprobada de ${protagonista}: no sale en VS/apoyo (apruébala en el gestor → pestaña Caras)`);
         if (mejor || (apP && apP.an)) {
           try {
             let fr = null, an = null;

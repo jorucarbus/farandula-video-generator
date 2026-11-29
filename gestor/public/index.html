@@ -89,6 +89,7 @@
   </section>
   <section id="t-papelera" class="oculto"><div class="msg">Nada se borra de verdad: aquí puedes restaurar lo que mandaste a la papelera (<code>data-motor/papelera</code>).</div><div class="grid" id="gridPapelera"></div></section>
   <section id="t-trabajos" class="oculto"><div id="listaTrabajos"></div></section>
+  <section id="t-caras" class="oculto"><div class="msg">La cara de cada persona se aprueba UNA vez: se usa en los círculos, la protagonista, las portadas y las miniaturas de YouTube. Sin cara aprobada no sale su foto de la carpeta (las carpetas mezclan a otras personas). «Ninguna es» = esa persona va sin foto.</div><div class="fila" style="margin:8px 0"><input id="carasBuscar" type="text" placeholder="Buscar carpeta…" autocomplete="off"><label style="flex-direction:row;align-items:center;gap:6px"><input id="carasPend" type="checkbox" checked> solo pendientes</label></div><div id="listaCaras"></div></section>
 </main>
 <dialog id="dEtiqueta"></dialog>
 <dialog id="visor"><video id="visorVideo" controls autoplay></video><div id="visorFicha" class="oculto" style="padding:12px 16px;max-width:min(720px,90vw);display:grid;gap:8px;max-height:36vh;overflow:auto"></div><div class="fila" style="padding:8px 12px;margin:0"><span id="visorTitulo" style="flex:1"></span><button class="b" id="visorCerrar">Cerrar</button></div></dialog>
@@ -115,7 +116,7 @@ const api = async (url, cuerpo) => {
 const q = ruta => encodeURIComponent(ruta);
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch {} }, leerLS = k => { try { return localStorage.getItem(k); } catch { return null; } };
 
-const PESTANAS = [['biblioteca', 'Biblioteca'], ['descargar', 'Descargar (Selector)'], ['crear', 'Crear video'], ['videos', 'Videos listos'], ['redes', 'Redes (sesiones)'], ['papelera', 'Papelera'], ['trabajos', 'Trabajos']];
+const PESTANAS = [['biblioteca', 'Biblioteca'], ['descargar', 'Descargar (Selector)'], ['crear', 'Crear video'], ['videos', 'Videos listos'], ['redes', 'Redes (sesiones)'], ['papelera', 'Papelera'], ['trabajos', 'Trabajos'], ['caras', 'Caras']];
 let estado = { resumen: null, actual: null, clips: [], sel: new Set(), filtro: 'todos', texto: '' };
 
 function pestana(id) {
@@ -124,7 +125,7 @@ function pestana(id) {
   guardar('pestana', id);
   if (id === 'descargar' && !$('#iframeSel').src) $('#iframeSel').src = 'http://127.0.0.1:8765';
   if (id === 'redes') pintarRedes();
-  if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos();
+  if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras();
 }
 PESTANAS.forEach(([k, n]) => $('#nav').append(el('button', { textContent: n, onclick: () => pestana(k) })));
 
@@ -391,24 +392,62 @@ function panelGuion(p, j, caja) {
   }).catch(e => { caja.replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)); });
 }
 // Carpetas: la principal y las de OTRAS personas del guion. Lo dudoso llega sin marcar; puedes quitar, cambiar o sumar cualquier carpeta de Drive o de la biblioteca.
+// ---------------------------------------------------------------- caras aprobadas
+// Muestra la cara aprobada de una carpeta (o "elegir cara") y, al tocarla, sus candidatas para aprobar una con un clic.
+function widgetCara(carpeta, { abierto = false } = {}) {
+  const caja = el('span', { style: 'display:inline-flex;flex-direction:column;gap:6px' }), cab = el('span', { style: 'display:inline-flex;align-items:center;gap:6px' }), grilla = el('div', { style: 'display:none;flex-wrap:wrap;gap:8px;padding:6px;border:1px dashed var(--borde);border-radius:8px' });
+  caja.append(cab, grilla);
+  const pintar = e => {
+    const foto = e.img ? el('img', { src: e.img, style: 'width:44px;height:44px;border-radius:50%;object-fit:cover;border:2px solid var(--verde, #0e8a5f)' }) : null;
+    const chip = el('button', { className: 'b' + (e.estado === 'pendiente' ? ' r' : ''), style: 'padding:3px 8px;font-size:12px', textContent: e.estado === 'aprobada' ? 'cambiar cara' : e.estado === 'ninguna' ? 'sin foto · cambiar' : '✋ elegir cara', onclick: ev => { ev.preventDefault(); abrir(); } });
+    cab.replaceChildren(...[foto, chip].filter(Boolean));
+  };
+  const abrir = () => {
+    grilla.style.display = 'flex'; grilla.replaceChildren(el('span', { className: 'vacio' }, 'Buscando sus caras más claras…'));
+    api('/api/caras-candidatas?carpeta=' + encodeURIComponent(carpeta)).then(d => {
+      const elegir = cuerpo => ev => { ev.preventDefault(); ocupado(ev.currentTarget, '…', () => api('/api/aprobar-cara', { carpeta, ...cuerpo })).then(e => { grilla.style.display = 'none'; pintar(e); }).catch(e => grilla.append(el('div', { className: 'msg' }, '⚠ ' + e.message))); };
+      grilla.replaceChildren(...d.candidatas.map(c => el('button', { title: c.origen, style: 'padding:0;border:0;background:none;cursor:pointer;text-align:center;font-size:11px;color:var(--suave)', onclick: elegir({ i: c.i }) }, el('img', { src: c.img, style: 'width:96px;height:96px;border-radius:50%;object-fit:cover;display:block' }), c.origen.startsWith('instagram') ? 'Instagram' : 'clip')),
+        el('button', { className: 'b r', style: 'align-self:center', textContent: 'Ninguna es', onclick: elegir({ ninguna: true }) }),
+        el('button', { className: 'b', style: 'align-self:center', textContent: 'Cerrar', onclick: ev => { ev.preventDefault(); grilla.style.display = 'none'; } }));
+      if (!d.candidatas.length) grilla.prepend(el('span', { className: 'vacio' }, 'No hay cuadros con una sola cara en esta carpeta.'));
+    }).catch(e => grilla.replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)));
+  };
+  api('/api/cara?carpeta=' + encodeURIComponent(carpeta)).then(e => { pintar(e); if (abierto && e.estado === 'pendiente') abrir(); }).catch(() => cab.replaceChildren(el('span', { className: 'chip gris' }, 'sin clips locales')));
+  return caja;
+}
+async function cargarCaras() {
+  const lista = $('#listaCaras'); lista.replaceChildren(el('div', { className: 'vacio' }, 'Cargando…'));
+  let d; try { d = await api('/api/caras'); } catch (e) { lista.replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)); return; }
+  const pintar = () => {
+    const t = $('#carasBuscar').value.trim().toLowerCase(), solo = $('#carasPend').checked;
+    const filas = d.caras.filter(c => (!t || c.carpeta.toLowerCase().includes(t)) && (!solo || c.estado === 'pendiente'));
+    lista.replaceChildren(...filas.slice(0, 60).map(c => el('div', { style: 'display:flex;gap:12px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--borde)' }, el('strong', { style: 'min-width:200px' }, c.carpeta), widgetCara(c.carpeta))), filas.length > 60 ? el('div', { className: 'vacio' }, `… y ${filas.length - 60} más: busca por nombre`) : '', !filas.length ? el('div', { className: 'vacio' }, solo ? 'Todas las carpetas tienen su cara decidida.' : 'Nada con ese nombre.') : '');
+  };
+  $('#carasBuscar').oninput = pintar; $('#carasPend').onchange = pintar; pintar();
+}
+
 function panelCarpetas(p, j, caja) {
   caja.append(el('div', { className: 'vacio', style: 'padding:10px' }, 'Buscando carpetas…'));
   api('/api/carpetas-pendiente?id=' + j.id).then(d => {
     const dl = el('datalist', { id: 'dlTodas' + j.id }, ...d.todas.map(c => el('option', { value: c.nombre, label: c.local ? 'biblioteca' : 'Drive' }))), validas = new Set(d.todas.map(c => c.nombre)), videos = [];
+    d.locales = d.todas.filter(c => c.local).map(c => c.nombre); // solo las carpetas con clips en la PC tienen caras medidas
     const bloque = v => {
       const pr = v.propuesta, filas = el('div', {}), msgV = el('div', { style: 'font-size:12px;color:var(--suave)' }), ref = { nombre: v.nombre, otras: [] };
       const principal = el('input', { type: 'text', value: pr.protagonista ? pr.protagonista.carpeta : '', autocomplete: 'off', style: 'min-width:260px' }); principal.setAttribute('list', 'dlTodas' + j.id);
       const fila = (carpeta, nombres, motivo, marcada) => {
         const cb = el('input', { type: 'checkbox', checked: marcada }), item = { carpeta, cb };
         const row = el('label', { style: 'flex-direction:row;align-items:center;gap:8px;color:var(--texto);font-size:13px;padding:3px 0' }, cb, el('strong', {}, carpeta), nombres && nombres.length ? el('span', { className: 'chip gris' }, nombres.join(', ')) : '', el('span', { style: 'color:var(--suave)' }, (marcada ? '' : '⚠ ') + (motivo || '')), !validas.has(carpeta) ? el('span', { className: 'chip no' }, 'no existe') : '');
-        ref.otras.push(item); filas.append(row);
+        ref.otras.push(item); filas.append(el('div', { style: 'display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px' }, row, d.locales.includes(carpeta) ? widgetCara(carpeta) : ''));
       };
       pr.otras.forEach(o => fila(o.carpeta, o.nombres, o.motivo, o.segura));
       const nueva = el('input', { type: 'text', placeholder: 'Agregar otra carpeta…', autocomplete: 'off', style: 'min-width:240px' }); nueva.setAttribute('list', 'dlTodas' + j.id);
       const sumar = el('button', { className: 'b', textContent: 'Agregar', onclick: () => { const c = nueva.value.trim(); if (!validas.has(c)) { msgV.textContent = '⚠ esa carpeta no existe en Drive ni en la biblioteca'; return; } if (ref.otras.some(x => x.carpeta === c)) { msgV.textContent = 'ya está en la lista'; return; } fila(c, [], 'la agregaste tú', true); nueva.value = ''; msgV.textContent = ''; } });
       videos.push({ ref, principal });
+      // la cara de la protagonista (se rehace al cambiar la carpeta principal)
+      const caraP = el('div', { style: 'margin:4px 0' }), ponerCaraP = () => { const c = principal.value.trim(); caraP.replaceChildren(...(d.locales.includes(c) ? [el('span', { style: 'font-size:12px;color:var(--suave);margin-right:6px' }, 'Cara de la protagonista:'), widgetCara(c)] : [])); };
+      principal.addEventListener('change', ponerCaraP); ponerCaraP();
       return el('div', { style: 'margin:12px 0;padding-top:8px;border-top:1px solid var(--borde)' }, el('strong', {}, `${v.canal} · ${v.titulo || ''}`),
-        el('div', { className: 'fila', style: 'margin:6px 0' }, el('label', {}, 'Carpeta principal (la protagonista)', principal), pr.protagonista ? el('span', { className: 'chip gris', style: 'align-self:end' }, pr.protagonista.motivo + (pr.protagonista.nombres.length ? ' · ' + pr.protagonista.nombres.join(', ') : '')) : el('span', { className: 'chip no', style: 'align-self:end' }, 'no encontré a la protagonista: escribe su carpeta')),
+        el('div', { className: 'fila', style: 'margin:6px 0' }, el('label', {}, 'Carpeta principal (la protagonista)', principal), pr.protagonista ? el('span', { className: 'chip gris', style: 'align-self:end' }, pr.protagonista.motivo + (pr.protagonista.nombres.length ? ' · ' + pr.protagonista.nombres.join(', ') : '')) : el('span', { className: 'chip no', style: 'align-self:end' }, 'no encontré a la protagonista: escribe su carpeta')), caraP,
         el('div', { style: 'font-size:12px;color:var(--suave)' }, 'Otras personas del guion con tomas propias (marca las que SÍ):'), filas, !pr.otras.length ? el('div', { style: 'font-size:13px;color:var(--suave)' }, 'Ninguna otra persona con carpeta.') : '',
         pr.sinCarpeta.length ? el('div', { style: 'font-size:12px;color:var(--suave);margin-top:4px' }, 'Sin carpeta: ' + pr.sinCarpeta.join(', ') + '. No se pondrán tomas de ellos; si tienen carpeta con otro nombre, agrégala aquí:') : '',
         el('div', { className: 'fila', style: 'margin:6px 0' }, nueva, sumar), msgV);
