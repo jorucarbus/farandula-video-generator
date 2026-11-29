@@ -6,10 +6,23 @@ const gemini = require('./gemini');
 
 // Audio -> acta. PRIMERO Whisper local (gratis): la transcripción se lee como texto, que es lo más barato para Gemini.
 // Si Whisper no está, falla o no oye voz, se hace como antes (Gemini oye el audio). `etiqueta` es el prefijo del tipo ("social", "youtube").
-async function actaDeAudio(audioPath, etiqueta, { transcribir = require('./edl/transcribirLocal').transcribir, extraer = (t, c) => gemini.extraerActa(t, c) } = {}) {
-  const texto = await transcribir(audioPath, { log: m => console.log(m) });
-  if (texto) return { acta: await extraer('transcripcion', texto), tipoReal: `${etiqueta}-whisper` };
-  return { acta: await extraer('audio', audioPath), tipoReal: `${etiqueta}-audio` };
+async function actaDeAudio(audioPath, etiqueta, { transcribir = require('./edl/transcribirLocal').transcribir, extraer = (t, c, o) => gemini.extraerActa(t, c, o), nombres = null } = {}) {
+  const texto = await transcribir(audioPath, { log: m => console.log(m) }), o = { glosario: (nombres && nombres.glosario) || '' };
+  const r = texto ? { acta: await extraer('transcripcion', texto, o), tipoReal: `${etiqueta}-whisper` } : { acta: await extraer('audio', audioPath, o), tipoReal: `${etiqueta}-audio` };
+  return corregirNombres(r, nombres);
+}
+
+// Lo que se OYE puede venir mal escrito ("Bella Cat" por "Bellakath"): se juntan los nombres ESCRITOS del post y de las carpetas (edl/nombresEscritos.js).
+async function nombresDe(url) {
+  const NE = require('./edl/nombresEscritos'), post = await NE.textoDelPost(url), carpetas = NE.nombresDeCarpetas();
+  if (post) console.log(`  ✍️ Texto del post leído (${post.menciones.length} cuenta(s) mencionada(s)): los nombres se escriben como en el post`);
+  return { glosario: NE.glosario(post, carpetas), escritos: [...carpetas, ...((post && post.menciones) || []).map(NE.deUsuario)] };
+}
+function corregirNombres(r, nombres) {
+  if (!nombres || !r || !r.acta) return r;
+  const { acta, cambios } = require('./edl/nombresEscritos').corregirActa(r.acta, nombres.escritos);
+  if (cambios.length) console.log('  ✍️ Nombres corregidos por cómo suenan: ' + cambios.map(([a, b]) => `${a} → ${b}`).join(', '));
+  return { ...r, acta };
 }
 
 // Decide CÓMO leer una fuente y devuelve su acta ya extraída (Fase 4 del plan maestro:
@@ -24,6 +37,9 @@ async function extraerActaDeFuente(type, content) {
     return { acta, tipoReal: type };
   }
 
+  const esVideo = fuentes.esYoutube(content) || fuentes.esVideoSocial(content) || type === 'video';
+  const nombres = esVideo && /^https?:\/\//i.test(String(content)) ? await nombresDe(content).catch(() => null) : null, o = { glosario: (nombres && nombres.glosario) || '' };
+
   if (fuentes.esYoutube(content)) {
     // 1) Transcripción (subtítulos manuales o autogenerados): texto puro, CERO tokens de
     //    audio/video en Gemini — la fuente más barata que existe. Se intenta siempre primero.
@@ -31,8 +47,8 @@ async function extraerActaDeFuente(type, content) {
       const transcripcion = await fuentes.obtenerTranscripcionYoutube(content);
       if (transcripcion) {
         console.log('  📄 Transcripción de YouTube obtenida (sin tocar audio ni video)');
-        const acta = await gemini.extraerActa('transcripcion', transcripcion);
-        return { acta, tipoReal: 'youtube-transcripcion' };
+        const acta = await gemini.extraerActa('transcripcion', transcripcion, o);
+        return corregirNombres({ acta, tipoReal: 'youtube-transcripcion' }, nombres);
       }
       console.log('  ℹ️ YouTube sin subtítulos disponibles; probando audio...');
     } catch (e) {
@@ -44,7 +60,7 @@ async function extraerActaDeFuente(type, content) {
       const audioPath = await fuentes.descargarAudio(content);
       try {
         console.log('  🔊 Audio de YouTube descargado (sin video)');
-        return await actaDeAudio(audioPath, 'youtube');
+        return await actaDeAudio(audioPath, 'youtube', { nombres });
       } finally {
         try { fs.unlinkSync(audioPath); } catch {}
       }
@@ -56,8 +72,8 @@ async function extraerActaDeFuente(type, content) {
     //    — pero robusto: no depende de que yt-dlp pueda acceder a YouTube en este momento).
     try {
       console.log('  📖 Lectura de YouTube directa (Gemini)...');
-      const acta = await gemini.extraerActa('youtube', content);
-      return { acta, tipoReal: 'youtube-directo' };
+      const acta = await gemini.extraerActa('youtube', content, o);
+      return corregirNombres({ acta, tipoReal: 'youtube-directo' }, nombres);
     } catch (e) {
       console.warn(`  ⚠️ Lectura directa de YouTube falló (${e.message}); último recurso: descargar el video...`);
     }
@@ -65,8 +81,8 @@ async function extraerActaDeFuente(type, content) {
     // 4) Último recurso: descargar el video completo (yt-dlp) y subirlo a la File API.
     const videoPath = await fuentes.descargarVideo(content);
     try {
-      const acta = await gemini.extraerActa('video', videoPath);
-      return { acta, tipoReal: 'youtube-video' };
+      const acta = await gemini.extraerActa('video', videoPath, o);
+      return corregirNombres({ acta, tipoReal: 'youtube-video' }, nombres);
     } finally {
       try { fs.unlinkSync(videoPath); } catch {}
     }
@@ -78,7 +94,7 @@ async function extraerActaDeFuente(type, content) {
       const audioPath = await fuentes.descargarAudio(content);
       try {
         console.log('  🔊 Audio descargado (sin video)');
-        return await actaDeAudio(audioPath, 'social');
+        return await actaDeAudio(audioPath, 'social', { nombres });
       } finally {
         try { fs.unlinkSync(audioPath); } catch {}
       }
@@ -86,8 +102,8 @@ async function extraerActaDeFuente(type, content) {
       console.warn(`  ⚠️ Audio-only falló (${e.message}); descargando video completo...`);
       const videoPath = await fuentes.descargarVideo(content);
       try {
-        const acta = await gemini.extraerActa('video', videoPath);
-        return { acta, tipoReal: 'social-video' };
+        const acta = await gemini.extraerActa('video', videoPath, o);
+        return corregirNombres({ acta, tipoReal: 'social-video' }, nombres);
       } finally {
         try { fs.unlinkSync(videoPath); } catch {}
       }

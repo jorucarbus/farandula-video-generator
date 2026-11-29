@@ -593,9 +593,11 @@ async function armarUserParts(sourceType, content) {
 
 // ETAPA 1a: extraer el ACTA de UNA fuente. Ver PROMPTS.acta — es sesgo-independiente, así que
 // una acta cacheada sirve para cualquier sesgo que se pida después sin volver a tocar la fuente.
-async function extraerActa(sourceType, content) {
+// `glosario` (opcional): nombres ESCRITOS (texto del post, famosos conocidos) para que lo oído se escriba bien (edl/nombresEscritos.js).
+async function extraerActa(sourceType, content, { glosario = '' } = {}) {
   try {
     const userParts = await armarUserParts(sourceType, content);
+    if (glosario) userParts.push({ text: glosario });
     const datos = await llamarJSON(PROMPTS.acta, userParts, TAREAS.acta);
     return {
       hechos: (datos.hechos || '').trim(),

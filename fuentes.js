@@ -252,4 +252,4 @@ async function descargarVideo(url) {
   return path.join(TEMP_DIR, archivo);
 }
 
-module.exports = { esYoutube, esVideoSocial, esUrl, extraerTextoWeb, obtenerTranscripcionYoutube, descargarAudio, descargarVideo, TEMP_DIR };
+module.exports = { ytdlp, esYoutube, esVideoSocial, esUrl, extraerTextoWeb, obtenerTranscripcionYoutube, descargarAudio, descargarVideo, TEMP_DIR };
