@@ -73,12 +73,19 @@ function editar(g, c = {}) {
     if (typeof x.texto === 'string') o.texto = limpio(x.texto, 1200);
     if (typeof x.titular === 'string') o.titular = limpio(x.titular, 60);
     if (typeof x.dato === 'string') o.dato = limpio(x.dato, 40);
+    if (x.quitar === true) o.quitar = true;
   });
+  // noticias quitadas a mano: salen del guion (su "n" sigue apuntando a la fuente original, así las demás no se mueven)
+  const quitadas = ed.noticias.filter(x => x.quitar).map(x => x.n);
+  ed.noticias = ed.noticias.filter(x => !x.quitar);
+  if (!ed.noticias.length) throw new Error('debe quedar al menos una noticia');
   if (!ed.intro || !ed.cierre) throw new Error('la intro y el cierre no pueden quedar vacíos');
   ed.noticias.forEach((x, i) => { if (contar(x.texto) < 10) throw new Error(`la noticia ${i + 1} quedó demasiado corta`); });
   const script = [ed.intro, ...ed.noticias.map(x => x.texto), ed.cierre].map(t => String(t).trim()).join('\n\n');
-  const cambio = { voz: script !== g.script, graficos: script !== g.script || ed.noticias.some((x, i) => x.titular !== g.noticias[i].titular || x.dato !== g.noticias[i].dato) };
+  const antes = new Map((g.noticias || []).map(x => [x.n, x]));
+  const cambio = { voz: script !== g.script, graficos: script !== g.script || ed.noticias.some(x => x.titular !== antes.get(x.n).titular || x.dato !== antes.get(x.n).dato), quitadas };
   Object.assign(ed, { script, estimadaSeg: DU.estimar(script), palabras: contar(script) });
+  if (quitadas.length) ed.quitadas = [...new Set([...(g.quitadas || []), ...quitadas])];
   return { g: ed, cambio };
 }
 

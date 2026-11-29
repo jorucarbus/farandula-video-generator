@@ -26,10 +26,12 @@ function cargarNoticia(id) {
 
 if (require.main === module) (async () => {
   const canal = arg('--canal', 'Embajadores del Chisme'), youtube = arg('--youtube', canal), n = Number(arg('--ultimas', 4)), rehacer = bandera('--rehacer');
-  const ids = arg('--ids', null) ? arg('--ids').split(',').map(s => s.trim()).filter(Boolean) : ultimasDelCanal(canal, n);
-  if (!ids.length) throw new Error(`No hay noticias del canal "${canal}"`);
+  let ids = arg('--ids', null) ? arg('--ids').split(',').map(s => s.trim()).filter(Boolean) : ultimasDelCanal(canal, n);
   const hoyLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }, fecha = arg('--fecha', hoyLocal()), nombre = arg('--nombre', `compilado-${fecha}-${norm(youtube)}`), dir = path.join(DM, 'compilados', nombre), fGuion = path.join(dir, 'guion.json');
   fs.mkdirSync(dir, { recursive: true });
+  // noticias quitadas en el gestor (excluir.json): no entran al escribir otra versión del guion
+  const excluir = leerJ(path.join(dir, 'excluir.json'), []); ids = ids.filter(id => !excluir.includes(id));
+  if (!ids.length) throw new Error(`No hay noticias del canal "${canal}"`);
   const noticias = ids.map(cargarNoticia);
   log(`Compilado "${nombre}" para YouTube "${youtube}" con ${noticias.length} noticias:\n` + noticias.map((x, i) => `  ${i + 1}. ${x.titulo} (${x.hechos.length} datos, carpeta ${x.carpeta || '?'})`).join('\n'));
 

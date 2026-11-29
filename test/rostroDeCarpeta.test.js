@@ -30,8 +30,9 @@ test('prepararPersonas: la persona con carpeta usa el cuadro de su carpeta y no 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-')), { createCanvas } = require('@napi-rs/canvas'), img = path.join(dir, 'cuadro.jpg');
   fs.writeFileSync(img, createCanvas(720, 1280).toBuffer('image/jpeg'));
   let pedido = null;
-  const out = await P.prepararPersonas([{ frase: 'Cookies ganó' }], { conocidas: [{ nombre: 'Cookies Prueba Unica', rol: 'x' }], carpetas: [{ carpeta: 'La_Cukiss', alias: ['Cookies Prueba Unica'] }], deCarpeta: c => { pedido = c; return { ruta: img, fuente: 'carpeta ' + c, rostro: { cx: 0.5, cy: 0.4, r: 0.2 } }; } });
-  assert.strictEqual(pedido, 'La_Cukiss');
-  assert.strictEqual(out.length, 1); assert.match(out[0].fuente, /carpeta La_Cukiss/);
+  const out = await P.prepararPersonas([{ frase: 'Cookies ganó' }], { conocidas: [{ nombre: 'Cookies Prueba Unica', rol: 'x' }], carpetas: [{ carpeta: 'Carpeta_Prueba_Xyz', alias: ['Cookies Prueba Unica'] }], deCarpeta: c => { pedido = c; return { ruta: img, fuente: 'carpeta ' + c, rostro: { cx: 0.5, cy: 0.4, r: 0.2 } }; } });
+  // carpeta inventada: una carpeta real puede tener ya su cara aprobada y entonces no se pide el cuadro
+  assert.strictEqual(pedido, 'Carpeta_Prueba_Xyz');
+  assert.strictEqual(out.length, 1); assert.match(out[0].fuente, /carpeta Carpeta_Prueba_Xyz/);
   for (const f of fs.readdirSync(P.DIR || path.join(__dirname, '..', 'data-motor', 'personas')).filter(f => f.startsWith('cookies-prueba-unica'))) fs.unlinkSync(path.join(path.join(__dirname, '..', 'data-motor', 'personas'), f));
 });

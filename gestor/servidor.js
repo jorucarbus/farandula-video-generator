@@ -322,7 +322,11 @@ app.post('/api/aprobar-compilado', (req, res) => {
 });
 app.post('/api/rehacer-compilado', (req, res) => {
   try {
-    const t = pendiente(req.body.id, 'compilado'), dir = dirCompilado(t.compilado);
+    const t = pendiente(req.body.id, 'compilado'), dir = dirCompilado(t.compilado), g = leerJ(path.join(dir, 'guion.json')) || {};
+    // las noticias quitadas (o marcadas para quitar ahora) no vuelven en la nueva versión
+    const quitar = [...new Set([...(g.quitadas || []), ...(Array.isArray(req.body.quitar) ? req.body.quitar : [])])].map(n => (g.fuentes || [])[n - 1]).filter(Boolean);
+    const fEx = path.join(dir, 'excluir.json'), ex = [...new Set([...(leerJ(fEx) || []), ...quitar])];
+    if (ex.length) fs.writeFileSync(fEx, JSON.stringify(ex));
     for (const a of ['guion.json', 'voz.mp3', 'palabras.json', 'cortes.json', 'graficos.json']) { try { fs.unlinkSync(path.join(dir, a)); } catch { /* no estaba */ } }
     t.fase = 0; t.log += '\n↻ Escribiendo otra versión del guion del compilado\n'; seguir(t); ok(res, { id: t.id });
   } catch (e) { mal(res, e); }

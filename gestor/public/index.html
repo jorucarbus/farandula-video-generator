@@ -434,24 +434,30 @@ function panelCompilado(p, j, caja) {
   api('/api/compilado-pendiente?id=' + j.id).then(d => {
     const total = el('span', { className: 'chip gris' }), campos = [], area = (v, rows) => { const ta = el('textarea', { rows, style: 'width:100%;resize:vertical;font-size:15px;line-height:1.45', value: v || '' }); ta.oninput = sumar; campos.push(ta); return ta; };
     const linea = (v, max, w) => el('input', { type: 'text', value: v || '', maxLength: max, autocomplete: 'off', style: 'width:' + (w || '100%') });
-    function sumar() { const n = campos.reduce((s, ta) => s + nPalabras(ta.value), 0); total.textContent = `${n} palabras · ~${Math.round(n / 2.55)} s de voz (${(n / 2.55 / 60).toFixed(1)} min)`; }
+    function sumar() { const n = campos.filter(ta => !ta.disabled).reduce((s, ta) => s + nPalabras(ta.value), 0); total.textContent = `${n} palabras · ~${Math.round(n / 2.55)} s de voz (${(n / 2.55 / 60).toFixed(1)} min)`; }
     const titulo = linea(d.titulo, 100), desc = linea(d.descripcion, 500), intro = area(d.intro, 2);
     const nots = d.noticias.map((x, i) => ({ texto: area(x.texto, 5), titular: linea(x.titular, 60, '320px'), dato: linea(x.dato, 40, '220px'), x, i }));
     const cierre = area(d.cierre, 2); sumar();
     const lbl = (t, ...h) => el('label', { style: 'display:block;margin:8px 0 2px;font-size:12px;color:var(--suave)' }, t, ...h);
     const msg = el('div', {}), accion = (url, cuerpoPeticion, texto) => ev => ocupado(ev.currentTarget, texto, () => api(url, cuerpoPeticion())).catch(e => { msg.textContent = '⚠ ' + e.message; });
-    const cuerpoGuion = () => ({ id: j.id, guion: { titulo: titulo.value, descripcion: desc.value, intro: intro.value, cierre: cierre.value, noticias: nots.map(n => ({ texto: n.texto.value, titular: n.titular.value, dato: n.dato.value })) } });
+    const cuerpoGuion = () => ({ id: j.id, guion: { titulo: titulo.value, descripcion: desc.value, intro: intro.value, cierre: cierre.value, noticias: nots.map(n => ({ texto: n.texto.value, titular: n.titular.value, dato: n.dato.value, quitar: n.quitar === true })) } });
+    // Quitar una noticia: sale del compilado (no se borra la noticia ni su short). Se puede volver a poner antes de aprobar.
+    const avisoQuitar = el('div', { className: 'msg', style: 'display:none' }, 'Quitaste noticias: revisa que la intro, el título y la descripción no las mencionen. O pulsa «Escribir otra versión» para que Gemini lo reescriba sin ellas.');
+    const quitarBtn = n => { const b = el('button', { className: 'b r', style: 'padding:3px 10px;font-size:12px;margin-left:8px', textContent: 'Quitar esta noticia' });
+      b.onclick = ev => { ev.preventDefault(); n.quitar = !n.quitar; for (const c of [n.texto, n.titular, n.dato]) c.disabled = n.quitar; n.caja.style.opacity = n.quitar ? '0.45' : ''; b.textContent = n.quitar ? 'Volver a ponerla' : 'Quitar esta noticia'; b.className = 'b' + (n.quitar ? '' : ' r');
+        if (nots.every(x => x.quitar)) { n.quitar = false; for (const c of [n.texto, n.titular, n.dato]) c.disabled = false; n.caja.style.opacity = ''; b.textContent = 'Quitar esta noticia'; b.className = 'b r'; msg.textContent = '⚠ debe quedar al menos una noticia'; }
+        avisoQuitar.style.display = nots.some(x => x.quitar) ? '' : 'none'; sumar(); }; return b; };
     caja.replaceChildren(el('div', { style: 'border:2px solid var(--amarillo);border-radius:10px;padding:10px' },
       el('div', { className: 'fila', style: 'margin:0' }, el('strong', {}, `✋ Aprueba el guion del compilado · YouTube ${d.youtube}`), total),
       el('div', { style: 'font-size:12px;color:var(--suave);margin:4px 0' }, 'Léelo y corrígelo. La voz (ElevenLabs) se paga recién al aprobar. El rótulo y el dato salen en pantalla en cada noticia.'),
       ...(d.avisos.length ? [el('div', { className: 'msg' }, '⚠ ' + d.avisos.join(' · '))] : []),
       lbl('Título del video en YouTube', titulo), lbl('Descripción', desc), lbl('Intro', intro),
-      ...nots.map(n => el('div', { style: 'margin:10px 0;padding-top:6px;border-top:1px solid var(--borde)' }, el('strong', {}, `Noticia ${n.i + 1}`), el('span', { style: 'font-size:12px;color:var(--suave)' }, ' · de: ' + n.x.origen),
-        el('div', { className: 'fila', style: 'margin:4px 0' }, lbl('Rótulo en pantalla', n.titular), lbl('Dato (recuadro)', n.dato)), n.texto)),
-      lbl('Cierre', cierre),
+      ...nots.map(n => (n.caja = el('div', { style: 'margin:10px 0;padding-top:6px;border-top:1px solid var(--borde)' }, el('strong', {}, `Noticia ${n.i + 1}`), el('span', { style: 'font-size:12px;color:var(--suave)' }, ' · de: ' + n.x.origen), quitarBtn(n),
+        el('div', { className: 'fila', style: 'margin:4px 0' }, lbl('Rótulo en pantalla', n.titular), lbl('Dato (recuadro)', n.dato)), n.texto))),
+      lbl('Cierre', cierre), avisoQuitar,
       el('div', { className: 'fila' },
         el('button', { className: 'b p', textContent: 'Aprobar guion y seguir (voz + video)', onclick: accion('/api/aprobar-compilado', cuerpoGuion, 'Aprobando…') }),
-        el('button', { className: 'b', textContent: 'Escribir otra versión', title: 'Vuelve a escribir el guion con Gemini con las mismas noticias', onclick: accion('/api/rehacer-compilado', () => ({ id: j.id }), 'Escribiendo otra versión…') }),
+        el('button', { className: 'b', textContent: 'Escribir otra versión', title: 'Vuelve a escribir el guion con Gemini con las mismas noticias', onclick: accion('/api/rehacer-compilado', () => ({ id: j.id, quitar: nots.filter(n => n.quitar).map(n => n.x.n) }), 'Escribiendo otra versión…') }),
         el('button', { className: 'b r', textContent: 'Descartar', onclick: accion('/api/descartar-video', () => ({ id: j.id }), 'Descartando…') })), msg));
   }).catch(e => { caja.replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)); });
 }

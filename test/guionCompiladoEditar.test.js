@@ -30,6 +30,14 @@ test('editar: cambiar solo el rótulo rehace gráficos pero no la voz', () => {
   assert.strictEqual(r.cambio.voz, false); assert.strictEqual(r.cambio.graficos, true); assert.strictEqual(r.g.noticias[1].titular, 'Otro rótulo');
 });
 
+test('editar: quitar una noticia la saca del guion y deja las demás con su fuente', () => {
+  const r = GC.editar(base(), { noticias: [{ quitar: true }] });
+  assert.strictEqual(r.g.noticias.length, 1); assert.strictEqual(r.g.noticias[0].n, 1);
+  assert.strictEqual(r.g.script.split('\n\n').length, 3); assert.ok(!r.g.script.includes('Primera noticia'));
+  assert.deepStrictEqual(r.g.quitadas, [2]); assert.strictEqual(r.cambio.voz, true);
+  assert.throws(() => GC.editar(base(), { noticias: [{ quitar: true }, { quitar: true }] }), /al menos una/);
+});
+
 test('editar: intro vacía o noticia casi vacía se rechazan', () => {
   assert.throws(() => GC.editar(base(), { intro: '  ' }), /intro/);
   assert.throws(() => GC.editar(base(), { noticias: [{ texto: 'muy corta' }] }), /corta/);

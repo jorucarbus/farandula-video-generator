@@ -11,7 +11,9 @@ const SIMBOLOS = { dinero: 'cash', amor: 'heart', pelea: 'flame', justicia: 'gav
 // Protagonista de cada noticia fuente: { nombre, carpeta } (sin repetir carpeta), en el orden del compilado.
 function protagonistas(g) {
   const out = [], vistas = new Set();
-  for (const id of g.fuentes || []) {
+  // en el orden en que se cuentan (la más fuerte primero) y solo las que quedaron en el guion (se pueden quitar al aprobarlo)
+  const ids = Array.isArray(g.noticias) && g.noticias.length ? g.noticias.map(x => (g.fuentes || [])[(x.n || 0) - 1]).filter(Boolean) : g.fuentes || [];
+  for (const id of ids) {
     const r = leerJ(path.join(NOT, id, 'render.json')) || {}, l = leerJ(path.join(NOT, id, 'lectura.json')) || {}, gs = leerJ(path.join(NOT, id, 'guion.json')) || {};
     const carpeta = r.carpeta || null, cr = l.cronica && typeof l.cronica === 'object' ? l.cronica : {};
     const nombre = cr.protagonista || (gs.personas && gs.personas[0] && gs.personas[0].nombre) || (carpeta ? carpeta.replace(/_/g, ' ') : null);
