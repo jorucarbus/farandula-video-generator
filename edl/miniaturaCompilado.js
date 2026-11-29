@@ -48,13 +48,15 @@ async function texto(g, nombres, { llamar = null } = {}) {
     const gemini = require('../gemini');
     llamar = llamar || ((p, m) => gemini.llamarJSON(p, m, gemini.TAREAS.etiquetaClip));
     const r = await llamar(`Escribe el texto de la MINIATURA de YouTube de un resumen diario de chismes de farándula. Estilo de los canales de chisme que más clics tienen: muy corto, emocional, en MAYÚSCULAS, sin inventar nada que no esté en las noticias.
-Responde SOLO JSON: {"entrada":"1 a 3 palabras chicas de arriba (ej. HOY, ÚLTIMA HORA, SE CONFIRMA)","gancho":"1 o 2 palabras gigantes con la emoción o el hecho más fuerte (ej. ACOSO, LA DEJÓ, ¡GANÓ!), máx 14 letras","nombres":"los nombres de las 1-2 personas principales, máx 4 palabras","simbolo":"uno de: ${Object.keys(SIMBOLOS).join(', ')}, ninguno"}`,
+Responde SOLO JSON: {"entrada":"1 a 3 palabras chicas de arriba (ej. HOY, ÚLTIMA HORA, SE CONFIRMA)","gancho":"1 o 2 palabras gigantes con la emoción o el hecho más fuerte (ej. ACOSO, LA DEJÓ, ¡GANÓ!), máx 14 letras","nombres":"1-2 nombres tomados SOLO de 'personas' (son las que salen en la foto), máx 4 palabras","simbolo":"uno de: ${Object.keys(SIMBOLOS).join(', ')}, ninguno"}`,
       JSON.stringify({ titulo: g.titulo, noticias: (g.noticias || []).map(n => n.titular), personas: nombres }));
     const limpio = (t, max) => String(t || '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, max);
     const gancho = limpio(r && r.gancho, 16), entrada = limpio(r && r.entrada, 24), nom = limpio(r && r.nombres, 34);
     if (gancho && gancho.split(' ').length <= 2) base.gancho = gancho;
     if (entrada && entrada.split(' ').length <= 3) base.entrada = entrada;
-    if (nom && nom.split(' ').length <= 5) base.nombres = nom;
+    // la franja SOLO nombra a quien sale en la foto: si el modelo pone a otra persona (sacada del título), se queda la de respaldo
+    const sinT = t => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase(), permitidas = new Set(['Y', 'E', ...nombres.flatMap(n => sinT(n).split(/[^A-Z0-9Ñ]+/))]);
+    if (nom && nom.split(' ').length <= 5 && sinT(nom).split(/[^A-Z0-9Ñ]+/).filter(Boolean).every(w => permitidas.has(w))) base.nombres = nom;
     base.simbolo = SIMBOLOS[String(r && r.simbolo || '').toLowerCase()] || null;
   } catch { /* se queda el texto de respaldo */ }
   return base;

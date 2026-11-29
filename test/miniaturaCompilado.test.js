@@ -18,6 +18,14 @@ test('texto: respeta los límites del estudio y cae al respaldo si Gemini se pas
   assert.strictEqual(largo.gancho, 'ACOSO'); assert.strictEqual(largo.simbolo, null);
 });
 
+test('texto: la franja no nombra a quien no sale en la foto', async () => {
+  const g = { titulo: 'El drama de Gala Montes', noticias: [] };
+  const otra = await M.texto(g, ['Doña Alegría'], { llamar: async () => ({ gancho: 'pleito', nombres: 'Gala Montes' }) });
+  assert.strictEqual(otra.nombres, 'DOÑA ALEGRÍA');
+  const parte = await M.texto(g, ['Gala Montes', 'Juan De Dios Pantoja'], { llamar: async () => ({ gancho: 'pleito', nombres: 'Gala y Pantoja' }) });
+  assert.strictEqual(parte.nombres, 'GALA Y PANTOJA');
+});
+
 test('caras: primero la carpeta, si no Instagram; sin ninguna no se inventa', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-'));
   const lista = [{ nombre: 'A', carpeta: 'A_c' }, { nombre: 'B', carpeta: null }, { nombre: 'C', carpeta: 'C_c' }];
