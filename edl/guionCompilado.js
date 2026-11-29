@@ -6,6 +6,8 @@ const pauta = require('./pautaGuion');
 const DU = require('./duracionEstimada');
 
 const PALABRAS_NOTICIA = { min: 45, max: 80 }; // ≈ 20-35 s de voz por noticia
+// "28 de noviembre", "este lunes"…: el compilado se edita a veces para el día siguiente, así que la voz no dice fechas
+const FECHA = /\b\d{1,2}\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\b|\beste\s+(lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo)\b/i;
 const contar = t => (String(t || '').match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length;
 
 function material(noticias) {
@@ -19,7 +21,7 @@ REGLAS:
 - AL GRANO: de cada noticia cuenta solo el hecho central y los 2 o 3 datos más fuertes o impactantes. NO rellenes, no repitas, no expliques de más, no hagas preguntas retóricas de relleno.
 - Cada noticia: entre ${PALABRAS_NOTICIA.min} y ${PALABRAS_NOTICIA.max} palabras. La noticia con más impacto va primero y la más ligera al final (puedes cambiar el orden).
 - Entre noticias, una frase de enlace MUY corta (máx. 12 palabras) dentro del texto de la noticia siguiente (al inicio), que no repita muletillas.
-- "intro": 1 o 2 frases (máx. 25 palabras) que enganchen con lo más fuerte del día; di la fecha (${fecha}) de forma natural solo si cabe. "cierre": 1 frase (máx. 20 palabras) invitando a suscribirse a ${canalYoutube}.
+- "intro": 1 o 2 frases (máx. 25 palabras) que enganchen con lo más fuerte del día. NUNCA digas la fecha, el día de la semana ni el mes (el video puede publicarse otro día). "cierre": 1 frase (máx. 20 palabras) invitando a suscribirse a ${canalYoutube}.
 - Solo puedes afirmar lo que esté en los datos de cada noticia: ninguna cifra, nombre ni dato inventado. Lo marcado NO CONFIRMADO se cuenta como versión o rumor.
 - No muestres rostros ni nombres de menores de edad; no culpes a nadie sin respaldo.
 Para cada noticia devuelve además: "titular" (3 a 6 palabras, para el rótulo en pantalla) y "dato" (el cifra o dato más llamativo, máx. 5 palabras, para un recuadro en pantalla; vacío si no hay).
@@ -32,6 +34,7 @@ function validar(r, noticias) {
   const avisos = [];
   if (!r || typeof r !== 'object') return { ok: false, avisos: ['respuesta vacía'] };
   if (!r.intro || !r.cierre) avisos.push('falta intro o cierre');
+  if (FECHA.test([r.intro, r.cierre, ...(r.noticias || []).map(x => x.texto)].join(' '))) avisos.push('el guion menciona una fecha: quítala, el video puede publicarse otro día');
   if (!Array.isArray(r.noticias) || r.noticias.length !== noticias.length) avisos.push(`debían ser ${noticias.length} noticias`);
   const vistos = new Set();
   for (const x of r.noticias || []) {

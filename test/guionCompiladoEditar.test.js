@@ -38,6 +38,15 @@ test('editar: quitar una noticia la saca del guion y deja las demás con su fuen
   assert.throws(() => GC.editar(base(), { noticias: [{ quitar: true }, { quitar: true }] }), /al menos una/);
 });
 
+test('validar: avisa si la voz dice una fecha; el prompt prohíbe decirla', () => {
+  const nots = [{ titulo: 'x', hechos: [{ texto: 'Ana ganó' }], cronica: '' }], r = t => ({ intro: t, cierre: 'Suscríbete.', noticias: [{ n: 1, texto: 'Ana ganó el premio mayor anoche en la gala con todos sus seguidores presentes y felices por ella misma hoy.' }] });
+  assert.ok(GC.validar(r('Este 28 de noviembre llega lo más fuerte.'), nots).avisos.some(a => /fecha/.test(a)));
+  assert.ok(GC.validar(r('Este lunes arde la farándula.'), nots).avisos.some(a => /fecha/.test(a)));
+  assert.ok(!GC.validar(r('Hoy arde la farándula.'), nots).avisos.some(a => /fecha/.test(a)));
+  assert.match(GC.prompt({ canalYoutube: 'La Naple', fecha: '2026-11-28', n: 1 }), /NUNCA digas la fecha/);
+  assert.doesNotMatch(GC.prompt({ canalYoutube: 'La Naple', fecha: '2026-11-28', n: 1 }), /2026-11-28/);
+});
+
 test('editar: intro vacía o noticia casi vacía se rechazan', () => {
   assert.throws(() => GC.editar(base(), { intro: '  ' }), /intro/);
   assert.throws(() => GC.editar(base(), { noticias: [{ texto: 'muy corta' }] }), /corta/);

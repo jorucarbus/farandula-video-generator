@@ -292,7 +292,10 @@ app.post('/api/compilado', (req, res) => {
     const elegido = canalesCompilado().find(c => c.youtube === (req.body || {}).youtube); if (!elegido) throw new Error('canal de YouTube desconocido');
     const ids = [...new Set(Array.isArray(req.body.ids) ? req.body.ids : [])].filter(x => /^gestor-\d{4}-\d{2}-\d{2}-[a-z0-9]+$/.test(x) && fs.existsSync(path.join(G.DM, 'noticias', x, 'guion.json')));
     if (ids.length < 2 || ids.length > 8) throw new Error('elige entre 2 y 8 noticias');
-    const d = new Date(), fecha = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    // la fecha de publicación la eliges (a veces se edita hoy para mañana): sale en pantalla y en el nombre del archivo de Drive; la voz no la dice
+    const d = new Date(), hoy = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, pedida = String(req.body.fecha || '');
+    if (pedida && (!/^\d{4}-\d{2}-\d{2}$/.test(pedida) || Math.abs(new Date(pedida + 'T12:00') - new Date(hoy + 'T12:00')) > 7 * 864e5)) throw new Error('la fecha debe estar a menos de 7 días de hoy');
+    const fecha = pedida || hoy;
     // nombre único por trabajo: si hoy ya hubo otro compilado del canal, no reutiliza su guion ni su voz
     const nombre = `compilado-${fecha}-${canales.normalizar(elegido.youtube)}-${Date.now().toString(36).slice(-5)}`;
     const paso = (...extra) => ({ ...node('compilado-diario.js', '--canal', elegido.canal, '--youtube', elegido.youtube, '--ids', ids.join(','), '--fecha', fecha, '--nombre', nombre, ...extra), titulo: extra.length ? 'Guion del compilado' : 'Voz, tomas, render, miniatura y subida a Drive' });

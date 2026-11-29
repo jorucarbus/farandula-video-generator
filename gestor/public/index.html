@@ -314,6 +314,9 @@ function pintarTabs() {
 
 // Compilado diario de YouTube: eliges el canal y las noticias (las más recientes vienen marcadas), apruebas el guion y recién ahí se paga la voz.
 function pintarFormularioCompilado(p) {
+  const dia = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv'); };
+  const fecha = el('input', { type: 'date', value: dia(0), min: dia(-7), max: dia(7) });
+  const botonDia = (txt, n) => el('button', { className: 'b', style: 'padding:4px 10px;font-size:12px;align-self:end', textContent: txt, onclick: ev => { ev.preventDefault(); fecha.value = dia(n); } });
   const canal = el('select', {}), lista = el('div', { style: 'max-height:340px;overflow:auto;border:1px solid var(--borde);border-radius:8px;padding:6px' }), msg = el('div', {}), cuenta = el('span', { className: 'chip gris' }), checks = [];
   const contar = () => { const n = checks.filter(c => c.checked).length; cuenta.textContent = n + ' noticia(s) elegida(s)'; };
   const cargar = youtube => {
@@ -332,7 +335,7 @@ function pintarFormularioCompilado(p) {
     msg.replaceChildren();
     try {
       await ocupado(ir, 'Creando…', async () => {
-        const ids = checks.filter(c => c.checked).map(c => c.dataset.id), res = await api('/api/compilado', { youtube: canal.value, ids });
+        const ids = checks.filter(c => c.checked).map(c => c.dataset.id), res = await api('/api/compilado', { youtube: canal.value, ids, fecha: fecha.value });
         p.jobId = res.id; p.creado = res.creado; p.titulo = `YouTube ${canal.value} · ${ids.length} noticias`; cGuardar(); trabajosCache.push({ id: res.id, estado: 'en cola', etapas: [], fase: 0, log: '', titulo: p.titulo });
         pintarProgreso(p); pintarTabs();
       });
@@ -340,7 +343,7 @@ function pintarFormularioCompilado(p) {
   };
   p.caja.replaceChildren(el('div', { className: 'panel', style: 'max-width:820px' }, el('h3', { style: 'margin-top:0' }, 'Compilado del día para YouTube (16:9)'),
     el('div', { style: 'font-size:12px;color:var(--suave);margin-bottom:8px' }, 'Junta noticias que ya pasaron por el gestor en un solo video horizontal, con guion y voz propios. Primero se escribe el guion (1 llamada a Gemini) y se detiene para que lo apruebes; la voz y el render van después. Al terminar sube el video, la miniatura y el texto a «para publicar / YouTube <canal>».'),
-    el('div', { className: 'fila' }, el('label', {}, 'Canal de YouTube', canal), cuenta), lista,
+    el('div', { className: 'fila' }, el('label', {}, 'Canal de YouTube', canal), el('label', { title: 'Sale en pantalla al inicio y en el nombre del archivo de Drive. La voz nunca dice la fecha.' }, 'Fecha de publicación', fecha), botonDia('Hoy', 0), botonDia('Mañana', 1), cuenta), lista,
     el('div', { className: 'fila', style: 'margin-top:8px' }, ir, el('span', { className: 'chip gris' }, 'entre 2 y 8 noticias; la más fuerte va primero')), msg));
   cargar(null);
 }
