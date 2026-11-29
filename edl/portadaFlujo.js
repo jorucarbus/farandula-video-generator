@@ -7,12 +7,16 @@ const Foto = require('./portadaFoto');
 const Tit = require('./portadaTitular');
 
 // g: guion.json ({ titulo, descripcion, ...}); personas: [{ nombre, foto, alias }] de edl/personas.prepararPersonas (ya con foto de círculo).
-async function crear({ g, carpeta, canal = '', personas = [], estilo, salida, foto = null, llamarTitular = null, excluir = [] }) {
+// Foto: 1) la que se pase a mano  2) un cuadro de los cortes de la protagonista QUE SALEN EN ESTE VIDEO (`delVideo`: ids de clips), así la portada
+// cambia en cada video  3) su cara aprobada (siempre la misma: solo si no hubo cuadro del video)  4) el mejor cuadro de su carpeta.
+async function crear({ g, carpeta, canal = '', personas = [], estilo, salida, foto = null, llamarTitular = null, excluir = [], delVideo = [], elegir = Foto.elegirFoto, delVideoFoto = Foto.mejorCuadroDelVideo }) {
   let f = null;
-  const ap = !foto && carpeta ? require('./personas').fotoAprobada(String(carpeta).replace(/_/g, ' ')) : null; // su cara aprobada (la carpeta puede tener a otras personas)
+  const semilla = (g && g.titulo) || carpeta;
   if (foto && fs.existsSync(foto)) f = { buffer: fs.readFileSync(foto), foco: { x: 0.5, y: 0.35 }, clipId: 'manual' };
-  else if (ap && ap.an) f = { buffer: fs.readFileSync(ap.ruta), foco: { x: ap.an.rostro.cx, y: ap.an.rostro.cy }, radio: ap.an.rostro.r, clipId: 'aprobada' };
-  else if (carpeta) f = await Foto.elegirFoto(carpeta, { semilla: (g && g.titulo) || carpeta, excluir });
+  if (!f && carpeta && delVideo.length) f = await delVideoFoto(carpeta, delVideo, { semilla, excluir }).catch(() => null);
+  const ap = !f && carpeta ? require('./personas').fotoAprobada(String(carpeta).replace(/_/g, ' ')) : null; // su cara aprobada (la carpeta puede tener a otras personas)
+  if (!f && ap && ap.an) f = { buffer: fs.readFileSync(ap.ruta), foco: { x: ap.an.rostro.cx, y: ap.an.rostro.cy }, radio: ap.an.rostro.r, clipId: 'aprobada' };
+  if (!f && carpeta) f = await elegir(carpeta, { semilla, excluir });
   if (!f) return null;
   const t = await Tit.generar({ titulo: (g && g.titulo) || '', descripcion: (g && g.descripcion) || '', llamar: llamarTitular });
   const protag = String(carpeta || '').toLowerCase().replace(/_/g, ' ');

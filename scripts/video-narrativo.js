@@ -211,7 +211,9 @@ function sinNegro(ruta, ss) {
     try {
       const PFo = require('../edl/portadaFoto'), FL_PORTADAS = path.join(DM, 'portadas-usadas.json'), nombreVideo = path.basename(path.dirname(arg('--guion', path.join(DM, 'guion-reina.json'))));
       let ledgerPortadas = {}; try { ledgerPortadas = JSON.parse(fs.readFileSync(FL_PORTADAS, 'utf8')); } catch { /* primera vez */ }
-      const PF = require('../edl/portadaFlujo'), pr = await PF.crear({ g, carpeta, canal: canalPortada, personas: fotosPersonas, estilo, salida, foto: arg('--portada-foto', null), excluir: [...String(arg('--portada-excluir', '')).split(',').filter(Boolean), ...PFo.recientes(ledgerPortadas, carpeta, nombreVideo)] });
+      // los cortes de la protagonista que de verdad salen en este video: la portada sale de uno de ellos (no siempre la misma foto)
+      const delVideo = [...new Set([...(rutasUsadas || [])].map(r => rutaAClip.get(r)).filter(x => x && x.carpeta === carpeta).map(x => x.id))];
+      const PF = require('../edl/portadaFlujo'), pr = await PF.crear({ g, carpeta, canal: canalPortada, personas: fotosPersonas, estilo, salida, foto: arg('--portada-foto', null), delVideo, excluir: [...String(arg('--portada-excluir', '')).split(',').filter(Boolean), ...PFo.recientes(ledgerPortadas, carpeta, nombreVideo)] });
       if (pr && pr.fotoDe && pr.fotoDe !== 'manual') { try { require('../edl/respaldoIndice').escribirSeguro(FL_PORTADAS, PFo.anotarUso(ledgerPortadas, carpeta, nombreVideo, pr.fotoDe)); } catch { /* opcional */ } }
       if (pr) { try { fs.writeFileSync(path.join(path.dirname(arg('--guion', path.join(DM, 'guion-reina.json'))), 'portada.json'), JSON.stringify({ clipId: pr.fotoDe, titular: pr.titular })); } catch { /* opcional */ }
         portadaPng = pr.png; console.log(`PORTADA: "${pr.titular}" (resalte "${pr.resalte}", ${pr.etiqueta}) · foto ${pr.fotoDe} → ${path.relative(RAIZ, pr.jpg)}`); }

@@ -36,10 +36,15 @@ async function miradaGemini(buffer) {
   try { fs.writeFileSync(f, buffer); const an = await require('./personas').analizarFoto(f); return an && an.mira || null; } finally { try { fs.unlinkSync(f); } catch { /* nada */ } }
 }
 
-async function elegirFoto(carpeta, { semilla = '', top = 4, excluir = [], asegurar = null, mirada = miradaGemini, ffmpeg = process.env.FFMPEG_BIN || require('ffmpeg-static') } = {}) {
+// `preferidos` + `soloPreferidos`: clips que salen EN el video (los cortes de la protagonista). Solo valen los de una sola cara (la carpeta mezcla a otras personas).
+const sola = x => (x.et.carasEnTomaPrincipal || x.et.personas || 1) <= 1;
+function delVideo(todos, preferidos) { const p = new Set(preferidos || []); return todos.filter(x => p.has(x.clip.id) && sola(x)); }
+
+async function elegirFoto(carpeta, { semilla = '', top = 4, excluir = [], preferidos = null, soloPreferidos = false, asegurar = null, mirada = miradaGemini, ffmpeg = process.env.FFMPEG_BIN || require('ffmpeg-static') } = {}) {
   // `excluir`: ids de clips cuyas fotos YA se usaron en la portada del video hermano (el gemelo del otro canal): se evitan para que las dos portadas no sean la misma foto.
   // Si no queda otra (la carpeta tiene pocos cuadros buenos), se repite en vez de quedarse sin portada.
-  const todos = candidatos(carpeta), libres = todos.filter(x => !excluir.includes(x.clip.id)), c = (libres.length ? libres : todos).slice(0, top); if (!c.length) return null;
+  let todos = candidatos(carpeta); if (preferidos) todos = soloPreferidos ? delVideo(todos, preferidos) : [...delVideo(todos, preferidos), ...todos.filter(x => !delVideo(todos, preferidos).includes(x))];
+  const libres = todos.filter(x => !excluir.includes(x.clip.id)), c = (libres.length ? libres : todos).slice(0, top); if (!c.length) return null;
   const orden = [...c.slice(hash(semilla) % c.length), ...c.slice(0, hash(semilla) % c.length)]; // empieza por uno distinto según la semilla
   let respaldo = null; // el mejor cuadro aunque no mire al frente, por si ninguno lo hace
   for (const x of orden) {
@@ -59,6 +64,47 @@ async function elegirFoto(carpeta, { semilla = '', top = 4, excluir = [], asegur
   return respaldo;
 }
 
+// Momentos de un clip con UNA sola cara de buen tamaño (de rostros.json), repartidos a lo largo del clip: [{ t, cx, cy, r }].
+function momentos(datos, n = 3) {
+  const { radioDe } = require('./rostrosLocales'), q = ((datos && datos.cuadros) || []).map(c => ({ t: c.t, caras: (c.caras || []).filter(x => x.p >= 0.6) }))
+    .filter(c => c.caras.length === 1).map(c => ({ t: c.t, cx: c.caras[0].cx, cy: c.caras[0].cy, r: radioDe(c.caras[0], datos.ancho, datos.alto) })).filter(m => m.r >= 0.12 && m.r <= 0.42 && m.cy <= 0.55);
+  if (q.length <= n) return q; return Array.from({ length: n }, (_, i) => q[Math.round(i * (q.length - 1) / (n - 1))]);
+}
+
+// Gemini mira varios cuadros chicos (una sola llamada barata) y elige el mejor para portada: ojos abiertos, nítido, mira a cámara. → índice o null.
+async function elegirConGemini(jpgs) {
+  const gemini = require('../gemini'), partes = [];
+  jpgs.forEach((b, i) => { partes.push({ text: `Foto ${i}:` }, { inlineData: { mimeType: 'image/jpeg', data: b.toString('base64') } }); });
+  const r = await gemini.llamarJSON(`Eres editor de miniaturas de TikTok de farándula. De estas ${jpgs.length} fotos (cuadros de un mismo video) elige la MEJOR para portada: una sola persona, cara completa y NÍTIDA (sin movimiento ni desenfoque), ojos ABIERTOS, mirando a cámara o casi, expresión llamativa (no a media palabra con la boca torcida). Descarta las borrosas, oscuras o con los ojos cerrados. No identifiques a nadie. Responde SOLO JSON: {"mejor": número de la foto, o -1 si todas son malas}`, [...partes, { text: 'Elige la mejor.' }], gemini.TAREAS.etiquetaClip);
+  const k = Number(r && r.mejor); return Number.isInteger(k) && k >= 0 && k < jpgs.length ? k : null;
+}
+
+// Portada desde los cortes del video: de cada clip de la protagonista que sale en el video (máx. 4) se sacan hasta 3 momentos con su cara,
+// y Gemini elige el mejor. Devuelve { buffer, foco, radio, clipId } o null (sin cuadros usables o todos malos → la portada usa otra foto).
+async function mejorCuadroDelVideo(carpeta, ids, { semilla = '', excluir = [], asegurar = null, elegir = elegirConGemini, ffmpeg = process.env.FFMPEG_BIN || require('ffmpeg-static'), porClip = 3, maxClips = 4 } = {}) {
+  const ros = leer(path.join(BIB, `${carpeta}.rostros.json`), {}), todos = delVideo(candidatos(carpeta), ids), libres = todos.filter(x => !excluir.includes(x.clip.id));
+  let clips = (libres.length ? libres : todos); if (!clips.length) return null;
+  const k = hash(semilla) % clips.length; clips = [...clips.slice(k), ...clips.slice(0, k)].slice(0, maxClips);
+  const cuadros = [];
+  for (const x of clips) {
+    let ruta = x.clip.ruta;
+    try { if (!ruta || !fs.existsSync(ruta)) { const a = asegurar || require('./clipsDrive').asegurar; const r = await a(carpeta, [x.clip.id]); ruta = r.rutas && r.rutas[x.clip.id]; } } catch { ruta = null; }
+    if (!ruta || !fs.existsSync(ruta)) continue;
+    const ms = momentos(ros[x.clip.id], porClip); if (!ms.length && x.et.rostro) ms.push({ t: x.et.rostro.t || 0, cx: x.et.rostro.cx, cy: x.et.rostro.cy, r: x.et.rostro.r });
+    for (const m of ms) {
+      try {
+        const png = execFileSync(ffmpeg, ['-v', 'error', '-ss', String(m.t), '-i', ruta, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-'], { maxBuffer: 64 << 20 });
+        const jpg = execFileSync(ffmpeg, ['-v', 'error', '-ss', String(m.t), '-i', ruta, '-frames:v', '1', '-vf', 'scale=240:-2', '-q:v', '5', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-'], { maxBuffer: 8 << 20 });
+        if (png.length && jpg.length) cuadros.push({ png, jpg, m, clipId: x.clip.id });
+      } catch { /* siguiente */ }
+    }
+  }
+  if (!cuadros.length) return null;
+  let i = null; try { i = await elegir(cuadros.map(c => c.jpg)); } catch { i = null; }
+  if (i === null) return null;
+  const c = cuadros[i]; return { buffer: c.png, foco: { x: c.m.cx, y: c.m.cy }, radio: c.m.r, clipId: c.clipId, t: c.m.t, deCuadros: cuadros.length };
+}
+
 // Memoria de las fotos de portada usadas por carpeta (artista): evita repetir la misma foto en videos seguidos de la misma persona.
 // ledger: { "<carpeta>": [{ video, clipId }] } (el más viejo primero). Un video NO se excluye a sí mismo: al re-renderizar conserva su foto.
 const recientes = (ledger, carpeta, video, n = 4) => ((ledger && ledger[carpeta]) || []).filter(x => x.video !== video).slice(-n).map(x => x.clipId);
@@ -66,4 +112,4 @@ function anotarUso(ledger, carpeta, video, clipId, max = 8) {
   const l = { ...(ledger || {}) }; l[carpeta] = [...(l[carpeta] || []).filter(x => x.video !== video), { video, clipId }].slice(-max); return l;
 }
 
-module.exports = { elegirFoto, candidatos, puntaje, recientes, anotarUso };
+module.exports = { elegirFoto, mejorCuadroDelVideo, momentos, candidatos, delVideo, puntaje, recientes, anotarUso };
