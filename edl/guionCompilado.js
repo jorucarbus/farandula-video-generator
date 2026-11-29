@@ -61,4 +61,25 @@ async function generar({ noticias, canalYoutube, fecha, llamar = null }) {
   return { titulo: r.titulo || '', descripcion: String(r.descripcion || '').replace(/#\S+/g, '').trim(), intro: r.intro, noticias: orden, cierre: r.cierre, script, estimadaSeg: DU.estimar(script), palabras: contar(script), avisos: v.avisos };
 }
 
-module.exports = { generar, validar, prompt, material, PALABRAS_NOTICIA };
+// Cambios hechos a mano en el gestor (antes de pagar la voz): título, descripción, intro, cierre y, por noticia, texto/titular/dato.
+// Se rearma el script con las mismas partes (el render corta los tramos contando palabras de cada parte). → { g, cambio }
+function editar(g, c = {}) {
+  const limpio = (t, max) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, max);
+  const ed = { ...g, noticias: (g.noticias || []).map(x => ({ ...x })) };
+  for (const k of ['titulo', 'descripcion']) if (typeof c[k] === 'string') ed[k] = limpio(c[k], k === 'titulo' ? 100 : 500);
+  for (const k of ['intro', 'cierre']) if (typeof c[k] === 'string') ed[k] = limpio(c[k], 400);
+  (Array.isArray(c.noticias) ? c.noticias : []).forEach((x, i) => {
+    const o = ed.noticias[i]; if (!o || !x) return;
+    if (typeof x.texto === 'string') o.texto = limpio(x.texto, 1200);
+    if (typeof x.titular === 'string') o.titular = limpio(x.titular, 60);
+    if (typeof x.dato === 'string') o.dato = limpio(x.dato, 40);
+  });
+  if (!ed.intro || !ed.cierre) throw new Error('la intro y el cierre no pueden quedar vacíos');
+  ed.noticias.forEach((x, i) => { if (contar(x.texto) < 10) throw new Error(`la noticia ${i + 1} quedó demasiado corta`); });
+  const script = [ed.intro, ...ed.noticias.map(x => x.texto), ed.cierre].map(t => String(t).trim()).join('\n\n');
+  const cambio = { voz: script !== g.script, graficos: script !== g.script || ed.noticias.some((x, i) => x.titular !== g.noticias[i].titular || x.dato !== g.noticias[i].dato) };
+  Object.assign(ed, { script, estimadaSeg: DU.estimar(script), palabras: contar(script) });
+  return { g: ed, cambio };
+}
+
+module.exports = { generar, validar, editar, prompt, material, PALABRAS_NOTICIA };

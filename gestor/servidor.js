@@ -227,7 +227,7 @@ app.get('/api/salud', (req, res) => ok(res, { ok: true, corriendo, trabajos: tra
 const leerJ = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const dirNoticia = n => path.join(G.DM, 'noticias', n);
 const contar = t => (String(t).match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length;
-function pendiente(id, pausa) { const t = trabajos.find(x => x.id === Number(id)); if (!t || !t.fases || t.estado !== 'por aprobar' || (pausa && t.pausa !== pausa)) throw new Error(pausa ? `ese trabajo no está esperando la aprobación de ${{ guion: 'su guion', carpetas: 'sus carpetas', distribucion: 'su distribución por guion' }[pausa] || pausa}` : 'ese trabajo no está esperando aprobación'); return t; }
+function pendiente(id, pausa) { const t = trabajos.find(x => x.id === Number(id)); if (!t || !t.fases || t.estado !== 'por aprobar' || (pausa && t.pausa !== pausa)) throw new Error(pausa ? `ese trabajo no está esperando la aprobación de ${{ guion: 'su guion', carpetas: 'sus carpetas', distribucion: 'su distribución por guion', compilado: 'el guion del compilado' }[pausa] || pausa}` : 'ese trabajo no está esperando aprobación'); return t; }
 const seguir = t => { t.estado = 'en cola'; t.pausa = null; guardarTrabajos(); bombear(); };
 app.get('/api/guion-pendiente', (req, res) => {
   try {
@@ -268,6 +268,75 @@ app.post('/api/descartar-video', (req, res) => {
     for (const n of t.nombres || []) { try { fs.writeFileSync(path.join(dirNoticia(n), 'descartado.json'), JSON.stringify({ fecha: t.fin })); } catch { /* la carpeta puede no existir */ } } // para no "recuperarlo" al reiniciar
     guardarTrabajos(); ok(res, { id: t.id });
   } catch (e) { mal(res, e); }
+});
+
+// ---------------------------------------------------------------- compilado diario de YouTube (16:9): eliges las noticias, apruebas el guion y recién ahí se paga la voz
+const dirCompilado = n => path.join(G.DM, 'compilados', path.basename(String(n || '')));
+// Canales de YouTube: el canal TikTok que monetiza aporta las noticias; su hermano es el nombre del canal de YouTube (Embajadores del Chisme → La Naple).
+function canalesCompilado() { return Object.values(canales.cargar()).filter(f => f.monetiza !== false && f.hermano && canales.obtener(f.hermano)).map(f => ({ canal: f.nombre, youtube: canales.obtener(f.hermano).nombre })); }
+app.get('/api/compilado/noticias', (req, res) => {
+  try {
+    const dN = path.join(G.DM, 'noticias'), lista = canalesCompilado(), elegido = lista.find(c => c.youtube === req.query.youtube) || lista[0]; if (!elegido) throw new Error('no hay canales con hermano en canales.json');
+    const norm = canales.normalizar, noticias = [];
+    for (const d of fs.readdirSync(dN)) {
+      if (!/^gestor-\d{4}-\d{2}-\d{2}-[a-z0-9]+$/.test(d) || fs.existsSync(path.join(dN, d, 'descartado.json'))) continue;
+      const f = path.join(dN, d, 'guion.json'), g = leerJ(f); if (!g || norm(g.canal || '') !== norm(elegido.canal) || !fs.existsSync(path.join(dN, d, 'lectura.json'))) continue;
+      noticias.push({ id: d, titulo: g.titulo || d, fecha: new Date(fs.statSync(f).mtimeMs).toISOString(), video: fs.existsSync(path.join(G.DM, 'renders', `${d}.mp4`)) });
+    }
+    noticias.sort((a, b) => b.fecha.localeCompare(a.fecha));
+    ok(res, { canales: lista, elegido, noticias: noticias.slice(0, 30) });
+  } catch (e) { mal(res, e); }
+});
+app.post('/api/compilado', (req, res) => {
+  try {
+    const elegido = canalesCompilado().find(c => c.youtube === (req.body || {}).youtube); if (!elegido) throw new Error('canal de YouTube desconocido');
+    const ids = [...new Set(Array.isArray(req.body.ids) ? req.body.ids : [])].filter(x => /^gestor-\d{4}-\d{2}-\d{2}-[a-z0-9]+$/.test(x) && fs.existsSync(path.join(G.DM, 'noticias', x, 'guion.json')));
+    if (ids.length < 2 || ids.length > 8) throw new Error('elige entre 2 y 8 noticias');
+    const d = new Date(), fecha = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    // nombre único por trabajo: si hoy ya hubo otro compilado del canal, no reutiliza su guion ni su voz
+    const nombre = `compilado-${fecha}-${canales.normalizar(elegido.youtube)}-${Date.now().toString(36).slice(-5)}`;
+    const paso = (...extra) => ({ ...node('compilado-diario.js', '--canal', elegido.canal, '--youtube', elegido.youtube, '--ids', ids.join(','), '--fecha', fecha, '--nombre', nombre, ...extra), titulo: extra.length ? 'Guion del compilado' : 'Voz, tomas, render, miniatura y subida a Drive' });
+    const fases = [{ titulo: 'Guion', pasos: [paso('--hasta-guion')], pausa: 'compilado' }, { titulo: 'Voz y video', pasos: [paso()] }];
+    const t = encolar(`Compilado YouTube: ${elegido.youtube} · ${ids.length} noticias`, fases[0].pasos, { fases, compilado: nombre, canales: [elegido.youtube] });
+    ok(res, { id: t.id, creado: t.creado, nombre });
+  } catch (e) { mal(res, e); }
+});
+app.get('/api/compilado-pendiente', (req, res) => {
+  try {
+    const t = pendiente(req.query.id, 'compilado'), g = leerJ(path.join(dirCompilado(t.compilado), 'guion.json')); if (!g) throw new Error('no encuentro el guion del compilado');
+    const titulos = Object.fromEntries((g.fuentes || []).map((id, i) => [i + 1, (leerJ(path.join(dirNoticia(id), 'guion.json')) || {}).titulo || id]));
+    ok(res, { id: t.id, nombre: t.compilado, youtube: g.youtube, titulo: g.titulo, descripcion: g.descripcion, intro: g.intro, cierre: g.cierre, estimadaSeg: g.estimadaSeg, palabras: g.palabras, avisos: g.avisos || [], noticias: g.noticias.map(x => ({ ...x, origen: titulos[x.n] || '' })) });
+  } catch (e) { mal(res, e); }
+});
+app.post('/api/aprobar-compilado', (req, res) => {
+  try {
+    const t = pendiente(req.body.id, 'compilado'), dir = dirCompilado(t.compilado), f = path.join(dir, 'guion.json'), g = leerJ(f); if (!g) throw new Error('no encuentro el guion del compilado');
+    const r = require('../edl/guionCompilado').editar(g, req.body.guion || {});
+    fs.writeFileSync(f, JSON.stringify({ ...r.g, editado: r.cambio.voz || r.cambio.graficos ? new Date().toISOString() : g.editado }, null, 2));
+    // si el texto cambió, lo que dependía del texto viejo se rehace (normalmente aún no existe: la voz se paga después de aprobar)
+    const borrar = [...(r.cambio.voz ? ['voz.mp3', 'palabras.json', 'cortes.json'] : []), ...(r.cambio.graficos ? ['graficos.json'] : [])];
+    for (const a of borrar) { try { fs.unlinkSync(path.join(dir, a)); } catch { /* no estaba */ } }
+    t.log += `\n✔ Guion del compilado aprobado${r.cambio.voz ? ' (editado a mano)' : ''}\n`; seguir(t);
+    ok(res, { id: t.id, editado: r.cambio.voz });
+  } catch (e) { mal(res, e); }
+});
+app.post('/api/rehacer-compilado', (req, res) => {
+  try {
+    const t = pendiente(req.body.id, 'compilado'), dir = dirCompilado(t.compilado);
+    for (const a of ['guion.json', 'voz.mp3', 'palabras.json', 'cortes.json', 'graficos.json']) { try { fs.unlinkSync(path.join(dir, a)); } catch { /* no estaba */ } }
+    t.fase = 0; t.log += '\n↻ Escribiendo otra versión del guion del compilado\n'; seguir(t); ok(res, { id: t.id });
+  } catch (e) { mal(res, e); }
+});
+// Archivos del compilado terminado: el video, la miniatura y si ya está en Drive.
+app.get('/api/compilado-info', (req, res) => {
+  try {
+    const n = path.basename(String(req.query.nombre || '')), dir = dirCompilado(n), g = leerJ(path.join(dir, 'guion.json')) || {};
+    ok(res, { nombre: n, titulo: g.titulo || '', descripcion: g.descripcion || '', video: fs.existsSync(path.join(dir, `${n}.mp4`)), miniatura: fs.existsSync(path.join(dir, `${n}.miniatura.jpg`)), drive: leerJ(path.join(dir, `${n}.drive.json`)) });
+  } catch (e) { mal(res, e); }
+});
+app.get('/compilado-archivo', (req, res) => {
+  const n = path.basename(String(req.query.nombre || '')), ext = req.query.tipo === 'jpg' ? '.miniatura.jpg' : '.mp4', f = path.join(dirCompilado(n), n + ext);
+  if (!/^compilado-[\w-]+$/.test(n) || !fs.existsSync(f)) return res.status(404).end(); res.sendFile(f);
 });
 
 // Carpetas: propuesta sin IA (alias, nombres de la noticia, nombres del guion). Lo dudoso llega SIN marcar. Se puede cambiar la principal y sumar cualquier carpeta que se pasó por alto.

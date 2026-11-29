@@ -289,9 +289,9 @@ const SUBE = { listo: 'ok', falló: 'no', interrumpido: 'no', corriendo: 'med', 
 let cPestanas = [], cActiva = null, trabajosCache = [], cSerie = 0;
 const cGuardar = () => guardar('cPestanas', JSON.stringify(cPestanas.filter(p => p.jobId).map(p => ({ jobId: p.jobId, creado: p.creado, titulo: p.titulo }))));
 
-function cNueva(jobId = null, titulo = 'Video nuevo', creado = null) {
-  const p = { k: ++cSerie, jobId, creado, titulo, caja: el('div', { className: 'oculto' }), aprob: new Map() };
-  cPestanas.push(p); $('#cPaneles').append(p.caja); if (jobId) pintarProgreso(p); else pintarFormulario(p);
+function cNueva(jobId = null, titulo = 'Video nuevo', creado = null, tipo = 'video') {
+  const p = { k: ++cSerie, jobId, creado, titulo, tipo, caja: el('div', { className: 'oculto' }), aprob: new Map() };
+  cPestanas.push(p); $('#cPaneles').append(p.caja); if (jobId) pintarProgreso(p); else if (tipo === 'compilado') pintarFormularioCompilado(p); else pintarFormulario(p);
   cElegir(p.k); return p;
 }
 function cElegir(k) { cActiva = k; for (const p of cPestanas) p.caja.classList.toggle('oculto', p.k !== k); pintarTabs(); }
@@ -308,7 +308,41 @@ function pintarTabs() {
       el('button', { className: 'b' + (cActiva === p.k ? ' p' : '') + (j && j.estado === 'por aprobar' ? ' aviso' : ''), textContent: `${icono} ${p.titulo.slice(0, 28)}`, title: p.titulo, onclick: () => cElegir(p.k) }),
       el('button', { className: 'b', textContent: '×', title: 'Cerrar esta pestaña', style: 'padding:7px 8px', onclick: () => cCerrar(p) })));
   }
-  c.append(el('button', { className: 'b', textContent: '＋ Nuevo video', title: 'Empieza otro video en una pestaña nueva; el actual sigue avanzando', onclick: () => cNueva() }));
+  c.append(el('button', { className: 'b', textContent: '＋ Nuevo video', title: 'Empieza otro video en una pestaña nueva; el actual sigue avanzando', onclick: () => cNueva() }),
+    el('button', { className: 'b', textContent: '＋ Compilado YouTube', title: 'Junta varias noticias ya hechas en un video horizontal 16:9 para YouTube, con su miniatura', onclick: () => cNueva(null, 'Compilado YouTube', null, 'compilado') }));
+}
+
+// Compilado diario de YouTube: eliges el canal y las noticias (las más recientes vienen marcadas), apruebas el guion y recién ahí se paga la voz.
+function pintarFormularioCompilado(p) {
+  const canal = el('select', {}), lista = el('div', { style: 'max-height:340px;overflow:auto;border:1px solid var(--borde);border-radius:8px;padding:6px' }), msg = el('div', {}), cuenta = el('span', { className: 'chip gris' }), checks = [];
+  const contar = () => { const n = checks.filter(c => c.checked).length; cuenta.textContent = n + ' noticia(s) elegida(s)'; };
+  const cargar = youtube => {
+    lista.replaceChildren(el('div', { className: 'vacio' }, 'Cargando noticias…')); checks.length = 0;
+    api('/api/compilado/noticias' + (youtube ? '?youtube=' + encodeURIComponent(youtube) : '')).then(d => {
+      if (!canal.options.length) { canal.append(...d.canales.map(c => el('option', { value: c.youtube, textContent: `YouTube ${c.youtube} (noticias de ${c.canal})` }))); canal.value = d.elegido.youtube; }
+      lista.replaceChildren(...d.noticias.map((x, i) => { const cb = el('input', { type: 'checkbox', checked: i < 4 }); cb.dataset.id = x.id; cb.onchange = contar; checks.push(cb);
+        return el('label', { style: 'flex-direction:row;align-items:center;gap:8px;color:var(--texto);font-size:13px;padding:4px 0;border-bottom:1px solid var(--borde)' }, cb, el('span', { style: 'flex:1' }, x.titulo), el('span', { className: 'chip gris' }, new Date(x.fecha).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })), x.video ? '' : el('span', { className: 'chip gris', title: 'Tiene guion pero su short no se renderizó' }, 'sin short')); }));
+      if (!d.noticias.length) lista.replaceChildren(el('div', { className: 'vacio' }, 'Este canal no tiene noticias con guion todavía.'));
+      contar();
+    }).catch(e => lista.replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)));
+  };
+  canal.onchange = () => cargar(canal.value);
+  const ir = el('button', { className: 'b p', textContent: 'Escribir guion del compilado' });
+  ir.onclick = async () => {
+    msg.replaceChildren();
+    try {
+      await ocupado(ir, 'Creando…', async () => {
+        const ids = checks.filter(c => c.checked).map(c => c.dataset.id), res = await api('/api/compilado', { youtube: canal.value, ids });
+        p.jobId = res.id; p.creado = res.creado; p.titulo = `YouTube ${canal.value} · ${ids.length} noticias`; cGuardar(); trabajosCache.push({ id: res.id, estado: 'en cola', etapas: [], fase: 0, log: '', titulo: p.titulo });
+        pintarProgreso(p); pintarTabs();
+      });
+    } catch (e) { msg.append(el('div', { className: 'msg' }, '⚠ ' + e.message)); }
+  };
+  p.caja.replaceChildren(el('div', { className: 'panel', style: 'max-width:820px' }, el('h3', { style: 'margin-top:0' }, 'Compilado del día para YouTube (16:9)'),
+    el('div', { style: 'font-size:12px;color:var(--suave);margin-bottom:8px' }, 'Junta noticias que ya pasaron por el gestor en un solo video horizontal, con guion y voz propios. Primero se escribe el guion (1 llamada a Gemini) y se detiene para que lo apruebes; la voz y el render van después. Al terminar sube el video, la miniatura y el texto a «para publicar / YouTube <canal>».'),
+    el('div', { className: 'fila' }, el('label', {}, 'Canal de YouTube', canal), cuenta), lista,
+    el('div', { className: 'fila', style: 'margin-top:8px' }, ir, el('span', { className: 'chip gris' }, 'entre 2 y 8 noticias; la más fuerte va primero')), msg));
+  cargar(null);
 }
 
 function pintarFormulario(p) {
@@ -345,7 +379,7 @@ function etapasDe(j) {
   const hechas = j.fase || 0, items = [];
   (j.etapas || []).forEach((e, i) => {
     if (!e.vacia) items.push({ txt: e.titulo, est: i < hechas ? 'hecho' : (i === hechas && j.estado !== 'por aprobar' ? (j.estado === 'falló' ? 'fallo' : (j.estado === 'listo' ? 'hecho' : 'activo')) : 'espera') });
-    if (e.pausa) items.push({ txt: '✋ aprobar ' + ({ guion: 'guion', carpetas: 'carpetas', distribucion: 'distribución' }[e.pausa] || e.pausa), est: j.estado === 'por aprobar' && i === hechas - 1 ? 'activo' : (i < hechas - 1 || (i === hechas - 1 && j.estado !== 'por aprobar') ? 'hecho' : 'espera') });
+    if (e.pausa) items.push({ txt: '✋ aprobar ' + ({ guion: 'guion', carpetas: 'carpetas', distribucion: 'distribución', compilado: 'guion' }[e.pausa] || e.pausa), est: j.estado === 'por aprobar' && i === hechas - 1 ? 'activo' : (i < hechas - 1 || (i === hechas - 1 && j.estado !== 'por aprobar') ? 'hecho' : 'espera') });
   });
   items.push({ txt: 'Listo', est: j.estado === 'listo' ? 'hecho' : 'espera' });
   return items;
@@ -362,9 +396,12 @@ function pintarProgreso(p) {
   cuerpo.log.textContent = (j.log || '').trim() || '…'; cuerpo.log.scrollTop = cuerpo.log.scrollHeight;
   // paneles de aprobación: se crean UNA vez por pausa (si no, el refresco te borraría lo que estás escribiendo)
   const clave = j.estado === 'por aprobar' ? j.pausa : null;
-  if (p.claveAprob !== clave) { p.claveAprob = clave; cuerpo.aprobar.replaceChildren(); if (clave === 'guion') panelGuion(p, j, cuerpo.aprobar); else if (clave === 'carpetas') panelCarpetas(p, j, cuerpo.aprobar); else if (clave === 'distribucion') panelDistribucion(p, j, cuerpo.aprobar); }
-  const fin = cuerpo.fin; fin.replaceChildren();
-  if (j.estado === 'listo') fin.append(el('div', { className: 'fila' }, el('span', { className: 'chip ok' }, '✔ Listo'), el('button', { className: 'b p', textContent: 'Ver en Videos listos', onclick: () => pestana('videos') }), el('button', { className: 'b', textContent: '＋ Crear otro video', onclick: () => cNueva() })));
+  if (p.claveAprob !== clave) { p.claveAprob = clave; cuerpo.aprobar.replaceChildren(); if (clave === 'guion') panelGuion(p, j, cuerpo.aprobar); else if (clave === 'carpetas') panelCarpetas(p, j, cuerpo.aprobar); else if (clave === 'distribucion') panelDistribucion(p, j, cuerpo.aprobar); else if (clave === 'compilado') panelCompilado(p, j, cuerpo.aprobar); }
+  const fin = cuerpo.fin, nuevoEstado = p.finEstado !== j.estado; p.finEstado = j.estado;
+  if (j.compilado && !nuevoEstado) return; // el final del compilado carga su video y miniatura: se pinta una vez por estado
+  fin.replaceChildren();
+  if (j.estado === 'listo' && j.compilado) finCompilado(j, fin);
+  else if (j.estado === 'listo') fin.append(el('div', { className: 'fila' }, el('span', { className: 'chip ok' }, '✔ Listo'), el('button', { className: 'b p', textContent: 'Ver en Videos listos', onclick: () => pestana('videos') }), el('button', { className: 'b', textContent: '＋ Crear otro video', onclick: () => cNueva() })));
   if (j.estado === 'falló' || j.estado === 'interrumpido') {
     const m = el('div', {}), boton = (txt, url, clase) => el('button', { className: 'b' + (clase ? ' ' + clase : ''), textContent: txt, onclick: ev => ocupado(ev.currentTarget, txt + '…', () => api(url, { id: j.id })).then(actualizarCrear).catch(e => { m.textContent = '⚠ ' + e.message; }) });
     fin.append(el('div', { className: 'msg' }, j.estado === 'falló' ? '✖ Falló. Mira el registro (abajo) para ver en qué paso. Reanudar vuelve a correr ese paso; lo ya hecho (lectura, guion, voz) se reutiliza.' : '⏸ Interrumpido: el gestor se cerró a medio paso. Reanudar sigue desde ahí; lo ya hecho se reutiliza.'),
@@ -390,6 +427,43 @@ function panelGuion(p, j, caja) {
         el('button', { className: 'b', textContent: 'Escribir otra versión', title: 'Vuelve a escribir el guion con Gemini (la lectura de la noticia se conserva)', onclick: accion('/api/rehacer-guion', () => ({ id: j.id }), 'Escribiendo otra versión…') }),
         el('button', { className: 'b r', textContent: 'Descartar', onclick: accion('/api/descartar-video', () => ({ id: j.id }), 'Descartando…') })), msg));
   }).catch(e => { caja.replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)); });
+}
+// Guion del compilado por partes (intro, cada noticia con su rótulo, cierre): el video se corta por partes, así que se editan por separado.
+function panelCompilado(p, j, caja) {
+  caja.append(el('div', { className: 'vacio', style: 'padding:10px' }, 'Cargando el guion del compilado…'));
+  api('/api/compilado-pendiente?id=' + j.id).then(d => {
+    const total = el('span', { className: 'chip gris' }), campos = [], area = (v, rows) => { const ta = el('textarea', { rows, style: 'width:100%;resize:vertical;font-size:15px;line-height:1.45', value: v || '' }); ta.oninput = sumar; campos.push(ta); return ta; };
+    const linea = (v, max, w) => el('input', { type: 'text', value: v || '', maxLength: max, autocomplete: 'off', style: 'width:' + (w || '100%') });
+    function sumar() { const n = campos.reduce((s, ta) => s + nPalabras(ta.value), 0); total.textContent = `${n} palabras · ~${Math.round(n / 2.55)} s de voz (${(n / 2.55 / 60).toFixed(1)} min)`; }
+    const titulo = linea(d.titulo, 100), desc = linea(d.descripcion, 500), intro = area(d.intro, 2);
+    const nots = d.noticias.map((x, i) => ({ texto: area(x.texto, 5), titular: linea(x.titular, 60, '320px'), dato: linea(x.dato, 40, '220px'), x, i }));
+    const cierre = area(d.cierre, 2); sumar();
+    const lbl = (t, ...h) => el('label', { style: 'display:block;margin:8px 0 2px;font-size:12px;color:var(--suave)' }, t, ...h);
+    const msg = el('div', {}), accion = (url, cuerpoPeticion, texto) => ev => ocupado(ev.currentTarget, texto, () => api(url, cuerpoPeticion())).catch(e => { msg.textContent = '⚠ ' + e.message; });
+    const cuerpoGuion = () => ({ id: j.id, guion: { titulo: titulo.value, descripcion: desc.value, intro: intro.value, cierre: cierre.value, noticias: nots.map(n => ({ texto: n.texto.value, titular: n.titular.value, dato: n.dato.value })) } });
+    caja.replaceChildren(el('div', { style: 'border:2px solid var(--amarillo);border-radius:10px;padding:10px' },
+      el('div', { className: 'fila', style: 'margin:0' }, el('strong', {}, `✋ Aprueba el guion del compilado · YouTube ${d.youtube}`), total),
+      el('div', { style: 'font-size:12px;color:var(--suave);margin:4px 0' }, 'Léelo y corrígelo. La voz (ElevenLabs) se paga recién al aprobar. El rótulo y el dato salen en pantalla en cada noticia.'),
+      ...(d.avisos.length ? [el('div', { className: 'msg' }, '⚠ ' + d.avisos.join(' · '))] : []),
+      lbl('Título del video en YouTube', titulo), lbl('Descripción', desc), lbl('Intro', intro),
+      ...nots.map(n => el('div', { style: 'margin:10px 0;padding-top:6px;border-top:1px solid var(--borde)' }, el('strong', {}, `Noticia ${n.i + 1}`), el('span', { style: 'font-size:12px;color:var(--suave)' }, ' · de: ' + n.x.origen),
+        el('div', { className: 'fila', style: 'margin:4px 0' }, lbl('Rótulo en pantalla', n.titular), lbl('Dato (recuadro)', n.dato)), n.texto)),
+      lbl('Cierre', cierre),
+      el('div', { className: 'fila' },
+        el('button', { className: 'b p', textContent: 'Aprobar guion y seguir (voz + video)', onclick: accion('/api/aprobar-compilado', cuerpoGuion, 'Aprobando…') }),
+        el('button', { className: 'b', textContent: 'Escribir otra versión', title: 'Vuelve a escribir el guion con Gemini con las mismas noticias', onclick: accion('/api/rehacer-compilado', () => ({ id: j.id }), 'Escribiendo otra versión…') }),
+        el('button', { className: 'b r', textContent: 'Descartar', onclick: accion('/api/descartar-video', () => ({ id: j.id }), 'Descartando…') })), msg));
+  }).catch(e => { caja.replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)); });
+}
+function finCompilado(j, fin) {
+  api('/api/compilado-info?nombre=' + encodeURIComponent(j.compilado)).then(d => {
+    const u = t => '/compilado-archivo?nombre=' + encodeURIComponent(d.nombre) + '&tipo=' + t + '&v=' + Date.now();
+    fin.replaceChildren(el('div', { className: 'fila' }, el('span', { className: 'chip ok' }, '✔ Listo'), el('span', { className: 'chip ' + (d.drive ? 'ok' : 'no') }, d.drive ? 'Subido a Drive: para publicar / YouTube ' + (j.canales || [''])[0] : 'No se subió a Drive: mira el registro'), el('button', { className: 'b', textContent: '＋ Otro compilado', onclick: () => cNueva(null, 'Compilado YouTube', null, 'compilado') })),
+      el('div', { style: 'margin:6px 0' }, el('strong', {}, d.titulo), el('div', { style: 'font-size:13px;color:var(--suave)' }, d.descripcion)),
+      el('div', { style: 'display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start' },
+        d.miniatura ? el('img', { src: u('jpg'), style: 'width:360px;max-width:100%;border-radius:8px' }) : el('span', { className: 'chip gris' }, 'sin miniatura'),
+        d.video ? el('video', { src: u('mp4'), controls: true, preload: 'metadata', style: 'width:480px;max-width:100%;border-radius:8px;background:#000' }) : el('span', { className: 'chip no' }, 'no encuentro el video')));
+  }).catch(e => fin.replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)));
 }
 // Carpetas: la principal y las de OTRAS personas del guion. Lo dudoso llega sin marcar; puedes quitar, cambiar o sumar cualquier carpeta de Drive o de la biblioteca.
 // ---------------------------------------------------------------- caras aprobadas
