@@ -541,6 +541,11 @@ app.get('/api/renders', (req, res) => {
   ok(res, fs.readdirSync(dir).filter(f => /\.mp4$/i.test(f) && !/\.(anterior|rerender)\.mp4$/i.test(f) && !/^prueba/.test(f) && !/^layout-prueba/.test(f)).map(f => { const st = fs.statSync(path.join(dir, f)), g = guion(f), e = est[f] || {};
     return { nombre: f, ruta: path.join(dir, f), tam: st.size, fecha: st.mtime, canal: (g && g.canal) || '(sin canal)', titulo: g && g.titulo || '', juicio: juicio(f), vistas: (vistasTodas[f] || {}).vistas ?? null, publicado: Boolean(e.publicado), fechaPublicado: e.fecha || null, linkPost: e.linkPost || '', enDrive: fs.existsSync(path.join(dir, f.replace(/.mp4$/i, '.drive.json'))) }; }).sort((a, b) => b.fecha - a.fecha).slice(0, 200));
 });
+// Compilados de YouTube (16:9): viven en data-motor/compilados/<nombre>/, no en renders. "Publicado" se guarda en el mismo registro (clave <nombre>.mp4).
+const listarCompilados = () => { const dir = path.join(G.DM, 'compilados'); let ds = []; try { ds = fs.readdirSync(dir); } catch { return []; }
+  return ds.filter(n => /^compilado-[\w-]+$/.test(n) && fs.existsSync(path.join(dir, n, `${n}.mp4`))).map(n => { const d = path.join(dir, n), st = fs.statSync(path.join(d, `${n}.mp4`)), g = leerJ(path.join(d, 'guion.json')) || {}, dr = leerJ(path.join(d, `${n}.drive.json`));
+    return { nombre: n, titulo: g.titulo || n, descripcion: g.descripcion || '', youtube: g.youtube || '(sin canal)', fechaPublicacion: g.fecha || null, fecha: st.mtime, tam: st.size, miniatura: fs.existsSync(path.join(d, `${n}.miniatura.jpg`)), enDrive: Boolean(dr), linkDrive: dr && dr.link || null }; }); };
+app.get('/api/compilados', (req, res) => { try { const est = leerPublicados(); ok(res, listarCompilados().map(c => { const e = est[c.nombre + '.mp4'] || {}; return { ...c, publicado: Boolean(e.publicado), fechaPublicado: e.fecha || null }; }).sort((a, b) => b.fecha - a.fecha)); } catch (e) { mal(res, e); } });
 // Volver a renderizar un video que ya existe, con el código actual: reutiliza lectura, guion y voz (no gasta ElevenLabs ni vuelve a leer la noticia).
 // Renderiza a un archivo aparte y SOLO si termina bien reemplaza el video (si falla, el anterior queda intacto). Subir a Drive es opcional.
 app.post('/api/rerender', (req, res) => {
@@ -572,7 +577,8 @@ app.post('/api/vistas', (req, res) => {
 });
 app.post('/api/render-publicado', (req, res) => {
   try {
-    const { nombre, publicado, linkPost } = req.body || {}; const n = path.basename(String(nombre || '')); if (!/^[\w.-]+\.mp4$/i.test(n) || !fs.existsSync(path.join(G.DM, 'renders', n))) throw new Error('video desconocido');
+    const { nombre, publicado, linkPost } = req.body || {}; const n = path.basename(String(nombre || '')), comp = n.replace(/\.mp4$/i, '');
+    if (!/^[\w.-]+\.mp4$/i.test(n) || !(fs.existsSync(path.join(G.DM, 'renders', n)) || fs.existsSync(path.join(G.DM, 'compilados', comp, n)))) throw new Error('video desconocido');
     const est = leerPublicados(); est[n] = publicado ? { publicado: true, fecha: new Date().toISOString(), linkPost: String(linkPost || '').slice(0, 300) } : { publicado: false };
     require('../edl/respaldoIndice').escribirSeguro(F_PUBLICADOS, est); ok(res, est[n]);
   } catch (e) { mal(res, e); }
@@ -580,6 +586,7 @@ app.post('/api/render-publicado', (req, res) => {
 // Ficha de publicación de un video listo: lo que se pega en las redes (título, descripción, hashtags) y de dónde salió. Sale del guion guardado junto al render.
 app.get('/api/render-info', (req, res) => {
   const nombre = path.basename(String(req.query.nombre || '')).replace(/\.mp4$/i, ''); if (!/^[\w.-]+$/.test(nombre)) return res.status(400).json({ error: 'nombre inválido' });
+  if (/^compilado-/.test(nombre)) { const g = leerJ(path.join(G.DM, 'compilados', nombre, 'guion.json')); if (!g) return ok(res, { sinFicha: true }); return ok(res, { portada: false, titulo: g.titulo || '', descripcion: g.descripcion || '', hashtags: [], canal: 'YouTube ' + (g.youtube || ''), fuente: '', palabras: g.palabras || null, guion: g.script || '' }); }
   const dir = path.join(G.DM, 'noticias', nombre), leer = f => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { return null; } };
   const g = leer('guion.json'), l = leer('lectura.json'); if (!g) return ok(res, { sinFicha: true });
   const portada = fs.existsSync(path.join(G.DM, 'renders', nombre + '.portada.jpg')) || fs.existsSync(path.join(G.DM, 'renders', nombre + '.portada.png'));

@@ -591,10 +591,25 @@ async function anotarVistas(v) {
   try { await api('/api/vistas', { nombre: v.nombre, vistas: t }); cargarVideos(); } catch (e) { alert('No se pudo: ' + e.message); }
 }
 async function cargarVideos() {
-  const l = await api('/api/renders'), sub = $('#subVideos'), cont = $('#gridVideos'); cont.replaceChildren(); sub.replaceChildren();
-  const por = l.filter(v => !v.publicado), pub = l.filter(v => v.publicado);
-  for (const [txt, val] of [['Por publicar (' + por.length + ')', false], ['Ya publicados (' + pub.length + ')', true]]) sub.append(el('button', { className: 'b' + (verPublicados === val ? ' p' : ''), textContent: txt, onclick: () => { verPublicados = val; cargarVideos(); } }));
-  const lista = verPublicados ? pub : por; if (!lista.length) cont.append(el('div', { className: 'vacio' }, verPublicados ? 'Todavía no marcaste ningún video como publicado.' : 'No hay videos por publicar.'));
+  const [l, comps] = await Promise.all([api('/api/renders'), api('/api/compilados').catch(() => [])]), sub = $('#subVideos'), cont = $('#gridVideos'); cont.replaceChildren(); sub.replaceChildren();
+  const por = l.filter(v => !v.publicado), pub = l.filter(v => v.publicado), cPor = comps.filter(c => !c.publicado), cPub = comps.filter(c => c.publicado);
+  for (const [txt, val] of [['Por publicar (' + (por.length + cPor.length) + ')', false], ['Ya publicados (' + (pub.length + cPub.length) + ')', true]]) sub.append(el('button', { className: 'b' + (verPublicados === val ? ' p' : ''), textContent: txt, onclick: () => { verPublicados = val; cargarVideos(); } }));
+  // compilados 16:9 de YouTube primero, agrupados por canal de YouTube
+  const cLista = verPublicados ? cPub : cPor;
+  for (const yt of [...new Set(cLista.map(c => c.youtube))].sort((a, b) => a.localeCompare(b, 'es'))) {
+    const cs = cLista.filter(c => c.youtube === yt); cont.append(el('h3', {}, `YouTube ${yt} (compilados 16:9) · ${cs.length}`));
+    const g = el('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px' }); cont.append(g);
+    for (const c of cs) {
+      const img = c.miniatura ? '/compilado-archivo?tipo=jpg&nombre=' + q(c.nombre) + '&v=' + Math.round(new Date(c.fecha).getTime() / 1000) : '';
+      g.append(el('div', { className: 'clip' },
+        el('img', { src: img, alt: 'Miniatura', style: 'aspect-ratio:16/9;width:100%;object-fit:cover;cursor:pointer;background:#000', onclick: () => ver('/compilado-archivo?tipo=mp4&nombre=' + q(c.nombre), c.titulo, c.nombre, img) }),
+        el('div', { className: 'info' }, el('div', { className: 'nom', title: c.nombre }, c.titulo),
+          el('div', { style: 'color:var(--suave)' }, 'Para el ' + (c.fechaPublicacion || '?'), ' · ', (c.tam / 1e6).toFixed(1), ' MB', c.enDrive ? ' · ✓ en Drive' : ' · solo local'),
+          el('button', { className: 'b' + (c.publicado ? '' : ' p'), style: 'margin-top:4px;width:100%', textContent: c.publicado ? 'Volver a “por publicar”' : 'Marcar como publicado', onclick: async () => { await api('/api/render-publicado', { nombre: c.nombre + '.mp4', publicado: !c.publicado }); cargarVideos(); } }),
+          c.miniatura ? el('a', { className: 'b', style: 'margin-top:4px;display:block;text-align:center;text-decoration:none', href: img, download: c.nombre + '.jpg', textContent: '⬇ Bajar miniatura' }) : '')));
+    }
+  }
+  const lista = verPublicados ? pub : por; if (!lista.length && !cLista.length) cont.append(el('div', { className: 'vacio' }, verPublicados ? 'Todavía no marcaste ningún video como publicado.' : 'No hay videos por publicar.'));
   const canales = [...new Set(lista.map(v => v.canal))].sort((a, b) => a.localeCompare(b, 'es'));
   for (const canal of canales) {
     const vs = lista.filter(v => v.canal === canal); cont.append(el('h3', {}, `${canal} · ${vs.length}`));
