@@ -99,6 +99,12 @@ function carpetaDePersona(nombre, carpetas) {
   }
   return null;
 }
+// Foto APROBADA por la dueña (data-motor/personas/<slug>.jpg + <slug>.rostro.json con dónde está la cara): manda sobre todo y no gasta análisis.
+function fotoAprobada(nombre) {
+  const f = fotoManual(nombre); if (!f) return null;
+  try { const j = JSON.parse(fs.readFileSync(path.join(DIR, `${slug(nombre)}.rostro.json`), 'utf8')); if (j && j.rostro) return { ruta: f, an: { rostro: j.rostro, mira: j.mira || 'frente', una_persona: true, nitida: true } }; } catch { /* sin datos de la cara */ }
+  return { ruta: f, an: null };
+}
 function fotoManual(nombre) {
   const s = slug(nombre);
   for (const ext of ['jpg', 'jpeg', 'png', 'webp']) { const f = path.join(DIR, `${s}.${ext}`); if (fs.existsSync(f) && !fs.existsSync(path.join(DIR, `${s}.fuente.json`))) return f; }
@@ -112,6 +118,12 @@ async function prepararPersonas(beats, { excluir = [], log = () => {}, conocidas
   let alterna = 0;
   for (const p of lista) {
     try {
+      const ap = fotoAprobada(p.nombre);
+      if (ap && ap.an) {
+        const lado = ap.an.mira === 'frente' ? (alterna++ % 2 ? 'der' : 'izq') : null, c = await prepararCirculo(ap.ruta, ap.an, { lado, salida: path.join(DIR, `${slug(p.nombre)}_circulo.jpg`) });
+        out.push({ nombre: p.nombre, rol: p.rol, foto: c.foto, lado: c.lado, alias: normalizar(p.nombre).split(' ').filter(w => w.length >= 4), fuente: 'aprobada' });
+        log(`  ${p.nombre}: foto aprobada · círculo ${c.lado}`); continue;
+      }
       const carp = !fotoManual(p.nombre) && carpetaDePersona(p.nombre, carpetas);
       if (carp) {
         const fc = (deCarpeta || require('./rostroDeCarpeta').fotoDeCarpeta)(carp, { salida: path.join(DIR, `${slug(p.nombre)}_cuadro.jpg`) });
@@ -159,4 +171,4 @@ function asignarPersonas(escenas, beats, personas) {
   return escenas;
 }
 
-module.exports = { carpetaDePersona, fotoManual, detectarPersonas, buscarEnWikipedia, fotoDe, analizarFoto, prepararCirculo, prepararPersonas, asignarPersonas, slug, normalizar };
+module.exports = { carpetaDePersona, fotoManual, fotoAprobada, DIR, detectarPersonas, buscarEnWikipedia, fotoDe, analizarFoto, prepararCirculo, prepararPersonas, asignarPersonas, slug, normalizar };

@@ -27,6 +27,8 @@ async function caras(lista, { dir, max = 3, deCarpeta = null, deInstagram = null
   for (const p of lista) {
     if (out.length >= max) break;
     let f = null;
+    const ap = p.nombre ? require('./personas').fotoAprobada(p.nombre) : null; // la foto que aprobó la dueña manda (las carpetas mezclan a otras personas)
+    if (ap) { const an = ap.an || await require('./personas').analizarFoto(ap.ruta).catch(() => null); if (an && an.rostro) { out.push({ foto: ap.ruta, rostro: an.rostro, nombre: p.nombre }); log(`  cara ${out.length}: ${p.nombre} (foto aprobada)`); continue; } }
     if (p.carpeta) { try { f = deCarpeta(p.carpeta, { salida: path.join(dir, `mini-cara-${out.length}.jpg`) }); } catch { f = null; } }
     if (f) { out.push({ foto: f.ruta, rostro: f.rostro, nombre: p.nombre }); log(`  cara ${out.length}: ${p.nombre} (${f.fuente})`); continue; }
     if (p.nombre) { const i = await deInstagram({ nombre: p.nombre, rol: p.titulo }, { log }).catch(() => null); if (i) { out.push({ foto: i.ruta, rostro: i.an && i.an.rostro, nombre: p.nombre }); log(`  cara ${out.length}: ${p.nombre} (${i.fuente})`); continue; } }
