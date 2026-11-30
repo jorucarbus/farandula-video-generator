@@ -20,7 +20,7 @@ if "%GESTOR_OCUPADO%"=="1" (
   echo El gestor esta trabajando en un video: lo dejo abierto y solo reinicio el Selector.
   powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'selector_tiktok.py' -and $_.CommandLine -notmatch 'powershell' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
 ) else (
-  powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'gestor.servidor.js|selector_tiktok.py' -and $_.CommandLine -notmatch 'powershell' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+  powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'gestor.servidor.js|mantener-gestor|selector_tiktok.py' -and $_.CommandLine -notmatch 'powershell' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
 )
 
 if not exist "%PERFIL%" mkdir "%PERFIL%"
@@ -34,7 +34,9 @@ if exist "%SELECTOR_DIR%\selector_tiktok.py" (
   echo No encuentro el Selector en %SELECTOR_DIR% - solo se abre el gestor.
 )
 rem La salida del gestor queda en data-motor\gestor\consola.log (si se cae, ahi y en servidor.log esta el motivo).
-if "%GESTOR_OCUPADO%"=="0" start "Gestor de la superapp" /min cmd /c "node gestor\servidor.js >> data-motor\gestor\consola.log 2>&1"
+if exist "data-motor\gestor\detener.flag" del "data-motor\gestor\detener.flag"
+rem El gestor corre dentro de mantener-gestor.bat: si se cierra solo, se vuelve a abrir (y queda anotado en consola.log).
+if "%GESTOR_OCUPADO%"=="0" start "Gestor de la superapp" /min cmd /c ""%~dp0gestor\mantener-gestor.bat""
 for /l %%i in (1,1,15) do (
   powershell -NoProfile -Command "try{(New-Object Net.Sockets.TcpClient('127.0.0.1',3100)).Close();exit 0}catch{exit 1}" >nul 2>nul && goto :gestorlisto
   timeout /t 1 /nobreak >nul
