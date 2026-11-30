@@ -66,12 +66,13 @@ function ventanasDeFrases(beats, palabras) {
 }
 
 // Ejecuta herramientas/whisper_palabras.py. py: intérprete con faster-whisper (WHISPER_PY o argumento).
-function ejecutarWhisper(audio, { py = process.env.WHISPER_PY || 'python', modelo = 'small', ffmpeg = process.env.FFMPEG_BIN || require('ffmpeg-static') } = {}) {
+// dispositivo: cpu|cuda|auto (WHISPER_DEVICE); vad: salta silencios/música; timeout en ms (los en vivos largos necesitan más de 10 min).
+function ejecutarWhisper(audio, { py = process.env.WHISPER_PY || 'python', modelo = 'small', ffmpeg = process.env.FFMPEG_BIN || require('ffmpeg-static'), dispositivo = process.env.WHISPER_DEVICE, vad = false, timeout = 600000 } = {}) {
   return new Promise((resolve, reject) => {
     if (!py) return reject(new Error('define WHISPER_PY (python con faster-whisper)'));
     const salida = path.join(os.tmpdir(), `whisper_${Date.now()}.json`);
     execFile(py, [path.join(__dirname, '..', 'herramientas', 'whisper_palabras.py'), audio, salida, modelo],
-      { timeout: 600000, env: { ...process.env, FFMPEG_BIN: ffmpeg } }, (err, _o, stderr) => {
+      { timeout, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, FFMPEG_BIN: ffmpeg, ...(dispositivo ? { WHISPER_DEVICE: dispositivo } : {}), ...(vad ? { WHISPER_VAD: '1' } : {}) } }, (err, _o, stderr) => {
         if (err) return reject(new Error(`whisper: ${(stderr || err.message).slice(-400)}`));
         try { resolve(JSON.parse(fs.readFileSync(salida, 'utf8'))); } finally { try { fs.unlinkSync(salida); } catch {} }
       });

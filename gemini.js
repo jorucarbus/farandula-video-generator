@@ -44,6 +44,8 @@ const TAREAS = {
   // Material adicional por fragmento (cita/foto/video de apoyo): tareas pautadas, el modelo no
   // inventa nada — mismo criterio que fragmentación/marcas.
   citas:         { nombre: 'citas',         cadena: CADENAS.mecanico },
+  // Citas de un en vivo: lee SOLO el texto de Whisper y copia frases literales (los tiempos los pone el código).
+  citasEnVivo:   { nombre: 'citas en vivo', cadena: CADENAS.mecanico },
   materiales:    { nombre: 'materiales',    cadena: CADENAS.mecanico },
   tecnica:       { nombre: 'técnica',       cadena: CADENAS.mecanico },
   // Planificador de recetas de la EDL: elige de un enum cerrado, tarea pautada y mecánica.

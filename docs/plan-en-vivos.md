@@ -1,0 +1,111 @@
+# Plan: en vivos → citas → noticias (2026-11-29)
+
+Reemplaza al plan viejo "stream-monitor" (2026-09), que solo grababa audio y lo subía a Drive. Ahora se guarda
+el **video** del en vivo, se sacan de ahí las citas con más potencial, la usuaria elige desde **Telegram**, y el
+motor arma la noticia **alrededor de la cita** (con su audio original) para el canal y su gemelo según el país.
+
+## Flujo completo
+
+1. **Agenda** (gestor, pestaña "En vivos"): link, nombre, país (Ecuador | México), hora. En YouTube también se
+   puede "vigilar canal": cada pocos minutos se revisa si empezó un directo.
+2. **Grabar** el en vivo completo con la mejor calidad que emita el streamer (Full HD si la hay; no se puede
+   superar lo que se transmite). YouTube primero (yt-dlp; streamlink opcional), otras plataformas después.
+3. **Whisper local** con tiempos por palabra (venv `whisper-venv`, `WHISPER_PY`; GPU RTX 3070 si carga, si no CPU).
+4. **Gemini solo con TEXTO** (tarea mecánica barata, nunca el video): las citas más controversiales o con más
+   potencial viral, cada una con t0/t1 exactos (tomados de las palabras de Whisper), tema, por qué pega y
+   personas mencionadas.
+5. **Bot de Telegram propio** (lo crea la usuaria con BotFather; token y chat autorizado en `.env`, nunca en
+   logs): "terminó el en vivo X (país): N citas" y botones para elegir.
+6. **Recortar** cada cita elegida del video grabado (ffmpeg, margen corto antes y después).
+7. **Noticia alrededor de la cita**: el narrador contextualiza, entra la cita en video con su audio original (lo
+   que dure la frase: **excepción aprobada a la regla de 3 s, solo para la cita**) y el narrador complementa con
+   datos del resto del en vivo (y web opcional). Con la cita ya insertada, Whisper vuelve a medir el **armado
+   final** (narración + cita) para los tiempos de subtítulos y gráficos. Canal + gemelo según el país:
+   Ecuador = Embajadores del Chisme + La Naple; México = Chismex Picante + Supe Lupe (`canales.json`).
+8. **Drive** como hoy (`scripts/publicar-en-drive.js`) y Telegram manda título y descripción de cada video.
+9. **Archivo**: grabación completa + transcripción a un canal privado de Telegram "Grabaciones en vivo",
+   reutilizando `C:\Users\jorucarbus\telegram-disco` (Telethon, cuenta de usuario; partes ≤ 2 GB; cifrado
+   opcional). Lo local se borra solo tras confirmar la subida. `disco.session` es la sesión real: nunca se
+   borra ni se copia; las pruebas usan una sesión temporal.
+10. **La PC queda prendida**: se evita la suspensión mientras haya agenda; el gestor ya se reabre solo
+    (`gestor/mantener-gestor.bat`).
+
+## Etapas (cada una se prueba antes de pasar a la siguiente)
+
+### Etapa 1 — grabar + Whisper + citas (CLI)
+Un comando: `node -r dotenv/config scripts/en-vivo-citas.js <link> [--pais ecuador|mexico] [--nombre X]
+[--recortes 3] [--modelo small] [--hasta-minutos N]`.
+
+| Pieza | Archivo | Qué hace |
+|---|---|---|
+| Grabación | `envivo/grabar.js` | yt-dlp, `bv*+ba/b` (mejor video + mejor audio), MP4/MKV; para directos `--live-from-start` opcional; carpeta `data-motor/en-vivos/<fecha>-<nombre>/` |
+| Audio | `envivo/grabar.js` | WAV 16 kHz mono con ffmpeg (lo que oye Whisper) |
+| Transcripción | `herramientas/whisper_palabras.py` + `edl/tiemposPalabras.js` | se agrega elección de dispositivo (`WHISPER_DEVICE=cuda|cpu|auto`) y segmentos; `transcripcion.json` |
+| Citas | `envivo/citas.js` | arma el texto con marcas de tiempo por bloque, pide a Gemini (`TAREAS.citasEnVivo`, cadena mecánica) citas literales; los tiempos NO los inventa el modelo: se buscan las palabras de la cita en la transcripción y se toman t0/t1 de Whisper. Cita que no se encuentra literal = descartada |
+| Recortes | `envivo/recortar.js` | ffmpeg, margen 0,35 s antes / 0,5 s después, re-codifica (corte exacto, no al keyframe) |
+| Pruebas | `test/envivo.test.js` | búsqueda de la cita en las palabras, descarte de inventadas, armado de bloques, argumentos de yt-dlp/ffmpeg, todo sin red |
+
+Salida en la carpeta del en vivo: `video.*`, `audio.wav`, `transcripcion.json`, `citas.json`
+(`[{texto, t0, t1, tema, motivo, personas, puntaje}]`), `recortes/cita-01.mp4…`.
+
+Lista = probado con un video real corto de YouTube y `npm test` en verde.
+
+### Etapa 2 — bot de Telegram para elegir
+- `envivo/telegram.js`: Bot API por HTTPS (sin librerías), `getUpdates` en bucle largo dentro del gestor.
+- Solo responde al chat autorizado (`TELEGRAM_CHAT_ID`); token en `TELEGRAM_BOT_TOKEN`. Nunca se imprimen.
+- Mensaje por en vivo terminado + una tarjeta por cita (texto, tema, motivo, duración) con botones
+  "Hacer noticia" / "Descartar"; se puede mandar el recorte como video para oírlo.
+- Lo elegido queda en `citas.json` (`elegida: true`) y entra a la cola del gestor.
+- **Pregunta para la usuaria en esta etapa**: ¿aprobar el guion también desde Telegram (Aprobar / Otra versión)
+  o que salga directo?
+
+### Etapa 3 — noticia alrededor de la cita (el cambio grande)
+- Crónica/hechos desde la transcripción completa del en vivo (texto, barato) + web opcional.
+- Guion con un beat `cita` real: narración de entrada → **clip de la cita con audio original** → retoma.
+- `scripts/video-narrativo.js` / `lienzo`: insertar el clip con su audio (desplaza la voz, no la tapa), con la
+  excepción de duración solo para ese clip; el resto sigue con la regla de 3 s.
+- Después de insertar, **Whisper sobre el audio final** (narración + cita) → tiempos de subtítulos, zooms y
+  gráficos. Durante la cita: subtítulos de la cita (lo que dice la persona), boca del muñeco no aplica.
+- Gemelo según país (`canales.json`), Drive con `publicar-en-drive.js`, Telegram manda título + descripción.
+
+### Etapa 4 — archivo en Telegram + agenda que vigila
+- Puente Node → `telegram-disco` (Python/Telethon) para subir grabación + transcripción al canal privado
+  "Grabaciones en vivo", en partes ≤ 2 GB; borrar lo local solo tras confirmar.
+- Pestaña "En vivos" en `gestor/public/index.html` + endpoints en `gestor/servidor.js` (`/api/envivos`).
+- Vigilar canal de YouTube (yt-dlp sobre `/@canal/live`, cada 3-5 min), grabar al empezar.
+- Evitar suspensión de Windows mientras haya agenda (`SetThreadExecutionState` vía PowerShell o `powercfg`).
+
+## Decisiones fijas
+- Gemini nunca ve el video ni el audio del en vivo: solo texto. Los tiempos salen de Whisper, no del modelo.
+- La cita va con su audio original; es la única toma que puede pasar de 3 s.
+- Sin menores: se respeta `--nacimiento` cuando aplique a la persona del en vivo.
+- No hacer `require` de `scripts/noticia-a-video.js` ni `scripts/compilado-diario.js`.
+- Secretos de Telegram solo en `.env`; `disco.session` intocable.
+
+## Estado
+
+### Etapa 1 — HECHA (2026-11-29)
+`node -r dotenv/config scripts/en-vivo-citas.js <link> [--nombre X] [--pais ecuador|mexico] [--recortes 3] [--max 10]
+[--modelo large-v3-turbo] [--hasta-minutos N] [--desde-inicio] [--vad] [--sin-citas]`. Código en `envivo/`
+(`grabar.js`, `citas.js`, `recortar.js`), pruebas en `test/envivo.test.js`.
+
+Probado con:
+- Video grabado (Dalia Bucaram, 5 min, 1080p AV1): grabación 1080p, Whisper en GPU 14 s, 3 citas ubicadas
+  literalmente, recortes de 7,5 a 30 s. Re-transcribí cada recorte: empiezan y terminan en las palabras de la cita.
+- En vivo real (Ecuavisa, cortado a 1 min): 720p60 (lo máximo que emite), archivo bien cerrado, 0 citas (eran
+  resultados electorales: correcto que no haya).
+
+Lo aprendido (ya aplicado):
+- **Modelo `large-v3-turbo` en GPU** por defecto para en vivos: `small` oía mal ("símo de básica"). Se instalaron
+  `nvidia-cublas-cu12` y `nvidia-cudnn-cu12` en `whisper-venv`; `herramientas/whisper_palabras.py` agrega sus DLL y,
+  con `WHISPER_DEVICE=auto`, cae a CPU si la GPU no carga.
+- **Sin VAD por defecto**: el filtro de silencios borraba la voz que suena bajo música y descuadraba los tiempos
+  (una cita empezaba 7 s antes). Sin VAD: 671 palabras contra 538, tiempos correctos, sin repeticiones inventadas.
+  `--vad` sigue disponible para en vivos con mucho silencio.
+- Whisper estira la **primera palabra tras una pausa** hacia atrás: se recorta a 0,25 s + 0,09 s por letra.
+- El margen del recorte (0,35 s antes / 0,5 s después) **no cruza la palabra vecina** (deja mínimo 0,12 s).
+- Re-transcribir un clip corto con música da alucinaciones ("Gracias por ver el video" con duración 0): no sirve
+  como única verificación; comparar con el contexto.
+- En vivo con tope: `--downloader-args ffmpeg_o:-t N` (ffmpeg se cierra solo). Matar yt-dlp en Windows dejaba a su
+  ffmpeg grabando huérfano: `detenerArbol` usa `taskkill /T /F` (respaldo y, en la etapa 4, cancelar grabaciones).
+- Fecha de la carpeta en hora local (antes salía en UTC y cambiaba de día por la noche).
