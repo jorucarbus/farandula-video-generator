@@ -55,7 +55,7 @@
 <header>
   <h1>Superapp de videos</h1>
   <nav id="nav"></nav>
-  <span style="flex:1"></span><button class="b" id="bResp" title="Guarda en Drive las etiquetas, la calidad y los rostros de todas las carpetas">Respaldar etiquetas en Drive</button> <span id="estado" class="chip gris">…</span>
+  <span style="flex:1"></span><span id="servicios" class="chip gris" title="El descargador (Selector) se enciende solo; si está apagado, pulsa Iniciar todo">Descargador: …</span> <button class="b p" id="bIniciarTodo" title="Enciende todo lo que usa la superapp (gestor y descargador)">▶ Iniciar todo</button> <button class="b" id="bResp" title="Guarda en Drive las etiquetas, la calidad y los rostros de todas las carpetas">Respaldar etiquetas en Drive</button> <span id="estado" class="chip gris">…</span>
 </header>
 <main>
   <section id="t-biblioteca">
@@ -262,6 +262,18 @@ function pintarRedes() {
       el('p', { style: 'color:var(--suave);margin:8px 0;font-size:12px' }, s ? s.mensaje : 'Pulsa “Comprobar sesiones”.'),
       el('a', { className: 'b', href: url, target: '_blank', rel: 'noopener', textContent: 'Abrir ' + nombre + ' para iniciar sesión', style: 'display:inline-block;text-decoration:none;color:inherit;padding:7px 11px;border:1px solid var(--borde);border-radius:8px' }))); }
 }
+// Estado del descargador (Selector, puerto 8765) arriba a la derecha + botón Iniciar todo.
+async function pintarServicios() {
+  try { const s = await api('/api/servicios'); const on = s.selector === 'encendido'; $('#servicios').textContent = 'Descargador: ' + (on ? '● encendido' : '○ apagado'); $('#servicios').className = 'chip ' + (on ? 'ok' : 'no'); $('#bIniciarTodo').classList.toggle('oculto', on); return on; }
+  catch { $('#servicios').textContent = 'Gestor: sin respuesta'; $('#servicios').className = 'chip no'; return false; }
+}
+$('#bIniciarTodo').onclick = async () => {
+  const b = $('#bIniciarTodo'); b.disabled = true; b.textContent = '⏳ Encendiendo…';
+  try { const r = await api('/api/iniciar-todo', {}); if (r.selector !== 'encendido') alert('El descargador ' + r.selector); else $('#iframeSel').src = 'http://127.0.0.1:8765'; } catch (e) { alert(e.message); }
+  b.disabled = false; b.textContent = '▶ Iniciar todo'; pintarServicios();
+};
+pintarServicios(); setInterval(pintarServicios, 20000);
+
 $('#bSesiones').onclick = async () => { $('#bSesiones').disabled = true; $('#bSesiones').classList.add('activo'); $('#bSesiones').textContent = '⏳ Comprobando…'; try { for (const s of await api('/api/sesiones')) sesiones[s.plat] = s; } catch (e) { alert(e.message); } pintarRedes(); $('#bSesiones').disabled = false; $('#bSesiones').classList.remove('activo'); $('#bSesiones').textContent = 'Comprobar sesiones'; };
 function mensaje(t) { $('#aviso').replaceChildren(el('div', { className: 'msg' }, t)); }
 function ver(url, titulo, ficha, poster) { $('#visorVideo').poster = poster || ''; $('#visorVideo').src = url; $('#visorTitulo').textContent = titulo; const f = $('#visorFicha'); f.replaceChildren(); f.classList.add('oculto'); $('#visor').showModal(); if (ficha) pintarFicha(ficha); }

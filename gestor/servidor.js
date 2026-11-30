@@ -502,6 +502,34 @@ app.post('/api/respaldar', async (req, res) => { try { ok(res, await respaldo.re
 // El Selector (puerto 8765) lee las cookies del perfil de Firefox de la superapp. Aquí solo se le PREGUNTA si hay sesión iniciada (sí/no y un mensaje);
 // la superapp nunca ve ni muestra las cookies.
 const SELECTOR_URL = process.env.SELECTOR_URL || 'http://127.0.0.1:8765';
+
+// El gestor también ENCIENDE el Selector: al arrancar, cada 30 s si se cayó (PC suspendida, ventana cerrada…) y con el botón "Iniciar todo".
+// No lo enciende si DETENER-SUPERAPP.bat dejó detener.flag. Se lanza aparte (detached): sobrevive si el gestor se reinicia.
+const RAIZ_REPO = path.join(__dirname, '..');
+const SEL_DIR = process.env.SELECTOR_DIR || path.join(RAIZ_REPO, '..', 'selector-videos');
+const SEL_PERFIL = path.join(RAIZ_REPO, '..', 'superapp-firefox-perfil');
+const F_DETENER = path.join(G.DM, 'gestor', 'detener.flag');
+let selUltimoArranque = 0;
+const selectorVivo = () => new Promise(r => { const s = require('net').connect(8765, '127.0.0.1'); const fin = v => { s.destroy(); r(v); }; s.once('connect', () => fin(true)); s.once('error', () => fin(false)); s.setTimeout(2000, () => fin(false)); });
+async function encenderSelector(forzar = false) {
+  if (await selectorVivo()) return { selector: 'encendido' };
+  if (!forzar && fs.existsSync(F_DETENER)) return { selector: 'apagado (detenido a propósito)' };
+  if (!fs.existsSync(path.join(SEL_DIR, 'selector_tiktok.py'))) return { selector: 'no encuentro ' + SEL_DIR };
+  if (!forzar && Date.now() - selUltimoArranque < 45e3) return { selector: 'arrancando' };
+  selUltimoArranque = Date.now();
+  const env = { ...process.env, SELECTOR_NAVEGADOR: 'firefox', SELECTOR_PERFIL_FIREFOX: SEL_PERFIL };
+  const hijo = spawn('cmd.exe', ['/c', path.join(__dirname, 'lanzar-selector.bat'), SEL_DIR, path.join(G.DM, 'selector.log')], { detached: true, windowsHide: true, stdio: 'ignore', env });
+  hijo.unref(); console.log('Selector encendido por el gestor (pid', hijo.pid + ')');
+  return { selector: 'arrancando' };
+}
+app.get('/api/servicios', async (req, res) => ok(res, { gestor: 'encendido', selector: await selectorVivo() ? 'encendido' : 'apagado' }));
+app.post('/api/iniciar-todo', async (req, res) => {
+  try { fs.unlinkSync(F_DETENER); } catch {}
+  const r = await encenderSelector(true);
+  for (let i = 0; i < 20 && r.selector === 'arrancando' && !(await selectorVivo()); i++) await new Promise(z => setTimeout(z, 1000));
+  ok(res, { gestor: 'encendido', selector: await selectorVivo() ? 'encendido' : r.selector === 'arrancando' ? 'no respondió: mira data-motor/selector.log' : r.selector });
+});
+
 app.get('/api/sesiones', async (req, res) => {
   const redes = [['ig', 'Instagram'], ['tt', 'TikTok'], ['x', 'X'], ['fb', 'Facebook']], out = [];
   for (const [plat, nombre] of redes) {
@@ -614,7 +642,9 @@ const iniciar = () => {
   bombear();
   return iniciarServicio();
 };
-const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.length) console.log(`Índice restaurado de Drive: ${t.length} archivos`); }).catch(() => {}).then(respaldarYa); setInterval(respaldarYa, 3600e3).unref(); limpiarCaducadosYa(); setInterval(limpiarCaducadosYa, 3600e3).unref(); const srv = app.listen(PUERTO, '127.0.0.1', () => console.log(`Superapp lista: http://127.0.0.1:${PUERTO}  (Selector en http://127.0.0.1:8765)`));
+const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.length) console.log(`Índice restaurado de Drive: ${t.length} archivos`); }).catch(() => {}).then(respaldarYa); setInterval(respaldarYa, 3600e3).unref(); limpiarCaducadosYa(); setInterval(limpiarCaducadosYa, 3600e3).unref();
+  if (!process.env.SIN_SELECTOR) { setTimeout(() => encenderSelector().catch(() => {}), 5000).unref(); setInterval(() => encenderSelector().catch(() => {}), 30e3).unref(); }
+  const srv = app.listen(PUERTO, '127.0.0.1', () => console.log(`Superapp lista: http://127.0.0.1:${PUERTO}  (Selector en http://127.0.0.1:8765)`));
   srv.on('error', e => { anotar('No pude abrir el puerto', PUERTO, e); console.error(e.code === 'EADDRINUSE' ? `El puerto ${PUERTO} ya está ocupado: ¿hay otro gestor abierto?` : e); process.exit(1); });
   return srv; };
 if (require.main === module) iniciar();
