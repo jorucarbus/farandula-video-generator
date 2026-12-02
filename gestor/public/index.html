@@ -659,9 +659,16 @@ async function cargarVideos() {
 async function cambiarCanal(v) {
   const otros = ((estado.resumen || {}).canales || []).map(c => c.nombre).filter(c => c !== v.canal);
   if (!otros.length) return alert('No hay otros canales en canales.json');
-  const t = prompt(`"${v.titulo || v.nombre}" está en ${v.canal}.\n\n¿A qué canal lo pasas? Escribe el número:\n${otros.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\nSe rehace con el logo y colores de ese canal (la voz se reutiliza), se sube a su carpeta de Drive y la copia vieja va a la papelera de Drive (recuperable 30 días). Antes puedes revisar guion y carpetas.`);
-  if (t === null) return; const canal = otros[Number(t.trim()) - 1]; if (!canal) return alert('Número no válido');
-  return corregirVideo(v, canal);
+  // Ventana con un botón por canal (antes era un prompt que pedía escribir un número: confuso)
+  const fondo = el('div', { style: 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px' });
+  const cerrar = () => fondo.remove(); fondo.onclick = ev => { if (ev.target === fondo) cerrar(); };
+  fondo.append(el('div', { className: 'panel', style: 'max-width:440px;width:100%;background:var(--panel)' },
+    el('strong', {}, '⇄ Pasar a otro canal'),
+    el('div', { style: 'margin:6px 0 10px;font-size:13px' }, `“${v.titulo || v.nombre}” está en `, el('b', {}, v.canal), '. ¿A qué canal lo pasas?'),
+    el('div', { style: 'display:flex;flex-direction:column;gap:6px' }, ...otros.map(c => el('button', { className: 'b p', textContent: c, onclick: () => { cerrar(); corregirVideo(v, c); } }))),
+    el('div', { style: 'font-size:12px;color:var(--suave);margin:10px 0 6px' }, 'Se rehace con el logo y colores de ese canal (la voz se reutiliza), se sube a su carpeta de Drive y la copia vieja va a la papelera de Drive (recuperable 30 días). Antes revisas guion y carpetas.'),
+    el('button', { className: 'b', textContent: 'Cancelar', onclick: cerrar })));
+  document.body.append(fondo);
 }
 async function corregirVideo(v, canal = null) {
   try {
