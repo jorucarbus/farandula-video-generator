@@ -383,7 +383,7 @@ app.get('/compilado-archivo', (req, res) => {
 });
 
 // Carpetas: propuesta sin IA (alias, nombres de la noticia, nombres del guion). Lo dudoso llega SIN marcar. Se puede cambiar la principal y sumar cualquier carpeta que se pasó por alto.
-async function todasLasCarpetas() { const mapa = await carpetasDrive(false).catch(() => ({})); return [...new Set([...G.carpetasBiblioteca(), ...Object.keys(mapa)])].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' })); }
+async function todasLasCarpetas(refrescar = false) { const mapa = await carpetasDrive(refrescar).catch(() => ({})); return [...new Set([...G.carpetasBiblioteca(), ...Object.keys(mapa)])].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' })); }
 function propuestaDe(t, n, todas) {
   const g = leerJ(path.join(dirNoticia(n), 'guion.json')) || {}, lectura = leerJ(path.join(dirNoticia(n), 'lectura.json')) || {};
   const p = require('../edl/propuestaCarpetas').proponer({ guion: g, lectura, carpetas: todas, alias: require('../edl/aliasPersonas').cargar().alias, cotejar: require('../famosos').cotejar });
@@ -403,14 +403,16 @@ function propuestaDe(t, n, todas) {
 }
 app.get('/api/carpetas-pendiente', async (req, res) => {
   try {
-    const t = pendiente(req.query.id, 'carpetas'), todas = await todasLasCarpetas(), locales = new Set(G.carpetasBiblioteca());
+    const t = pendiente(req.query.id, 'carpetas'), todas = await todasLasCarpetas(req.query.refrescar === '1'), locales = new Set(G.carpetasBiblioteca());
     ok(res, { id: t.id, titulo: t.titulo, todas: todas.map(c => ({ nombre: c, local: locales.has(c) })), videos: t.nombres.map(n => propuestaDe(t, n, todas)) });
   } catch (e) { mal(res, e); }
 });
 // carpetas: { nombre: { protagonista: 'Carpeta', otras: ['Carpeta', …] } }
 app.post('/api/aprobar-carpetas', async (req, res) => {
   try {
-    const t = pendiente(req.body.id, 'carpetas'), todas = new Set(await todasLasCarpetas()), pedido = req.body.carpetas || {}, escribir = [];
+    const t = pendiente(req.body.id, 'carpetas'), pedido = req.body.carpetas || {}, escribir = [];
+    let todas = new Set(await todasLasCarpetas()); // la lista de Drive se guarda 10 min: si falta alguna pedida (carpeta recién creada), se vuelve a leer
+    if (Object.values(pedido).some(c => c && [c.protagonista, ...(Array.isArray(c.otras) ? c.otras : [])].some(x => x && !todas.has(x)))) todas = new Set(await todasLasCarpetas(true));
     for (const n of t.nombres) {
       const c = pedido[n]; if (!c || !c.protagonista) throw new Error(`falta la carpeta principal de ${n}`);
       const otras = [...new Set((Array.isArray(c.otras) ? c.otras : []).filter(x => x !== c.protagonista))];

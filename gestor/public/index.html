@@ -549,7 +549,7 @@ function panelCarpetas(p, j, caja) {
       };
       pr.otras.forEach(o => fila(o.carpeta, o.nombres, o.motivo, o.segura));
       const nueva = el('input', { type: 'text', placeholder: 'Agregar otra carpeta…', autocomplete: 'off', style: 'min-width:240px' }); nueva.setAttribute('list', 'dlTodas' + j.id);
-      const sumar = el('button', { className: 'b', textContent: 'Agregar', onclick: () => { const c = nueva.value.trim(); if (!validas.has(c)) { msgV.textContent = '⚠ esa carpeta no existe en Drive ni en la biblioteca'; return; } if (ref.otras.some(x => x.carpeta === c)) { msgV.textContent = 'ya está en la lista'; return; } fila(c, [], 'la agregaste tú', true); nueva.value = ''; msgV.textContent = ''; } });
+      const sumar = el('button', { className: 'b', textContent: 'Agregar', onclick: async () => { const c = nueva.value.trim(); if (!validas.has(c)) { msgV.textContent = 'Revisando Drive…'; await revisarDrive().catch(() => {}); } if (!validas.has(c)) { msgV.textContent = '⚠ esa carpeta no existe en Drive ni en la biblioteca (revisa cómo está escrita)'; return; } if (ref.otras.some(x => x.carpeta === c)) { msgV.textContent = 'ya está en la lista'; return; } fila(c, [], 'la agregaste tú', true); nueva.value = ''; msgV.textContent = ''; } });
       videos.push({ ref, principal });
       // la cara de la protagonista (se rehace al cambiar la carpeta principal)
       const caraP = el('div', { style: 'margin:4px 0' }), ponerCaraP = () => { const c = principal.value.trim(); caraP.replaceChildren(...(d.locales.includes(c) ? [el('span', { style: 'font-size:12px;color:var(--suave);margin-right:6px' }, 'Cara de la protagonista:'), widgetCara(c)] : [])); };
@@ -561,9 +561,16 @@ function panelCarpetas(p, j, caja) {
         el('div', { className: 'fila', style: 'margin:6px 0' }, nueva, sumar), msgV);
     };
     const msg = el('div', {}), cuerpo = el('div', {}, dl, ...d.videos.map(bloque));
+    // Vuelve a leer las carpetas de Drive (la lista se guarda 10 min: una carpeta recién creada no aparece hasta revisar)
+    async function revisarDrive() {
+      const l = await api('/api/drive/carpetas?refrescar=1'), antes = validas.size;
+      for (const c of l) if (!validas.has(c.nombre)) { validas.add(c.nombre); dl.append(el('option', { value: c.nombre, label: 'Drive' })); }
+      return validas.size - antes;
+    }
+    const revisar = el('button', { className: 'b', textContent: '↻ Revisar carpetas en Drive', title: 'Vuelve a leer las carpetas de Drive (por si creaste una hace poco)', onclick: async ev => { const b = ev.currentTarget; b.disabled = true; b.textContent = '⏳ Revisando Drive…'; try { const n = await revisarDrive(); msg.textContent = n ? `✔ ${n} carpeta(s) nueva(s) encontradas en Drive: ya puedes escribirlas o agregarlas.` : '✔ Lista al día: no hay carpetas nuevas en Drive.'; } catch (e) { msg.textContent = '⚠ ' + e.message; } b.disabled = false; b.textContent = '↻ Revisar carpetas en Drive'; } });
     const aprobar = el('button', { className: 'b p', textContent: 'Aprobar carpetas y seguir (voz + video)', onclick: ev => ocupado(ev.currentTarget, 'Aprobando…', () => api('/api/aprobar-carpetas', { id: j.id, carpetas: Object.fromEntries(videos.map(v => [v.ref.nombre, { protagonista: v.principal.value.trim(), otras: v.ref.otras.filter(x => x.cb.checked).map(x => x.carpeta) }])) })).catch(e => { msg.textContent = '⚠ ' + e.message; }) });
     caja.replaceChildren(el('div', { style: 'border:2px solid var(--amarillo);border-radius:10px;padding:10px' }, el('strong', {}, '✋ Aprueba las carpetas de clips'), el('div', { style: 'font-size:12px;color:var(--suave);margin:4px 0' }, 'Solo saldrán tomas de las carpetas marcadas. Las dudosas (⚠) llegan sin marcar: un nombre suelto puede ser otra persona.'), cuerpo,
-      el('div', { className: 'fila' }, aprobar, el('button', { className: 'b r', textContent: 'Descartar', onclick: ev => ocupado(ev.currentTarget, 'Descartando…', () => api('/api/descartar-video', { id: j.id })).catch(e => { msg.textContent = '⚠ ' + e.message; }) })), msg));
+      el('div', { className: 'fila' }, aprobar, revisar, el('button', { className: 'b r', textContent: 'Descartar', onclick: ev => ocupado(ev.currentTarget, 'Descartando…', () => api('/api/descartar-video', { id: j.id })).catch(e => { msg.textContent = '⚠ ' + e.message; }) })), msg));
   }).catch(e => { caja.replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)); });
 }
 // Distribución por guion (como la app vieja): cada frase con la carpeta que pone sus tomas. Viene repartida; la cambias frase por frase.
