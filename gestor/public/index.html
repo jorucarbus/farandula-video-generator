@@ -297,7 +297,7 @@ async function ocupado(btn, texto, fn) {
   const antes = btn.textContent; btn.disabled = true; btn.classList.add('activo'); btn.textContent = '⏳ ' + texto;
   try { return await fn(); } catch (e) { btn.disabled = false; btn.classList.remove('activo'); btn.textContent = antes; throw e; }
 }
-const SUBE = { listo: 'ok', falló: 'no', interrumpido: 'no', corriendo: 'med', 'por aprobar': 'med', descartado: 'gris', 'en cola': 'gris' };
+const SUBE = { pausado: 'no', listo: 'ok', falló: 'no', interrumpido: 'no', corriendo: 'med', 'por aprobar': 'med', descartado: 'gris', 'en cola': 'gris' };
 let cPestanas = [], cActiva = null, trabajosCache = [], cSerie = 0;
 const cGuardar = () => guardar('cPestanas', JSON.stringify(cPestanas.filter(p => p.jobId).map(p => ({ jobId: p.jobId, creado: p.creado, titulo: p.titulo }))));
 
@@ -393,7 +393,7 @@ function pintarFormulario(p) {
 function etapasDe(j) {
   const hechas = j.fase || 0, items = [];
   (j.etapas || []).forEach((e, i) => {
-    if (!e.vacia) items.push({ txt: e.titulo, est: i < hechas ? 'hecho' : (i === hechas && j.estado !== 'por aprobar' ? (j.estado === 'falló' ? 'fallo' : (j.estado === 'listo' ? 'hecho' : 'activo')) : 'espera') });
+    if (!e.vacia) items.push({ txt: e.titulo, est: i < hechas ? 'hecho' : (i === hechas && j.estado !== 'por aprobar' ? (j.estado === 'falló' ? 'fallo' : (j.estado === 'listo' ? 'hecho' : (j.estado === 'pausado' ? 'espera' : 'activo'))) : 'espera') });
     if (e.pausa) items.push({ txt: '✋ aprobar ' + ({ guion: 'guion', carpetas: 'carpetas', distribucion: 'distribución', compilado: 'guion' }[e.pausa] || e.pausa), est: j.estado === 'por aprobar' && i === hechas - 1 ? 'activo' : (i < hechas - 1 || (i === hechas - 1 && j.estado !== 'por aprobar') ? 'hecho' : 'espera') });
   });
   items.push({ txt: 'Listo', est: j.estado === 'listo' ? 'hecho' : 'espera' });
@@ -403,11 +403,24 @@ function pintarProgreso(p) {
   const j = trabajosCache.find(t => t.id === p.jobId);
   if (!j) { p.caja.replaceChildren(el('div', { className: 'msg' }, `No encuentro el trabajo #${p.jobId} (el servidor se reinició). Mira Videos listos o cierra esta pestaña.`)); return; }
   let cuerpo = p.cuerpo; const primera = !cuerpo;
-  if (primera) { cuerpo = p.cuerpo = { cab: el('div', {}), etapas: el('div', { className: 'fila', style: 'gap:6px' }), paso: el('div', { style: 'color:var(--suave);font-size:12px;margin:2px 0 8px' }), aprobar: el('div', {}), fin: el('div', {}), log: el('pre', {}) };
-    p.caja.replaceChildren(el('div', { className: 'panel', style: 'max-width:980px' }, cuerpo.cab, cuerpo.etapas, cuerpo.paso, cuerpo.aprobar, cuerpo.fin, el('details', { style: 'margin-top:8px' }, el('summary', { style: 'cursor:pointer;color:var(--suave)' }, 'Ver el registro'), cuerpo.log))); }
+  if (primera) { cuerpo = p.cuerpo = { cab: el('div', {}), etapas: el('div', { className: 'fila', style: 'gap:6px' }), paso: el('div', { style: 'color:var(--suave);font-size:12px;margin:2px 0 8px' }), mandos: el('div', {}), aprobar: el('div', {}), fin: el('div', {}), log: el('pre', {}) };
+    p.caja.replaceChildren(el('div', { className: 'panel', style: 'max-width:980px' }, cuerpo.cab, cuerpo.etapas, cuerpo.paso, cuerpo.mandos, cuerpo.aprobar, cuerpo.fin, el('details', { style: 'margin-top:8px' }, el('summary', { style: 'cursor:pointer;color:var(--suave)' }, 'Ver el registro'), cuerpo.log))); }
   cuerpo.cab.replaceChildren(el('strong', {}, `#${j.id} ${j.titulo} `), el('span', { className: 'chip ' + (SUBE[j.estado] || 'gris') }, j.estado));
   cuerpo.etapas.replaceChildren(...etapasDe(j).flatMap((e, i, a) => [el('span', { className: 'etapa ' + e.est }, (e.est === 'hecho' ? '✔ ' : e.est === 'activo' && !e.txt.startsWith('✋') ? '⏳ ' : e.est === 'fallo' ? '✖ ' : '') + e.txt), i < a.length - 1 ? el('span', { style: 'color:var(--suave)' }, '›') : '']));
   cuerpo.paso.textContent = j.estado === 'corriendo' ? '▶ ' + (j.paso || 'trabajando…') : (j.estado === 'en cola' ? 'En cola: espera a que termine el trabajo que está corriendo.' : (j.estado === 'por aprobar' ? 'Detenido: esperando tu aprobación. No se gasta voz ni render hasta que aprobes.' : ''));
+  // Mandos: ⏸ Parar (corta el paso; se reanuda reutilizando lo hecho) y ← Paso anterior (vuelve a la aprobación previa). Se repintan solo si cambian.
+  const NOMBRE_PAUSA = { guion: 'guion', carpetas: 'carpetas', distribucion: 'distribución', compilado: 'guion' };
+  const claveMandos = j.estado + '|' + (j.atras ? j.atras.pausa : '');
+  if (p.claveMandos !== claveMandos) { p.claveMandos = claveMandos;
+    const m = el('span', { style: 'font-size:12px' }), b = (txt, url, clase, titulo, confirmar) => el('button', { className: 'b' + (clase ? ' ' + clase : ''), style: 'padding:3px 10px;font-size:12px', textContent: txt, title: titulo || '', onclick: ev => { if (confirmar && !confirm(confirmar)) return; ocupado(ev.currentTarget, txt + '…', () => api(url, { id: j.id })).then(actualizarCrear).catch(e => { m.textContent = '⚠ ' + e.message; }); } });
+    const fila = [];
+    if (j.estado === 'corriendo' || j.estado === 'en cola') fila.push(b('⏸ Parar', '/api/parar', 'r', 'Corta lo que está haciendo. Luego «Reanudar» sigue desde este paso reutilizando lo ya hecho.'));
+    if (j.estado === 'pausado') fila.push(b('▶ Reanudar', '/api/reanudar', 'p', 'Sigue desde el paso donde lo paraste'));
+    if (j.atras) fila.push(b('← Volver a ' + (NOMBRE_PAUSA[j.atras.pausa] || j.atras.pausa), '/api/atras', '', 'Vuelve a la aprobación anterior. Si cambias el guion, la voz se rehace sola.'));
+    if (j.estado === 'pausado' && j.etapas && j.etapas.length) fila.push(b('Descartar', '/api/descartar-video', 'r', '', '¿Descartar este video?'));
+    cuerpo.mandos.replaceChildren(fila.length ? el('div', { className: 'fila', style: 'margin:0 0 8px' }, ...fila, m) : '');
+  }
+  if (j.estado === 'pausado') cuerpo.paso.textContent = '⏸ Parado. Pulsa «Reanudar» para seguir desde este paso.';
   cuerpo.log.textContent = (j.log || '').trim() || '…'; cuerpo.log.scrollTop = cuerpo.log.scrollHeight;
   // paneles de aprobación: se crean UNA vez por pausa (si no, el refresco te borraría lo que estás escribiendo)
   const clave = j.estado === 'por aprobar' ? j.pausa : null;
@@ -654,7 +667,9 @@ async function cargarTrabajos() {
   const c = $('#listaTrabajos'); const l = await api('/api/trabajos'); c.replaceChildren();
   if (!l.length) c.append(el('div', { className: 'vacio' }, 'Sin trabajos todavía.'));
   for (const t of l) {
-    c.append(el('div', { className: 'panel trabajo' }, el('strong', {}, `#${t.id} ${t.titulo} `), el('span', { className: 'chip ' + (SUBE[t.estado] || 'gris') }, t.estado), el('pre', {}, t.log.trim() || '…')));
+    const accionT = (txt, url) => el('button', { className: 'b' + (url === '/api/parar' ? ' r' : ' p'), style: 'padding:2px 9px;font-size:12px;margin-left:6px', textContent: txt, onclick: ev => ocupado(ev.currentTarget, txt + '…', () => api(url, { id: t.id })).then(cargarTrabajos).catch(e => alert(e.message)) });
+    const mandos = t.estado === 'corriendo' || t.estado === 'en cola' ? accionT('⏸ Parar', '/api/parar') : ['pausado', 'falló', 'interrumpido'].includes(t.estado) ? accionT('▶ Reanudar', '/api/reanudar') : '';
+    c.append(el('div', { className: 'panel trabajo' }, el('strong', {}, `#${t.id} ${t.titulo} `), el('span', { className: 'chip ' + (SUBE[t.estado] || 'gris') }, t.estado), mandos, el('pre', {}, t.log.trim() || '…')));
   }
 }
 $('#bResp').onclick = async () => { $('#bResp').disabled = true; $('#bResp').classList.add('activo'); try { const r = await api('/api/respaldar', {}); mensaje(`Índice respaldado en Drive: ${r.carpetas} carpetas, ${r.subidos} archivos subidos${r.traidos ? `, ${r.traidos} entradas traídas de Drive` : ''}.`); } catch (e) { mensaje('⚠ ' + e.message); } $('#bResp').disabled = false; $('#bResp').classList.remove('activo'); };

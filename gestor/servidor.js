@@ -94,7 +94,7 @@ app.post('/api/subir-selector', async (req, res) => {
 app.post('/api/importar', (req, res) => { try { ok(res, G.importarDeSelector(Array.isArray(req.body.rutas) ? req.body.rutas : [], req.body.carpeta, { mover: Boolean(req.body.mover) })); } catch (e) { mal(res, e); } });
 
 // ---------------------------------------------------------------- trabajos en segundo plano (uno a la vez: comparten GPU/CPU y la rotación de clips)
-const trabajos = []; let corriendo = false;
+const trabajos = []; let corriendo = false, hijoActual = null; // hijoActual: { t, h } del paso que corre (para «Parar»)
 // Los trabajos se guardan en disco (data-motor/gestor/trabajos.json): si el gestor se cierra o se reinicia, un guion que esperaba
 // aprobación sigue ahí al volver; lo que estaba corriendo queda "interrumpido" con un botón Reanudar (lo ya hecho se reutiliza).
 const F_TRABAJOS = path.join(G.DM, 'gestor', 'trabajos.json');
@@ -129,7 +129,10 @@ async function bombear() {
     const f = t.fases[t.fase]; let fallo = false; t.etapa = f.titulo;
     for (const p of f.pasos) {
       t.paso = p.titulo || p.cmd + ' ' + p.args.join(' '); t.log += `\n▶ ${t.paso}\n`;
-      const code = await new Promise(r => { const h = spawn(p.cmd, p.args, { cwd: RAIZ, env: process.env, windowsHide: true }); const a = c => { t.log = (t.log + c).slice(-12000); marcar(); }; h.stdout.on('data', a); h.stderr.on('data', a); h.on('error', e => { a(String(e)); r(1); }); h.on('close', r); });
+      if (t.parar) { t.estado = 'pausado'; t.parar = false; t.log += '\n⏸ Parado por ti.\n'; fallo = true; break; }
+      const code = await new Promise(r => { const h = spawn(p.cmd, p.args, { cwd: RAIZ, env: process.env, windowsHide: true }); hijoActual = { t, h }; const a = c => { t.log = (t.log + c).slice(-12000); marcar(); }; h.stdout.on('data', a); h.stderr.on('data', a); h.on('error', e => { a(String(e)); r(1); }); h.on('close', r); });
+      hijoActual = null;
+      if (t.parar) { t.estado = 'pausado'; t.parar = false; t.log += '\n⏸ Parado por ti. «Reanudar» repite este paso; lo ya hecho (guion, voz…) se reutiliza.\n'; fallo = true; break; }
       if (code !== 0 && !p.opcional) { t.estado = 'falló'; t.log += `\n✖ terminó con código ${code}\n`; fallo = true; break; }
     }
     t.paso = null;
@@ -146,7 +149,7 @@ function pasosDeIndice(carpeta, etiquetar, opcionalTraer) {
 const node = (script, ...args) => ({ cmd: process.execPath, args: [path.join(RAIZ, 'scripts', script), ...args], titulo: `${script} ${args.join(' ')}` });
 const py = (script, ...args) => ({ cmd: 'python', args: [path.join(RAIZ, 'scripts', script), ...args], titulo: `${script} ${args.join(' ')}`, opcional: true });
 
-app.get('/api/trabajos', (req, res) => ok(res, trabajos.map(({ pasos, fases, ...t }) => ({ ...t, etapas: (fases || []).map(f => ({ titulo: f.titulo, pausa: f.pausa || null, vacia: !f.pasos.length })), log: t.log.slice(-2500) })).reverse()));
+app.get('/api/trabajos', (req, res) => ok(res, trabajos.map(({ pasos, fases, ...t }) => ({ ...t, atras: pausaAnterior({ ...t, fases }),  etapas: (fases || []).map(f => ({ titulo: f.titulo, pausa: f.pausa || null, vacia: !f.pasos.length })), log: t.log.slice(-2500) })).reverse()));
 
 // Preparar una carpeta: medir calidad y rostros (gratis, local) y, si se pide, etiquetar con Gemini (cuesta llamadas).
 app.post('/api/preparar', (req, res) => {
@@ -217,8 +220,39 @@ function recuperarHuerfanos() {
 // Reanudar un video interrumpido (el gestor se cerró a medio paso) o que falló: vuelve a correr la fase donde quedó; lo ya hecho se reutiliza.
 app.post('/api/reanudar', (req, res) => {
   try {
-    const t = trabajos.find(x => x.id === Number(req.body.id)); if (!t || !['interrumpido', 'falló'].includes(t.estado)) throw new Error('ese trabajo no está interrumpido ni falló');
+    const t = trabajos.find(x => x.id === Number(req.body.id)); if (!t || !['interrumpido', 'falló', 'pausado'].includes(t.estado)) throw new Error('ese trabajo no está parado, interrumpido ni falló');
     t.estado = 'en cola'; t.fin = null; t.log += '\n↻ Reanudado\n'; guardarTrabajos(); bombear(); ok(res, { id: t.id });
+  } catch (e) { mal(res, e); }
+});
+// «Parar»: corta el paso que corre (y todo lo que lanzó: ffmpeg, python…) y deja el trabajo en 'pausado'; «Reanudar» lo repite reutilizando lo ya hecho.
+app.post('/api/parar', (req, res) => {
+  try {
+    const t = trabajos.find(x => x.id === Number(req.body.id)); if (!t) throw new Error('no encuentro ese trabajo');
+    if (t.estado === 'en cola') { t.estado = 'pausado'; t.log += '\n⏸ Parado por ti antes de empezar este paso.\n'; guardarTrabajos(); return ok(res, { id: t.id, estado: t.estado }); }
+    if (t.estado !== 'corriendo') throw new Error('ese trabajo no está corriendo ni en cola');
+    t.parar = true; const h = hijoActual && hijoActual.t === t ? hijoActual.h : null;
+    if (h && h.pid) execFile('taskkill', ['/PID', String(h.pid), '/T', '/F'], { windowsHide: true }, () => {});
+    ok(res, { id: t.id, estado: 'parando' });
+  } catch (e) { mal(res, e); }
+});
+// «← Paso anterior»: vuelve a la aprobación anterior (de distribución a carpetas, de carpetas a guion, del video al último paso aprobado).
+// No se borra nada: si al volver a aprobar cambias el guion, la voz se rehace sola; carpetas y distribución se vuelven a proponer.
+function pausaAnterior(t) {
+  if (!t.fases || !['por aprobar', 'pausado', 'falló', 'interrumpido', 'en cola'].includes(t.estado)) return null;
+  const pos = t.estado === 'por aprobar' ? t.fase - 1 : t.fase;
+  for (let q = Math.min(pos, t.fases.length) - 1; q >= 0; q--) if (t.fases[q].pausa) return { fase: q, pausa: t.fases[q].pausa };
+  return null;
+}
+app.post('/api/atras', (req, res) => {
+  try {
+    const t = trabajos.find(x => x.id === Number(req.body.id)); if (!t) throw new Error('no encuentro ese trabajo');
+    if (t.estado === 'corriendo') throw new Error('primero páralo con «Parar»');
+    const a = pausaAnterior(t); if (!a) throw new Error('no hay un paso anterior que se pueda revisar');
+    t.fase = a.fase + 1; t.estado = 'por aprobar'; t.pausa = a.pausa; t.fin = null; t.propuestaDistribucion = null;
+    t.log += `
+← Volviste a revisar: ${{ guion: 'el guion', carpetas: 'las carpetas', distribucion: 'la distribución', compilado: 'el guion del compilado' }[a.pausa] || a.pausa}
+`;
+    guardarTrabajos(); ok(res, { id: t.id, pausa: a.pausa });
   } catch (e) { mal(res, e); }
 });
 app.get('/api/salud', (req, res) => ok(res, { ok: true, corriendo, trabajos: trabajos.length, pid: process.pid }));
@@ -248,7 +282,7 @@ app.post('/api/aprobar-guion', async (req, res) => {
       const b = await require('../edl/guionABeats').guionABeats(nuevo, cron, { hechosDados: lectura.hechos || g.hechos });
       cambios.push({ f, g: { ...g, script: nuevo, beats: b.beats, hechos: b.hechos, palabras: contar(nuevo), origen: String(g.origen || '').replace(/ \+ editado a mano$/, '') + ' + editado a mano' } });
     }
-    for (const c of cambios) fs.writeFileSync(c.f, JSON.stringify(c.g, null, 2));
+    for (const c of cambios) { fs.writeFileSync(c.f, JSON.stringify(c.g, null, 2)); try { fs.unlinkSync(path.join(path.dirname(c.f), 'palabras.json')); } catch { /* aún no había voz */ } } // si ya había voz (volviste atrás), se rehace con el texto nuevo
     t.log += '\n✔ Guion aprobado' + (cambios.length ? ` (${cambios.length} editado(s) a mano)` : '') + '\n'; seguir(t);
     ok(res, { id: t.id, editados: cambios.length });
   } catch (e) { mal(res, e); }
@@ -263,7 +297,7 @@ app.post('/api/rehacer-guion', (req, res) => {
 });
 app.post('/api/descartar-video', (req, res) => {
   try {
-    const t = trabajos.find(x => x.id === Number(req.body.id)); if (!t || !t.fases || !['por aprobar', 'interrumpido', 'falló'].includes(t.estado)) throw new Error('ese trabajo no se puede descartar ahora');
+    const t = trabajos.find(x => x.id === Number(req.body.id)); if (!t || !t.fases || !['por aprobar', 'interrumpido', 'falló', 'pausado', 'en cola'].includes(t.estado)) throw new Error('ese trabajo no se puede descartar ahora (si está corriendo, primero páralo)');
     t.estado = 'descartado'; t.pausa = null; t.fin = new Date().toISOString();
     for (const n of t.nombres || []) { try { fs.writeFileSync(path.join(dirNoticia(n), 'descartado.json'), JSON.stringify({ fecha: t.fin })); } catch { /* la carpeta puede no existir */ } } // para no "recuperarlo" al reiniciar
     guardarTrabajos(); ok(res, { id: t.id });
