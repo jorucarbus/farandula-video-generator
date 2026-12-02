@@ -435,7 +435,7 @@ function pintarProgreso(p) {
     fin.append(el('div', { className: 'msg' }, j.estado === 'falló' ? '✖ Falló. Mira el registro (abajo) para ver en qué paso. Reanudar vuelve a correr ese paso; lo ya hecho (lectura, guion, voz) se reutiliza.' : '⏸ Interrumpido: el gestor se cerró a medio paso. Reanudar sigue desde ahí; lo ya hecho se reutiliza.'),
       j.etapas && j.etapas.length ? el('div', { className: 'fila' }, boton('Reanudar', '/api/reanudar', 'p'), boton('Descartar', '/api/descartar-video', 'r')) : '', m);
   }
-  if (j.estado === 'descartado') fin.append(el('div', { className: 'msg' }, 'Descartado.'));
+  if (j.estado === 'descartado') fin.append(el('div', { className: 'msg' }, j.corregir ? 'Corrección descartada: el video quedó como estaba.' : 'Descartado.'));
 }
 const nPalabras = t => (t.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length;
 function panelGuion(p, j, caja) {
@@ -452,8 +452,8 @@ function panelGuion(p, j, caja) {
     caja.replaceChildren(el('div', { style: 'border:2px solid var(--amarillo);border-radius:10px;padding:10px' }, el('strong', {}, '✋ Aprueba el guion'), el('div', { style: 'font-size:12px;color:var(--suave);margin:4px 0' }, 'Léelo, corrígelo si hace falta y apruébalo. Después podrás revisar las carpetas.'), cuerpo,
       el('div', { className: 'fila' },
         el('button', { className: 'b p', textContent: 'Aprobar guion y seguir', onclick: accion('/api/aprobar-guion', () => ({ id: j.id, guiones: Object.fromEntries(Object.entries(editores).map(([n, ta]) => [n, ta.value])) }), 'Aprobando…') }),
-        el('button', { className: 'b', textContent: 'Escribir otra versión', title: 'Vuelve a escribir el guion con Gemini (la lectura de la noticia se conserva)', onclick: accion('/api/rehacer-guion', () => ({ id: j.id }), 'Escribiendo otra versión…') }),
-        el('button', { className: 'b r', textContent: 'Descartar', onclick: accion('/api/descartar-video', () => ({ id: j.id }), 'Descartando…') })), msg));
+        j.corregir ? '' : el('button', { className: 'b', textContent: 'Escribir otra versión', title: 'Vuelve a escribir el guion con Gemini (la lectura de la noticia se conserva)', onclick: accion('/api/rehacer-guion', () => ({ id: j.id }), 'Escribiendo otra versión…') }),
+        el('button', { className: 'b r', textContent: j.corregir ? 'Descartar la corrección' : 'Descartar', title: j.corregir ? 'El video queda como estaba' : '', onclick: accion('/api/descartar-video', () => ({ id: j.id }), 'Descartando…') })), msg));
   }).catch(e => { caja.replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)); });
 }
 // Guion del compilado por partes (intro, cada noticia con su rótulo, cierre): el video se corta por partes, así que se editan por separado.
@@ -644,8 +644,15 @@ async function cargarVideos() {
       el('div', { className: 'info' }, el('div', { className: 'nom', title: v.nombre }, v.titulo || v.nombre), v.juicio ? juicioChip(v.juicio) : '', el('div', { style: 'color:var(--suave)' }, new Date(v.publicado ? v.fechaPublicado : v.fecha).toLocaleDateString(), ' · ', (v.tam / 1e6).toFixed(1), ' MB', v.enDrive ? ' · ✓ en Drive' : ' · solo local'),
         el('button', { className: 'b' + (v.publicado ? '' : ' p'), style: 'margin-top:4px;width:100%', textContent: v.publicado ? 'Volver a “por publicar”' : 'Marcar como publicado', onclick: async () => { await api('/api/render-publicado', { nombre: v.nombre, publicado: !v.publicado }); cargarVideos(); } }),
         el('button', { className: 'b', style: 'margin-top:4px;width:100%', title: 'Anota cuántas vistas tuvo: los que pasan de 100 mil sirven de referencia para mejorar guiones y planes', textContent: v.vistas === null ? '👁 Anotar vistas' : `👁 ${v.vistas.toLocaleString()} vistas${v.vistas >= 100000 ? ' ★' : ''}`, onclick: () => anotarVistas(v) }),
-        el('button', { className: 'b', style: 'margin-top:4px;width:100%', title: 'Vuelve a armar el video con el código actual, reutilizando guion y voz (no gasta ElevenLabs)', textContent: '↻ Volver a renderizar', onclick: () => rehacerVideo(v) }))));
+        el('button', { className: 'b', style: 'margin-top:4px;width:100%', title: 'Vuelve a armar el video con el código actual, reutilizando guion y voz (no gasta ElevenLabs)', textContent: '↻ Volver a renderizar', onclick: () => rehacerVideo(v) }),
+        el('button', { className: 'b', style: 'margin-top:4px;width:100%', title: 'Corrige SOLO este video (sea el principal o el gemelo): guion, carpetas y distribución, y se rehace', textContent: '✎ Corregir este video', onclick: () => corregirVideo(v) }))));
   }
+}
+async function corregirVideo(v) {
+  try {
+    const r = await api('/api/corregir', { nombre: v.nombre });
+    pestana('crear'); await actualizarCrear(); cNueva(r.id, r.titulo, r.creado); cGuardar();
+  } catch (e) { alert('No se pudo: ' + e.message); }
 }
 async function rehacerVideo(v) {
   if (!confirm(`Volver a renderizar "${v.titulo || v.nombre}" con el código actual.\n\nSe reutilizan el guion y la voz (no gasta ElevenLabs). Tarda unos minutos y, solo si termina bien, reemplaza el video de tu PC y sube una copia nueva a Drive (para publicar / su canal) con "v2" en el nombre; la anterior de Drive NO se borra.\n\n¿Continuar?`)) return;

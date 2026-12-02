@@ -282,7 +282,7 @@ app.post('/api/aprobar-guion', async (req, res) => {
       const b = await require('../edl/guionABeats').guionABeats(nuevo, cron, { hechosDados: lectura.hechos || g.hechos });
       cambios.push({ f, g: { ...g, script: nuevo, beats: b.beats, hechos: b.hechos, palabras: contar(nuevo), origen: String(g.origen || '').replace(/ \+ editado a mano$/, '') + ' + editado a mano' } });
     }
-    for (const c of cambios) { fs.writeFileSync(c.f, JSON.stringify(c.g, null, 2)); try { fs.unlinkSync(path.join(path.dirname(c.f), 'palabras.json')); } catch { /* aún no había voz */ } } // si ya había voz (volviste atrás), se rehace con el texto nuevo
+    for (const c of cambios) { fs.writeFileSync(c.f, JSON.stringify(c.g, null, 2)); for (const a of ['palabras.json', 'distribucion.json']) { try { fs.unlinkSync(path.join(path.dirname(c.f), a)); } catch { /* aún no existía */ } } } // texto nuevo: la voz se rehace y el reparto por frase (índices viejos) se vuelve a proponer
     t.log += '\n✔ Guion aprobado' + (cambios.length ? ` (${cambios.length} editado(s) a mano)` : '') + '\n'; seguir(t);
     ok(res, { id: t.id, editados: cambios.length });
   } catch (e) { mal(res, e); }
@@ -291,6 +291,7 @@ app.post('/api/aprobar-guion', async (req, res) => {
 app.post('/api/rehacer-guion', (req, res) => {
   try {
     const t = pendiente(req.body.id, 'guion');
+    if (t.corregir) throw new Error('al corregir un video ya hecho, cambia el texto a mano (otra versión con Gemini rehace todo y se pierde el que aprobaste)');
     for (const n of t.nombres) for (const a of ['guion.json', 'puntaje.json', 'carpetas.json', 'distribucion.json']) { try { fs.unlinkSync(path.join(dirNoticia(n), a)); } catch { /* ya no estaba */ } }
     t.fase = 0; t.log += '\n↻ Escribiendo otra versión del guion\n'; seguir(t); ok(res, { id: t.id });
   } catch (e) { mal(res, e); }
@@ -299,6 +300,7 @@ app.post('/api/descartar-video', (req, res) => {
   try {
     const t = trabajos.find(x => x.id === Number(req.body.id)); if (!t || !t.fases || !['por aprobar', 'interrumpido', 'falló', 'pausado', 'en cola'].includes(t.estado)) throw new Error('ese trabajo no se puede descartar ahora (si está corriendo, primero páralo)');
     t.estado = 'descartado'; t.pausa = null; t.fin = new Date().toISOString();
+    if (t.corregir) { const r = restaurarCorreccion(t.nombres[0]); t.log += `\n✖ Corrección descartada: el video queda como estaba${r ? ` (${r} archivo(s) restaurados)` : ''}\n`; guardarTrabajos(); return ok(res, { id: t.id }); }
     for (const n of t.nombres || []) { try { fs.writeFileSync(path.join(dirNoticia(n), 'descartado.json'), JSON.stringify({ fecha: t.fin })); } catch { /* la carpeta puede no existir */ } } // para no "recuperarlo" al reiniciar
     guardarTrabajos(); ok(res, { id: t.id });
   } catch (e) { mal(res, e); }
@@ -385,6 +387,13 @@ async function todasLasCarpetas() { const mapa = await carpetasDrive(false).catc
 function propuestaDe(t, n, todas) {
   const g = leerJ(path.join(dirNoticia(n), 'guion.json')) || {}, lectura = leerJ(path.join(dirNoticia(n), 'lectura.json')) || {};
   const p = require('../edl/propuestaCarpetas').proponer({ guion: g, lectura, carpetas: todas, alias: require('../edl/aliasPersonas').cargar().alias, cotejar: require('../famosos').cotejar });
+  const usadas = t.corregir ? leerJ(path.join(dirNoticia(n), 'carpetas.json')) : null; // corrección: parte de las carpetas que usó el video
+  if (usadas && usadas.protagonista && usadas.protagonista.carpeta) {
+    const ya = [usadas.protagonista, ...(usadas.otras || [])].map(o => o.carpeta);
+    p.protagonista = { carpeta: usadas.protagonista.carpeta, nombres: usadas.protagonista.nombres || [], motivo: 'la que usó el video', segura: true };
+    p.otras = [...(usadas.otras || []).map(o => ({ carpeta: o.carpeta, nombres: o.nombres || [], motivo: 'la que usó el video', segura: true })), ...(p.otras || []).filter(o => !ya.includes(o.carpeta)).map(o => ({ ...o, segura: false }))];
+    return { nombre: n, canal: g.canal, titulo: g.titulo, propuesta: p };
+  }
   if (t.carpetaElegida && t.carpetaElegida !== 'auto') { // la carpeta que elegiste al crear el video manda como principal
     const antes = p.protagonista; p.otras = p.otras.filter(o => o.carpeta !== t.carpetaElegida);
     if (antes && antes.carpeta !== t.carpetaElegida) p.otras.unshift({ ...antes, motivo: 'la detectó la noticia', segura: antes.segura });
@@ -425,6 +434,11 @@ async function distribucionDe(t, n) {
   const prot = ap.protagonista || {}, todas = [prot, ...(ap.otras || [])].filter(x => x && x.carpeta).map(x => ({ carpeta: x.carpeta, nombres: x.nombres || [], nombre: nombreDeCarpeta(x.carpeta, x.nombres) }));
   const frases = (g.beats || []).map((b, i) => ({ i, frase: b.frase, carpeta: prot.carpeta }));
   let origen = 'todas con la principal';
+  const previa = t.corregir ? leerJ(path.join(dirNoticia(n), 'distribucion.json')) : null, validas = new Set(todas.map(x => x.carpeta));
+  if (previa && previa.frases && frases.every(f => validas.has(previa.frases[f.i]))) { // corrección sin cambios de texto ni de carpetas: el reparto que usó el video
+    for (const f of frases) f.carpeta = previa.frases[f.i];
+    return (t.propuestaDistribucion[n] = { nombre: n, canal: g.canal, titulo: g.titulo, protagonista: prot.carpeta, carpetas: todas.map(x => ({ carpeta: x.carpeta, nombre: x.nombre })), frases, origen: 'la que usó el video' });
+  }
   if (todas.length >= 2) {
     let mapa = null; try { mapa = await CO.elegirCarpetas(g.beats, todas.map(x => ({ nombre: x.nombre, carpeta: x.carpeta, colectivo: false }))); origen = 'Gemini'; } catch { mapa = null; }
     if (!mapa || !mapa.size) { mapa = new Map(); origen = 'por los nombres de cada frase'; for (const o of todas.slice(1)) { const alias = [o.nombre, ...o.nombres]; for (const a of alias) for (const i of CO.frasesQueLaNombran(g.beats, a, { min: 3 })) if (!mapa.has(i)) mapa.set(i, o.carpeta); } }
@@ -619,13 +633,44 @@ app.post('/api/rerender', (req, res) => {
     if (!g || !lec || !fs.existsSync(path.join(dirN, 'palabras.json'))) throw new Error('este video no tiene guion/lectura/voz guardados (¿es de una prueba?); no se puede rehacer sin volver a pagar la lectura y la voz');
     const ficha = canales.obtener(g.canal); if (!ficha) throw new Error(`el canal "${g.canal}" ya no existe en canales.json`);
     const carpeta = (leerJ(path.join(dirN, 'render.json')) || {}).carpeta || 'auto';
-    const temp = `${n}.rerender`, salidaTemp = path.join(G.DM, 'renders', `${temp}.mp4`);
-    const pasos = [
-      node('noticia-a-video.js', '--canal', ficha.nombre, '--carpeta', carpeta, '--nombre', n, '--salida', salidaTemp),
-      { ...node('reemplazar-render.js', n), titulo: 'Reemplazar el video anterior por el nuevo' },
-      ...(subir ? [{ ...node('publicar-en-drive.js', n, '--canal', ficha.nombre, '--forzar'), opcional: true, titulo: `Subir a Drive: para publicar / ${ficha.nombre} (copia nueva; la anterior no se borra)` }] : []),
-    ];
-    ok(res, { id: encolar(`Rehacer: ${g.titulo || n}${subir ? ' + subir a Drive' : ''}`, pasos).id, carpeta });
+    ok(res, { id: encolar(`Rehacer: ${g.titulo || n}${subir ? ' + subir a Drive' : ''}`, pasosRehacer(n, ficha, carpeta, subir)).id, carpeta });
+  } catch (e) { mal(res, e); }
+});
+// Rehacer un video ya hecho: render a un archivo temporal, reemplaza el anterior SOLO si salió bien y sube una copia nueva a Drive.
+function pasosRehacer(n, ficha, carpeta, subir = true) {
+  const salidaTemp = path.join(G.DM, 'renders', `${n}.rerender.mp4`);
+  return [
+    node('noticia-a-video.js', '--canal', ficha.nombre, '--carpeta', carpeta, '--nombre', n, '--salida', salidaTemp),
+    { ...node('reemplazar-render.js', n), titulo: 'Reemplazar el video anterior por el nuevo' },
+    ...(subir ? [{ ...node('publicar-en-drive.js', n, '--canal', ficha.nombre, '--forzar'), opcional: true, titulo: `Subir a Drive: para publicar / ${ficha.nombre} (copia nueva; la anterior no se borra)` }] : []),
+  ];
+}
+// Corregir UN video ya terminado (principal o gemelo, cada uno por su lado): vuelve a pasar por guion → carpetas → distribución,
+// ya llenos con lo que usó ese video, y al aprobar se rehace solo ese. Si el texto no cambia, la voz se reutiliza (no gasta ElevenLabs).
+// Antes de tocar nada se guarda una copia (corregir-respaldo/): si descartas la corrección, el video queda como estaba.
+const ARCH_CORREGIR = ['guion.json', 'palabras.json', 'carpetas.json', 'distribucion.json'];
+function restaurarCorreccion(n) {
+  const d = path.join(dirNoticia(n), 'corregir-respaldo'); if (!fs.existsSync(d)) return 0; let r = 0;
+  for (const a of ARCH_CORREGIR) { const o = path.join(d, a), dst = path.join(dirNoticia(n), a); if (fs.existsSync(o)) { fs.copyFileSync(o, dst); r++; } else { try { fs.unlinkSync(dst); } catch { /* no estaba */ } } }
+  fs.rmSync(d, { recursive: true, force: true }); return r;
+}
+app.post('/api/corregir', (req, res) => {
+  try {
+    const n = path.basename(String((req.body || {}).nombre || '')).replace(/\.mp4$/i, '');
+    if (!/^[\w-]+$/.test(n) || !fs.existsSync(path.join(G.DM, 'renders', n + '.mp4'))) throw new Error('video desconocido');
+    const dirN = dirNoticia(n), g = leerJ(path.join(dirN, 'guion.json'));
+    if (!g || !leerJ(path.join(dirN, 'lectura.json')) || !fs.existsSync(path.join(dirN, 'palabras.json'))) throw new Error('este video no tiene guion/lectura/voz guardados; no se puede corregir');
+    const ficha = canales.obtener(g.canal); if (!ficha) throw new Error(`el canal "${g.canal}" ya no existe en canales.json`);
+    const abierta = trabajos.find(x => x.corregir && x.nombres && x.nombres[0] === n && !['listo', 'descartado'].includes(x.estado));
+    if (abierta) throw new Error(`ya hay una corrección abierta de este video (#${abierta.id}): termínala o descártala en Crear video`);
+    const resp = path.join(dirN, 'corregir-respaldo'); fs.rmSync(resp, { recursive: true, force: true }); fs.mkdirSync(resp, { recursive: true });
+    for (const a of ARCH_CORREGIR) if (fs.existsSync(path.join(dirN, a))) fs.copyFileSync(path.join(dirN, a), path.join(resp, a));
+    const carpeta = (leerJ(path.join(dirN, 'render.json')) || {}).carpeta || 'auto';
+    const fases = [{ titulo: 'Guion', pasos: [], pausa: 'guion' }, { titulo: 'Carpetas', pasos: [], pausa: 'carpetas' }, { titulo: 'Distribución', pasos: [], pausa: 'distribucion' },
+      { titulo: 'Voz y video', pasos: [...pasosRehacer(n, ficha, carpeta), { ...node('limpiar-correccion.js', n), opcional: true, titulo: 'Borrar la copia de respaldo de la corrección' }] }];
+    const t = { id: trabajos.reduce((m, x) => Math.max(m, x.id), 0) + 1, titulo: `Corregir: ${ficha.nombre} · ${g.titulo || n}`, estado: 'por aprobar', pausa: 'guion', fase: 1, fases, pasos: fases[3].pasos,
+      nombres: [n], carpetaElegida: carpeta, canales: [ficha.nombre], corregir: true, log: `✎ Corrección de ${n}: revisa guion, carpetas y distribución; al final se rehace solo este video.\n`, creado: new Date().toISOString(), inicio: null, fin: null };
+    trabajos.push(t); guardarTrabajos(); ok(res, { id: t.id, creado: t.creado, titulo: t.titulo });
   } catch (e) { mal(res, e); }
 });
 // Vistas de un video publicado (las anota el usuario). Los que pasan de 100 mil sirven de referencia para juzgar guiones y planes (edl/exitos.js).
