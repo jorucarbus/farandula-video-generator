@@ -652,12 +652,20 @@ async function cargarVideos() {
         el('button', { className: 'b' + (v.publicado ? '' : ' p'), style: 'margin-top:4px;width:100%', textContent: v.publicado ? 'Volver a “por publicar”' : 'Marcar como publicado', onclick: async () => { await api('/api/render-publicado', { nombre: v.nombre, publicado: !v.publicado }); cargarVideos(); } }),
         el('button', { className: 'b', style: 'margin-top:4px;width:100%', title: 'Anota cuántas vistas tuvo: los que pasan de 100 mil sirven de referencia para mejorar guiones y planes', textContent: v.vistas === null ? '👁 Anotar vistas' : `👁 ${v.vistas.toLocaleString()} vistas${v.vistas >= 100000 ? ' ★' : ''}`, onclick: () => anotarVistas(v) }),
         el('button', { className: 'b', style: 'margin-top:4px;width:100%', title: 'Vuelve a armar el video con el código actual, reutilizando guion y voz (no gasta ElevenLabs)', textContent: '↻ Volver a renderizar', onclick: () => rehacerVideo(v) }),
-        el('button', { className: 'b', style: 'margin-top:4px;width:100%', title: 'Corrige SOLO este video (sea el principal o el gemelo): guion, carpetas y distribución, y se rehace', textContent: '✎ Corregir este video', onclick: () => corregirVideo(v) }))));
+        el('button', { className: 'b', style: 'margin-top:4px;width:100%', title: 'Corrige SOLO este video (sea el principal o el gemelo): guion, carpetas y distribución, y se rehace', textContent: '✎ Corregir este video', onclick: () => corregirVideo(v) }),
+        el('button', { className: 'b', style: 'margin-top:4px;width:100%', title: 'Lo rehace con el logo y colores de otro canal, lo sube a la carpeta de ese canal y manda la copia vieja de Drive a la papelera', textContent: '⇄ Pasar a otro canal', onclick: () => cambiarCanal(v) }))));
   }
 }
-async function corregirVideo(v) {
+async function cambiarCanal(v) {
+  const otros = ((estado.resumen || {}).canales || []).map(c => c.nombre).filter(c => c !== v.canal);
+  if (!otros.length) return alert('No hay otros canales en canales.json');
+  const t = prompt(`"${v.titulo || v.nombre}" está en ${v.canal}.\n\n¿A qué canal lo pasas? Escribe el número:\n${otros.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\nSe rehace con el logo y colores de ese canal (la voz se reutiliza), se sube a su carpeta de Drive y la copia vieja va a la papelera de Drive (recuperable 30 días). Antes puedes revisar guion y carpetas.`);
+  if (t === null) return; const canal = otros[Number(t.trim()) - 1]; if (!canal) return alert('Número no válido');
+  return corregirVideo(v, canal);
+}
+async function corregirVideo(v, canal = null) {
   try {
-    const r = await api('/api/corregir', { nombre: v.nombre });
+    const r = await api('/api/corregir', canal ? { nombre: v.nombre, canal } : { nombre: v.nombre });
     pestana('crear'); await actualizarCrear(); cNueva(r.id, r.titulo, r.creado); cGuardar();
   } catch (e) { alert('No se pudo: ' + e.message); }
 }

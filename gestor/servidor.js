@@ -662,16 +662,28 @@ app.post('/api/corregir', (req, res) => {
     if (!/^[\w-]+$/.test(n) || !fs.existsSync(path.join(G.DM, 'renders', n + '.mp4'))) throw new Error('video desconocido');
     const dirN = dirNoticia(n), g = leerJ(path.join(dirN, 'guion.json'));
     if (!g || !leerJ(path.join(dirN, 'lectura.json')) || !fs.existsSync(path.join(dirN, 'palabras.json'))) throw new Error('este video no tiene guion/lectura/voz guardados; no se puede corregir');
-    const ficha = canales.obtener(g.canal); if (!ficha) throw new Error(`el canal "${g.canal}" ya no existe en canales.json`);
+    const fichaAntes = canales.obtener(g.canal); if (!fichaAntes) throw new Error(`el canal "${g.canal}" ya no existe en canales.json`);
+    // Cambiar de canal (ej. Chismex → Embajadores): se rehace con el logo/colores del canal nuevo, se sube a SU carpeta y la copia vieja de Drive va a la papelera.
+    const pedidoCanal = (req.body || {}).canal, ficha = pedidoCanal ? canales.obtener(pedidoCanal) : fichaAntes;
+    if (!ficha) throw new Error(`no conozco el canal "${pedidoCanal}"`);
+    const mover = ficha.nombre !== fichaAntes.nombre;
     const abierta = trabajos.find(x => x.corregir && x.nombres && x.nombres[0] === n && !['listo', 'descartado'].includes(x.estado));
     if (abierta) throw new Error(`ya hay una corrección abierta de este video (#${abierta.id}): termínala o descártala en Crear video`);
     const resp = path.join(dirN, 'corregir-respaldo'); fs.rmSync(resp, { recursive: true, force: true }); fs.mkdirSync(resp, { recursive: true });
     for (const a of ARCH_CORREGIR) if (fs.existsSync(path.join(dirN, a))) fs.copyFileSync(path.join(dirN, a), path.join(resp, a));
+    const fDrive = path.join(G.DM, 'renders', `${n}.drive.json`);
+    if (mover) {
+      if (fs.existsSync(fDrive)) fs.copyFileSync(fDrive, path.join(resp, 'drive-anterior.json'));
+      fs.writeFileSync(path.join(dirN, 'guion.json'), JSON.stringify({ ...g, canal: ficha.nombre, canalAntes: fichaAntes.nombre }, null, 2)); // si se descarta, se restaura el guion del respaldo
+    }
     const carpeta = (leerJ(path.join(dirN, 'render.json')) || {}).carpeta || 'auto';
+    const cierre = [...(mover ? [{ ...node('mover-drive-anterior.js', n), opcional: true, titulo: `Mandar a la papelera de Drive la copia vieja de ${fichaAntes.nombre}` }] : []), { ...node('limpiar-correccion.js', n), opcional: true, titulo: 'Borrar la copia de respaldo de la corrección' }];
     const fases = [{ titulo: 'Guion', pasos: [], pausa: 'guion' }, { titulo: 'Carpetas', pasos: [], pausa: 'carpetas' }, { titulo: 'Distribución', pasos: [], pausa: 'distribucion' },
-      { titulo: 'Voz y video', pasos: [...pasosRehacer(n, ficha, carpeta), { ...node('limpiar-correccion.js', n), opcional: true, titulo: 'Borrar la copia de respaldo de la corrección' }] }];
-    const t = { id: trabajos.reduce((m, x) => Math.max(m, x.id), 0) + 1, titulo: `Corregir: ${ficha.nombre} · ${g.titulo || n}`, estado: 'por aprobar', pausa: 'guion', fase: 1, fases, pasos: fases[3].pasos,
-      nombres: [n], carpetaElegida: carpeta, canales: [ficha.nombre], corregir: true, log: `✎ Corrección de ${n}: revisa guion, carpetas y distribución; al final se rehace solo este video.\n`, creado: new Date().toISOString(), inicio: null, fin: null };
+      { titulo: 'Voz y video', pasos: [...pasosRehacer(n, ficha, carpeta), ...cierre] }];
+    const menciona = mover && new RegExp(fichaAntes.nombre.split(' ')[0], 'i').test(g.script || '');
+    const t = { id: trabajos.reduce((m, x) => Math.max(m, x.id), 0) + 1, titulo: mover ? `Pasar a ${ficha.nombre} (era ${fichaAntes.nombre}) · ${g.titulo || n}` : `Corregir: ${ficha.nombre} · ${g.titulo || n}`, estado: 'por aprobar', pausa: 'guion', fase: 1, fases, pasos: fases[3].pasos,
+      nombres: [n], carpetaElegida: carpeta, canales: [ficha.nombre], corregir: true, creado: new Date().toISOString(), inicio: null, fin: null,
+      log: (mover ? `⇄ Pasa de ${fichaAntes.nombre} a ${ficha.nombre}: se rehace con su logo y colores, se sube a su carpeta de Drive y la copia vieja va a la papelera (recuperable 30 días).\n${menciona ? `⚠ El guion nombra a "${fichaAntes.nombre}": cámbialo en el texto.\n` : ''}` : '') + `✎ Corrección de ${n}: revisa guion, carpetas y distribución; al final se rehace solo este video.\n` };
     trabajos.push(t); guardarTrabajos(); ok(res, { id: t.id, creado: t.creado, titulo: t.titulo });
   } catch (e) { mal(res, e); }
 });

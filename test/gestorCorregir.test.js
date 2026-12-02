@@ -48,3 +48,29 @@ test('Corregir un gemelo: abre su guion, parte de sus carpetas y reparto, y al d
   assert.ok(fs.existsSync(path.join(d, 'palabras.json')));
   assert.ok(!fs.existsSync(path.join(d, 'descartado.json')) && !fs.existsSync(path.join(d, 'corregir-respaldo')));
 });
+
+test('Pasar a otro canal: cambia el canal del guion, rehace con el nuevo y al descartar vuelve al de antes', async () => {
+  const lista = Array.isArray(fichas) ? fichas : Object.values(fichas), [a, b] = [lista[0].nombre, lista[1].nombre];
+  const n = 'gestor-2026-12-01-mover', d = path.join(tmp, 'dm', 'noticias', n);
+  poner(path.join(tmp, 'dm', 'renders', n + '.mp4'), 'x'); poner(path.join(tmp, 'dm', 'renders', n + '.drive.json'), { driveId: 'viejo', carpetaId: 'c1', carpeta: a });
+  poner(path.join(d, 'guion.json'), { canal: a, titulo: 'T', script: 'texto', beats: [] }); poner(path.join(d, 'lectura.json'), {}); poner(path.join(d, 'palabras.json'), []);
+  const r = await post('/api/corregir', { nombre: n, canal: b }); assert.strictEqual(r.status, 200, JSON.stringify(r.j));
+  const t = S.trabajos.find(x => x.id === r.j.id);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(d, 'guion.json'), 'utf8')).canal, b);
+  const pasos = t.fases[3].pasos.map(p => p.args.join(' '));
+  assert.ok(pasos.some(p => p.includes('noticia-a-video.js') && p.includes(b))); assert.ok(pasos.some(p => p.includes('mover-drive-anterior.js')));
+  assert.ok(fs.existsSync(path.join(d, 'corregir-respaldo', 'drive-anterior.json')));
+  await post('/api/descartar-video', { id: t.id });
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(d, 'guion.json'), 'utf8')).canal, a);
+  assert.strictEqual((await post('/api/corregir', { nombre: n, canal: 'No Existe' })).status, 400);
+});
+
+test('mover-drive-anterior: solo manda a la papelera si la copia nueva quedó en otra carpeta', async () => {
+  const M = require('../scripts/mover-drive-anterior'), n = 'gestor-2026-12-01-papelera', d = path.join(tmp, 'dm', 'noticias', n), enviados = [];
+  const papelera = async id => { enviados.push(id); };
+  poner(path.join(d, 'corregir-respaldo', 'drive-anterior.json'), { driveId: 'v1', portadaId: 'p1', carpetaId: 'c1', carpeta: 'Chismex' });
+  poner(path.join(tmp, 'dm', 'renders', n + '.drive.json'), { driveId: 'v1', carpetaId: 'c1' }); // la subida nueva falló: sigue la vieja
+  assert.strictEqual((await M.mover(n, { papelera })).movidos, 0);
+  poner(path.join(tmp, 'dm', 'renders', n + '.drive.json'), { driveId: 'v2', carpetaId: 'c2' });
+  assert.strictEqual((await M.mover(n, { papelera })).movidos, 2); assert.deepStrictEqual(enviados, ['v1', 'p1']);
+});
