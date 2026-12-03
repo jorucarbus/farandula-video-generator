@@ -534,6 +534,24 @@ async function cargarCaras() {
   $('#carasBuscar').oninput = pintar; $('#carasPend').onchange = pintar; pintar();
 }
 
+// Ventana para ELEGIR una carpeta de la lista (con buscador), sin tener que escribir el nombre exacto.
+// opciones(): nombres; locales: Set de las que están en la PC; refrescar(): vuelve a leer Drive (opcional).
+async function elegirCarpetaLista({ titulo = 'Elegir carpeta', opciones, locales = new Set(), refrescar = null, alElegir }) {
+  const norm = t => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+  const fondo = el('div', { style: 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px' });
+  const buscar = el('input', { type: 'text', placeholder: 'Buscar carpeta…', autocomplete: 'off', style: 'width:100%' }), lista = el('div', { style: 'overflow:auto;display:flex;flex-direction:column;gap:3px;min-height:140px;max-height:55vh' }), cab = el('strong', {}), info = el('div', { style: 'font-size:12px;color:var(--suave)' });
+  const cerrar = () => fondo.remove();
+  const pintar = () => {
+    const q = norm(buscar.value), l = opciones().filter(n => !q || norm(n).includes(q)); cab.textContent = `${titulo} (${opciones().length})`;
+    lista.replaceChildren(...l.slice(0, 300).map(n => el('button', { className: 'b', style: 'text-align:left;display:flex;justify-content:space-between;gap:8px', onclick: () => { cerrar(); alElegir(n); } }, el('span', {}, n), el('span', { className: 'chip ' + (locales.has(n) ? 'ok' : 'gris') }, locales.has(n) ? 'en la PC' : 'Drive'))));
+    if (!l.length) lista.append(el('div', { className: 'vacio' }, 'Ninguna carpeta se parece. Si es nueva, pulsa «Revisar Drive».'));
+  };
+  buscar.oninput = pintar; buscar.onkeydown = e => { if (e.key === 'Escape') cerrar(); if (e.key === 'Enter') { const b = lista.querySelector('button'); if (b) b.click(); } };
+  fondo.onclick = e => { if (e.target === fondo) cerrar(); };
+  const revisar = refrescar ? el('button', { className: 'b', textContent: '↻ Revisar Drive', onclick: async ev => { const b = ev.currentTarget; b.disabled = true; b.textContent = '⏳ Revisando…'; try { const n = await refrescar(); info.textContent = n ? `✔ ${n} carpeta(s) nueva(s)` : '✔ No hay carpetas nuevas'; } catch (e) { info.textContent = '⚠ ' + e.message; } b.disabled = false; b.textContent = '↻ Revisar Drive'; pintar(); } }) : '';
+  fondo.append(el('div', { className: 'panel', style: 'max-width:480px;width:100%;display:flex;flex-direction:column;gap:8px' }, cab, buscar, lista, info, el('div', { className: 'fila', style: 'margin:0;justify-content:space-between' }, revisar, el('button', { className: 'b', textContent: 'Cancelar', onclick: cerrar }))));
+  document.body.append(fondo); pintar(); buscar.focus();
+}
 function panelCarpetas(p, j, caja) {
   caja.append(el('div', { className: 'vacio', style: 'padding:10px' }, 'Buscando carpetas…'));
   api('/api/carpetas-pendiente?id=' + j.id).then(d => {
@@ -554,11 +572,14 @@ function panelCarpetas(p, j, caja) {
       // la cara de la protagonista (se rehace al cambiar la carpeta principal)
       const caraP = el('div', { style: 'margin:4px 0' }), ponerCaraP = () => { const c = principal.value.trim(); caraP.replaceChildren(...(d.locales.includes(c) ? [el('span', { style: 'font-size:12px;color:var(--suave);margin-right:6px' }, 'Cara de la protagonista:'), widgetCara(c)] : [])); };
       principal.addEventListener('change', ponerCaraP); ponerCaraP();
+      const opcionesLista = { opciones: () => [...validas].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' })), locales: new Set(d.locales), refrescar: revisarDrive };
+      const elegirP = el('button', { className: 'b', style: 'align-self:end', title: 'Elegir la carpeta principal de la lista', textContent: '📂 Elegir', onclick: () => elegirCarpetaLista({ ...opcionesLista, titulo: 'Carpeta principal', alElegir: n => { principal.value = n; ponerCaraP(); } }) });
+      const elegirO = el('button', { className: 'b', title: 'Elegir otra carpeta de la lista y agregarla', textContent: '📂 Elegir otra', onclick: () => elegirCarpetaLista({ ...opcionesLista, titulo: 'Agregar otra carpeta', alElegir: n => { if (n === principal.value.trim() || ref.otras.some(x => x.carpeta === n)) { msgV.textContent = 'ya está en la lista'; return; } fila(n, [], 'la agregaste tú', true); msgV.textContent = ''; } }) });
       return el('div', { style: 'margin:12px 0;padding-top:8px;border-top:1px solid var(--borde)' }, el('strong', {}, `${v.canal} · ${v.titulo || ''}`),
-        el('div', { className: 'fila', style: 'margin:6px 0' }, el('label', {}, 'Carpeta principal (la protagonista)', principal), pr.protagonista ? el('span', { className: 'chip gris', style: 'align-self:end' }, pr.protagonista.motivo + (pr.protagonista.nombres.length ? ' · ' + pr.protagonista.nombres.join(', ') : '')) : el('span', { className: 'chip no', style: 'align-self:end' }, 'no encontré a la protagonista: escribe su carpeta')), caraP,
+        el('div', { className: 'fila', style: 'margin:6px 0' }, el('label', {}, 'Carpeta principal (la protagonista)', principal), elegirP, pr.protagonista ? el('span', { className: 'chip gris', style: 'align-self:end' }, pr.protagonista.motivo + (pr.protagonista.nombres.length ? ' · ' + pr.protagonista.nombres.join(', ') : '')) : el('span', { className: 'chip no', style: 'align-self:end' }, 'no encontré a la protagonista: escribe su carpeta')), caraP,
         el('div', { style: 'font-size:12px;color:var(--suave)' }, 'Otras personas del guion con tomas propias (marca las que SÍ):'), filas, !pr.otras.length ? el('div', { style: 'font-size:13px;color:var(--suave)' }, 'Ninguna otra persona con carpeta.') : '',
         pr.sinCarpeta.length ? el('div', { style: 'font-size:12px;color:var(--suave);margin-top:4px' }, 'Sin carpeta: ' + pr.sinCarpeta.join(', ') + '. No se pondrán tomas de ellos; si tienen carpeta con otro nombre, agrégala aquí:') : '',
-        el('div', { className: 'fila', style: 'margin:6px 0' }, nueva, sumar), msgV);
+        el('div', { className: 'fila', style: 'margin:6px 0' }, elegirO, nueva, sumar), msgV);
     };
     const msg = el('div', {}), cuerpo = el('div', {}, dl, ...d.videos.map(bloque));
     // Vuelve a leer las carpetas de Drive (la lista se guarda 10 min: una carpeta recién creada no aparece hasta revisar)
