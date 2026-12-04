@@ -321,7 +321,17 @@ function pintarTabs() {
       el('button', { className: 'b', textContent: '×', title: 'Cerrar esta pestaña', style: 'padding:7px 8px', onclick: () => cCerrar(p) })));
   }
   c.append(el('button', { className: 'b', textContent: '＋ Nuevo video', title: 'Empieza otro video en una pestaña nueva; el actual sigue avanzando', onclick: () => cNueva() }),
-    el('button', { className: 'b', textContent: '＋ Compilado YouTube', title: 'Junta varias noticias ya hechas en un video horizontal 16:9 para YouTube, con su miniatura', onclick: () => cNueva(null, 'Compilado YouTube', null, 'compilado') }));
+    el('button', { className: 'b', textContent: '＋ Compilado YouTube', title: 'Junta varias noticias ya hechas en un video horizontal 16:9 para YouTube, con su miniatura', onclick: () => cNueva(null, 'Compilado YouTube', null, 'compilado') }),
+    el('button', { className: 'b', textContent: '🧹 Limpiar terminados', title: 'Cierra las pestañas de los videos listos o descartados (siguen en Videos listos y en Trabajos)', onclick: cLimpiar }));
+}
+// Cierra de una vez las pestañas ya terminadas (listo / descartado) y las vacías sobrantes. Las que trabajan o esperan aprobación se quedan.
+function cLimpiar() {
+  const fin = p => { const j = p.jobId ? trabajosCache.find(t => t.id === p.jobId) : null; return p.jobId ? (!j || ['listo', 'descartado'].includes(j.estado)) : false; };
+  const vacias = cPestanas.filter(p => !p.jobId), cerrar = [...cPestanas.filter(fin), ...vacias.slice(1)];
+  if (!cerrar.length) return alert('No hay pestañas terminadas para limpiar.');
+  for (const p of cerrar) p.caja.remove();
+  cPestanas = cPestanas.filter(p => !cerrar.includes(p)); cGuardar();
+  if (!cPestanas.length) cNueva(); else if (!cPestanas.some(p => p.k === cActiva)) cElegir(cPestanas[cPestanas.length - 1].k); else pintarTabs();
 }
 
 // Compilado diario de YouTube: eliges el canal y las noticias (las más recientes vienen marcadas), apruebas el guion y recién ahí se paga la voz.
