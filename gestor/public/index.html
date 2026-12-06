@@ -90,6 +90,10 @@
   <section id="t-papelera" class="oculto"><div class="msg">Nada se borra de verdad: aquí puedes restaurar lo que mandaste a la papelera (<code>data-motor/papelera</code>).</div><div class="grid" id="gridPapelera"></div></section>
   <section id="t-trabajos" class="oculto"><div id="listaTrabajos"></div></section>
   <section id="t-caras" class="oculto"><div class="msg">La cara de cada persona se aprueba UNA vez: se usa en los círculos, la protagonista, las portadas y las miniaturas de YouTube. Sin cara aprobada no sale su foto de la carpeta (las carpetas mezclan a otras personas). «Ninguna es» = esa persona va sin foto.</div><div class="fila" style="margin:8px 0"><input id="carasBuscar" type="text" placeholder="Buscar carpeta…" autocomplete="off"><label style="flex-direction:row;align-items:center;gap:6px"><input id="carasPend" type="checkbox" checked> solo pendientes</label></div><div id="listaCaras"></div></section>
+  <section id="t-envivos" class="oculto">
+    <div class="msg">Citas sacadas de los en vivos grabados (<code>scripts/en-vivo-citas.js</code>). «Hacer noticia» arma el video alrededor de la cita: el narrador la presenta, entra el clip con su <b>audio original</b> y sigue la historia. Va al canal del país y a su gemelo; el guion se aprueba como siempre (aquí o en Telegram). Al aprobar, el guion muestra <b>[CITA]</b> donde entra el clip: si mueves la marca, entra donde la dejes.</div>
+    <div id="evLista"></div>
+  </section>
   <section id="t-archivo" class="oculto">
     <div class="msg">Disco de Telegram de farándula: guarda los videos <b>ya publicados</b> (en el canal de Telegram de su canal de TikTok) y las grabaciones de en vivos <b>ya usadas</b>. Primero sube, después el disco comprueba cada pieza en el canal, y <b>recién ahí</b> borra la copia de esta PC y manda la de Drive a la papelera. Si algo falla, no se borra nada.</div>
     <div class="fila" style="margin:8px 0"><span id="aDisco" class="chip gris">Disco: …</span><button class="b" id="aEncender">Encender disco</button><button class="b" id="aApagar" title="Apágalo antes de usar login.bat">Apagar disco</button><span style="flex:1"></span><button class="b p" id="aArchivarSel">Archivar seleccionados</button><button class="b" id="aArchivarTodos">Archivar todos</button></div>
@@ -124,7 +128,7 @@ const api = async (url, cuerpo) => {
 const q = ruta => encodeURIComponent(ruta);
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch {} }, leerLS = k => { try { return localStorage.getItem(k); } catch { return null; } };
 
-const PESTANAS = [['biblioteca', 'Biblioteca'], ['descargar', 'Descargar (Selector)'], ['crear', 'Crear video'], ['videos', 'Videos listos'], ['redes', 'Redes (sesiones)'], ['papelera', 'Papelera'], ['trabajos', 'Trabajos'], ['caras', 'Caras'], ['archivo', 'Archivo (Telegram)']];
+const PESTANAS = [['biblioteca', 'Biblioteca'], ['descargar', 'Descargar (Selector)'], ['crear', 'Crear video'], ['videos', 'Videos listos'], ['redes', 'Redes (sesiones)'], ['papelera', 'Papelera'], ['trabajos', 'Trabajos'], ['caras', 'Caras'], ['envivos', 'En vivos'], ['archivo', 'Archivo (Telegram)']];
 let estado = { resumen: null, actual: null, clips: [], sel: new Set(), filtro: 'todos', texto: '' };
 
 function pestana(id) {
@@ -133,7 +137,7 @@ function pestana(id) {
   guardar('pestana', id);
   if (id === 'descargar' && !$('#iframeSel').src) $('#iframeSel').src = 'http://127.0.0.1:8765';
   if (id === 'redes') pintarRedes();
-  if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras(); if (id === 'archivo') cargarArchivo();
+  if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras(); if (id === 'archivo') cargarArchivo(); if (id === 'envivos') cargarEnVivos();
 }
 PESTANAS.forEach(([k, n]) => $('#nav').append(el('button', { textContent: n, onclick: () => pestana(k) })));
 
@@ -779,6 +783,28 @@ $('#aArchivarSel').onclick = () => aSel.size ? archivar({ claves: [...aSel] }) :
 $('#aArchivarTodos').onclick = () => confirm('¿Archivar todos los publicados y en vivos usados? Se borran de esta PC y de Drive (papelera) solo después de comprobar la subida.') && archivar({ todos: true });
 $('#aEncender').onclick = async () => { $('#aDisco').textContent = 'Disco: encendiendo…'; try { await api('/api/archivo/disco', { accion: 'encender' }); } catch (e) { alert(e.message); } cargarArchivo(); };
 $('#aApagar').onclick = async () => { try { await api('/api/archivo/disco', { accion: 'apagar' }); } catch (e) { alert(e.message); } setTimeout(cargarArchivo, 1500); };
+
+// ---------------------------------------------------------------- en vivos → noticia alrededor de la cita
+async function cargarEnVivos() {
+  let l; try { l = await api('/api/envivos'); } catch (e) { $('#evLista').replaceChildren(el('div', { className: 'msg' }, e.message)); return; }
+  if (!l.length) return $('#evLista').replaceChildren(el('div', { className: 'msg' }, 'Todavía no hay en vivos grabados.'));
+  $('#evLista').replaceChildren(...l.map(v => {
+    const quien = el('input', { type: 'text', value: v.nombre, placeholder: 'Quién habla', style: 'width:200px' });
+    const gem = el('input', { type: 'checkbox', checked: true });
+    return el('div', { className: 'panel', style: 'margin:10px 0;padding:10px' },
+      el('div', { className: 'fila' }, el('b', {}, v.nombre), el('span', { className: 'chip gris' }, v.pais === 'mexico' ? 'México' : 'Ecuador'), v.calidad ? el('span', { className: 'chip gris' }, v.calidad.alto ? v.calidad.alto + 'p' : '') : '', v.usado ? el('span', { className: 'chip med' }, 'ya usado') : '', v.hayVideo ? '' : el('span', { className: 'chip no' }, 'grabación archivada'), el('span', { style: 'flex:1;opacity:.7' }, v.titulo)),
+      el('div', { className: 'fila' }, el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, 'Quién habla: ', quien), el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, gem, 'con gemelo')),
+      ...(v.citas.length ? v.citas.map(c => el('div', { style: 'display:grid;grid-template-columns:200px 1fr;gap:10px;padding:8px 0;border-top:1px solid #8883' },
+        c.recorte ? el('video', { src: `/api/envivo-recorte?d=${q(v.carpeta)}&id=${c.id}`, controls: true, preload: 'none', style: 'width:200px;max-height:200px;background:#000' }) : el('span', { className: 'chip gris' }, 'sin recorte'),
+        el('div', {}, el('div', { className: 'fila' }, el('b', {}, c.id), el('span', { className: 'chip gris' }, Math.round(c.duracion) + ' s'), el('span', {}, c.tema)),
+          el('div', { style: 'margin:4px 0' }, '«' + c.texto + '»'), el('div', { style: 'opacity:.7;font-size:12px' }, c.motivo),
+          el('button', { className: 'b p', disabled: !v.hayVideo, textContent: 'Hacer noticia', onclick: async ev => {
+            ev.target.disabled = true;
+            try { const r = await api('/api/envivo-noticia', { envivo: v.carpeta, cita: c.id, persona: quien.value, gemelo: gem.checked }); alert(`Video en cola (trabajo #${r.id}: ${r.canales.join(' + ')}). El guion te espera para aprobarlo en Crear video / Trabajos (y en Telegram si está activo).`); }
+            catch (e) { alert(e.message); ev.target.disabled = false; }
+          } })))) : [el('div', { className: 'chip gris' }, 'sin citas')]));
+  }));
+}
 </script>
 </body>
 </html>

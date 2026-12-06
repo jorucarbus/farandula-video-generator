@@ -24,7 +24,7 @@ const esperandoGuion = t => t && t.estado === 'por aprobar' && t.pausa === 'guio
 
 function textoGuion(t, g, i, n) {
   const cab = `📝 Guion por aprobar · #${t.id}${n > 1 ? ` (${i + 1}/${n})` : ''}\n${g.canal || ''}${g.titulo ? ' · ' + g.titulo : ''}\n\n`;
-  const pie = `\n\n(${g.palabras || '?'} palabras. Para corregirlo, RESPONDE a este mensaje con el texto completo corregido.)`;
+  const pie = `\n\n(${g.palabras || '?'} palabras. Para corregirlo, RESPONDE a este mensaje con el texto completo corregido.${g.cita ? ' [CITA] marca dónde entra el clip del en vivo; si la mueves, entra ahí.' : ''})`;
   const cuerpo = String(g.script || '');
   return cab + (cuerpo.length > MAX_TG - cab.length - pie.length ? cuerpo.slice(0, MAX_TG - cab.length - pie.length - 1) + '…' : cuerpo) + pie;
 }

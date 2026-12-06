@@ -26,7 +26,7 @@ function candidatosRenders(DM) {
     if (reg[clave] && reg[clave].borradoLocal) continue;
     const g = leerJ(path.join(DM, 'noticias', base, 'guion.json')) || {}, drive = leerJ(path.join(dir, base + '.drive.json'));
     const carpeta = CARPETAS[slug(g.canal)] ? slug(g.canal) : (drive && CARPETAS[slug(drive.carpeta)] ? slug(drive.carpeta) : null);
-    const extras = ['.portada.jpg', '.portada.png', '.drive.json'].map(x => path.join(dir, base + x)).filter(f => fs.existsSync(f));
+    const extras = ['.portada.jpg', '.portada.png', '.drive.json', '.mp4.cita.json'].map(x => path.join(dir, base + x)).filter(f => fs.existsSync(f));
     const guion = path.join(DM, 'noticias', base, 'guion.json');
     out.push({ clave, tipo: 'render', ruta: mp4, carpeta, titulo: g.titulo || (drive && drive.nombreArchivo) || base, tam: fs.statSync(mp4).size,
       motivoNo: carpeta ? null : 'sin canal en su ficha', publicado: e.fecha || null,

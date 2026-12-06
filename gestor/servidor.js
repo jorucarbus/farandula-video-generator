@@ -192,6 +192,7 @@ function armarVideo({ nombre, fPedido, canalesDe, carpeta, gemelo, revG, revC })
   fases.push({ titulo: 'Voz y video', pasos });
   return { nombres, fases, canales: canalesDe.map(c => c.nombre) };
 }
+require('./enVivoRutas')(app, { DM: G.DM, encolar, armarVideo, canales, ok, mal });
 // Videos huérfanos: guion escrito en data-motor/noticias/gestor-* pero sin trabajo que lo espere (el gestor se cerró antes de guardar trabajos.json,
 // como pasó el 2026-11-28). Se reconstruyen desde el pedido guardado en data-motor/tmp y quedan esperando la aprobación donde iban.
 function recuperarHuerfanos() {
@@ -268,21 +269,25 @@ app.get('/api/guion-pendiente', (req, res) => {
   try {
     const t = pendiente(req.query.id, 'guion');
     ok(res, { id: t.id, titulo: t.titulo, guiones: t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); const c = g.control || {};
-      return { nombre: n, canal: g.canal, titulo: g.titulo, script: g.script, palabras: g.palabras, datosCubiertosPct: c.datosCubiertosPct, faltan: c.faltan || [], posiblesInventos: c.posiblesInventos || [], cambiosRevision: (g.cambiosRevision || []).length }; }) });
+      return { nombre: n, canal: g.canal, titulo: g.titulo, script: g.cita ? require('../envivo/noticiaCita').marcarCita(g.script, g.cita) : g.script, cita: g.cita ? { persona: g.cita.persona, texto: g.cita.texto, duracion: g.cita.duracion } : null, palabras: g.palabras, datosCubiertosPct: c.datosCubiertosPct, faltan: c.faltan || [], posiblesInventos: c.posiblesInventos || [], cambiosRevision: (g.cambiosRevision || []).length }; }) });
   } catch (e) { mal(res, e); }
 });
 // guiones: { nombre: textoDelGuion }. Si el texto cambió se rehacen las frases con su rol (1 llamada barata) para que las tomas sigan el guion nuevo; la voz aún no se ha pagado.
 app.post('/api/aprobar-guion', async (req, res) => {
   try {
-    const t = pendiente(req.body.id, 'guion'), editados = req.body.guiones || {}, cambios = [];
+    const t = pendiente(req.body.id, 'guion'), editados = req.body.guiones || {}, cambios = [], cambiosCita = [];
     for (const n of t.nombres) {
-      const f = path.join(dirNoticia(n), 'guion.json'), g = leerJ(f), nuevo = typeof editados[n] === 'string' ? editados[n].replace(/\s+/g, ' ').trim() : null;
+      const f = path.join(dirNoticia(n), 'guion.json'), g = leerJ(f), NC = require('../envivo/noticiaCita'), crudo = typeof editados[n] === 'string' ? editados[n] : null, nuevo = crudo === null ? null : NC.quitarMarca(crudo);
+      // noticia de en vivo: la marca [CITA] dice dónde entra el clip (si la mueve, entra donde la dejó)
+      const iM = g && g.cita && crudo ? crudo.search(/\[CITA\]/i) : -1, citaNueva = iM >= 0 ? { ...g.cita, caracter: NC.quitarMarca(crudo.slice(0, iM)).length } : null;
+      if (g && nuevo === g.script && citaNueva && citaNueva.caracter !== g.cita.caracter) { cambiosCita.push({ f, g: { ...g, cita: citaNueva } }); continue; }
       if (!g || nuevo === null || nuevo === g.script) continue;
       if (nuevo.length < 80 || nuevo.length > 3500) throw new Error(`el guion de ${n} debe tener entre 80 y 3500 letras`);
       const lectura = leerJ(path.join(dirNoticia(n), 'lectura.json')) || {}, cron = lectura.cronica && (typeof lectura.cronica === 'string' ? lectura.cronica : lectura.cronica.cronica) || '';
       const b = await require('../edl/guionABeats').guionABeats(nuevo, cron, { hechosDados: lectura.hechos || g.hechos });
-      cambios.push({ f, g: { ...g, script: nuevo, beats: b.beats, hechos: b.hechos, palabras: contar(nuevo), origen: String(g.origen || '').replace(/ \+ editado a mano$/, '') + ' + editado a mano' } });
+      cambios.push({ f, g: { ...g, ...(citaNueva ? { cita: citaNueva } : g.cita ? { cita: { ...g.cita, caracter: undefined } } : {}), script: nuevo, beats: b.beats, hechos: b.hechos, palabras: contar(nuevo), origen: String(g.origen || '').replace(/ \+ editado a mano$/, '') + ' + editado a mano' } });
     }
+    for (const c of cambiosCita) fs.writeFileSync(c.f, JSON.stringify(c.g, null, 2)); // solo se movió la cita: la voz no cambia
     for (const c of cambios) { fs.writeFileSync(c.f, JSON.stringify(c.g, null, 2)); for (const a of ['palabras.json', 'distribucion.json']) { try { fs.unlinkSync(path.join(path.dirname(c.f), a)); } catch { /* aún no existía */ } } } // texto nuevo: la voz se rehace y el reparto por frase (índices viejos) se vuelve a proponer
     t.log += '\n✔ Guion aprobado' + (cambios.length ? ` (${cambios.length} editado(s) a mano)` : '') + '\n'; seguir(t);
     ok(res, { id: t.id, editados: cambios.length });
@@ -739,7 +744,7 @@ const iniciar = () => {
 const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.length) console.log(`Índice restaurado de Drive: ${t.length} archivos`); }).catch(() => {}).then(respaldarYa); setInterval(respaldarYa, 3600e3).unref(); limpiarCaducadosYa(); setInterval(limpiarCaducadosYa, 3600e3).unref();
   if (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID && !process.env.SIN_TELEGRAM) {
     const bot = require('./telegramBot').crearBot({ token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID, trabajos, guardar: guardarTrabajos, estadoArchivo: path.join(G.DM, 'gestor', 'telegram.json'), log: (...a) => anotar(...a),
-      leerGuiones: t => t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); return { nombre: n, canal: g.canal, titulo: g.titulo, script: g.script, palabras: g.palabras }; }),
+      leerGuiones: t => t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); return { nombre: n, canal: g.canal, titulo: g.titulo, script: g.cita ? require('../envivo/noticiaCita').marcarCita(g.script, g.cita) : g.script, palabras: g.palabras, cita: Boolean(g.cita) }; }),
       accion: async (ruta, cuerpo) => { const r = await fetch(`http://127.0.0.1:${PUERTO}${ruta}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; } });
     setInterval(() => bot.revisar().catch(e => anotar('Telegram:', e.message)), 5000).unref(); bot.bucle(); console.log('Bot de Telegram activo: los guiones por aprobar llegan también al teléfono');
   }

@@ -46,6 +46,9 @@ const log = (...a) => console.log(...a);
   const pedido = arg('--fuentes-json', null) ? JSON.parse(fs.readFileSync(arg('--fuentes-json'), 'utf8')) : {};
   const instruccionUsuario = require('../instruccion').normalizar(pedido.instruccion || arg('--instruccion', ''));
   if (instruccionUsuario) log(`Indicaciones del usuario: "${instruccionUsuario}"`);
+  // Noticia alrededor de una cita de un en vivo (envivo/noticiaCita.js): el guion la presenta con una frase que termina en ':' y al final se empalma el clip con su audio original.
+  const citaPedido = pedido.cita && pedido.cita.envivo && pedido.cita.id ? pedido.cita : null;
+  if (citaPedido) log(`Cita del en vivo: ${citaPedido.id} de ${citaPedido.envivo}`);
   // ---- 2) lectura + crónica (la parte que más tokens gastaba escribiéndola a mano)
   if (!lectura) {
     const FM = require('../edl/fuentesMultiples');
@@ -125,7 +128,7 @@ const log = (...a) => console.log(...a);
     const maxPalabras = Math.round(objUsado.max * 1.15); // por encima de esto el guion es demasiado largo
     const escribir = async nota => {
       const material = pauta.bloqueMaterial(cronica, lectura.hechos, nota, { corto });
-      const instrGuion = [instruccionUsuario, ficha && ficha.sesgo].filter(Boolean).join(' ');
+      const instrGuion = [instruccionUsuario, ficha && ficha.sesgo, citaPedido && citaPedido.instruccion].filter(Boolean).join(' ');
       return dos ? gemini.escribirGuionEnDosTiempos(material, null, null, [], evitar, 'grafo', instrGuion) : gemini.escribirGuion(material, null, null, [], evitar, 'grafo', instrGuion, objUsado);
     };
     let script = await escribir(''), prob = pauta.problemas(script, lectura.hechos, base, { maxPalabras, corto });
@@ -143,13 +146,14 @@ const log = (...a) => console.log(...a);
     if ((rev.cambios || []).length) { const rev2 = await require('../revisionGuion').revisar(script, base); script = rev2.guion; rev.cambios = [...rev.cambios, ...(rev2.cambios || [])]; log(`  segunda pasada de revisión: ${(rev2.cambios || []).length} cambio(s)`); }
     // 3c-bis) aviso de tiempo (SIN llamadas extra): cuánto durará la voz según la calibración. Si el guion sale largo, la lección está en largos.js (se pide menos desde el primer pase).
     { const DU = require('../edl/duracionEstimada'), est = DU.estimar(script); log(`Duración estimada de la voz: ${est.toFixed(0)} s (tope del video ${DU.LIMITE_VIDEO} s)${est > DU.LIMITE_VIDEO - DU.COLA ? ' ⚠ pasa el tope: el video respetará la narración completa' : ''}`); }
+    if (citaPedido) { const ad = require('../envivo/noticiaCita').asegurarDosPuntos(script, { texto: citaPedido.texto || '' }); if (ad.cambiado) { script = ad.script; log(`  Cita: el guion no la presentaba con ':'; se agregó «así lo contó:» (${ad.motivo})`); } }
     const final = pauta.problemas(script, lectura.hechos, base, { maxPalabras, corto });
     // 3d) frases con rol y hechos para el director
     const { guionABeats } = require('../edl/guionABeats'), b = await guionABeats(script, cronica, { hechosDados: lectura.hechos });
     b.avisos.forEach(a => log('  puente:', a));
     const desc = String(lectura.cronica.descripcion || ''), tags = desc.match(/#\S+/g) || [];
     g = { hechos: b.hechos, beats: b.beats, script, origen: `automático: grafo + pauta de datos + revisión + puente (${b.origen})`, canal, objetivo: objetivo.id, palabras: contarPalabras(script),
-      personas: (lectura.acta.personas || []).map(nombre => ({ nombre, rol: 'persona mencionada en la noticia' })), titulo: lectura.cronica.titulo, descripcion: desc.replace(/#\S+/g, '').trim(), hashtags: require('../canales').sumarHashtags(tags, ficha), cambiosRevision: rev.cambios || [],
+      personas: (lectura.acta.personas || []).map(nombre => ({ nombre, rol: 'persona mencionada en la noticia' })), titulo: lectura.cronica.titulo, descripcion: desc.replace(/#\S+/g, '').trim(), hashtags: require('../canales').sumarHashtags(tags, ficha), cambiosRevision: rev.cambios || [], ...(citaPedido ? { cita: citaPedido } : {}),
       control: { datosCubiertosPct: Math.round(final.cobertura.pct * 100), faltan: final.cobertura.faltan.map(f => f.texto), posiblesInventos: [...final.inventados.numeros, ...final.inventados.nombres] } };
     if (final.lista.length) log('  ATENCIÓN tras la revisión:', final.lista.join(' ; '));
     fs.writeFileSync(fGuion, JSON.stringify(g, null, 2));
@@ -214,6 +218,7 @@ const log = (...a) => console.log(...a);
     try { correr('calidad-clips.js', [carpeta]); } catch (e) { log('(no se pudo medir la calidad: ' + e.message + ')'); } // mide los clips nuevos (gratis, reanuda: no repite los ya medidos)
   }
   correr('video-narrativo.js', ['--guion', fGuion, '--palabras', fPal, '--audio', audio, '--carpeta', carpeta, '--canal', canal, '--sin-muneco', '--salida', salida, ...minimo, ...(excluirPortada.length ? ['--portada-excluir', excluirPortada.join(',')] : []), ...(aprobadas ? ['--carpetas-aprobadas', fAprob] : []), ...(fs.existsSync(path.join(dir, 'distribucion.json')) ? ['--distribucion', path.join(dir, 'distribucion.json')] : []), ...(ficha && ficha.tonoMusica !== 'auto' && !extra.includes('--tono') ? ['--tono', ficha.tonoMusica] : []), ...extra]);
+  if (g.cita) correr('insertar-cita.js', ['--guion', fGuion, '--palabras', fPal, '--video', salida]); // la cita del en vivo con su audio original, tras la frase que la presenta
   // ---- 6) juez: una mirada barata (1 llamada, 1 imagen) a lo que se ve mal. Nunca rompe el flujo; --sin-juez lo salta.
   if (!bandera('--sin-juez') && !process.env.SIN_JUEZ) {
     try { await require('../edl/juezVideo').juzgar({ video: salida, guion: g, dir, minimo: objetivo.id === 'corto' ? 0 : 60, log }); }

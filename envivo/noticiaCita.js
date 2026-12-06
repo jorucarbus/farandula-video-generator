@@ -1,0 +1,157 @@
+// Etapa 3: noticia alrededor de una cita de un en vivo.
+// El guion se escribe con una frase que PRESENTA la cita y termina en dos puntos (:); la cita no va en el texto de la voz.
+// El video narrativo se renderiza como siempre (voz, tomas, subtítulos y gráficos con sus tiempos intactos) y después se
+// EMPALMA el clip de la cita con su audio original justo después de esos dos puntos: la narración se corre, no se tapa.
+// Es la única toma que puede pasar de 3 s (excepción aprobada). Durante la cita: el video del en vivo a lo ancho sobre su
+// propio fondo desenfocado, rótulo «EN VIVO · nombre» y subtítulos con lo que dice la persona (palabras de Whisper).
+const fs = require('fs');
+const path = require('path');
+const { palabrasDeGuion, alinearPalabras } = require('../edl/tiemposPalabras');
+
+const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ ]/g, ' ');
+const VACIAS = new Set('que de la el los las y a en un una por con para no se lo su es al del mi me yo nos le si ya mas pero como muy todo esto eso ese esa'.split(' '));
+const contenido = t => new Set(norm(t).split(/\s+/).filter(w => w.length > 3 && !VACIAS.has(w)).map(w => w.slice(0, 5))); // raíz corta: «lloró» ~ «llorando»
+
+// Texto para la lectura: cabecera + transcripción alrededor de la cita (la cita va marcada entre « »).
+function textoFuente(tr, cita, { ventana = 600, maxCaracteres = 19000 } = {}) {
+  const f = tr.fuente || {}, pal = tr.palabras || [];
+  const dentro = p => p.s >= cita.t0 - 0.05 && p.e <= cita.t1 + 0.05;
+  let a = cita.t0 - ventana, b = cita.t1 + ventana, txt;
+  for (;;) {
+    const sel = pal.filter(p => p.s >= a && p.e <= b); let abierto = false; const partes = [];
+    for (const p of sel) {
+      if (dentro(p) && !abierto) { partes.push('«'); abierto = true; }
+      if (!dentro(p) && abierto) { partes.push('»'); abierto = false; }
+      partes.push(p.w);
+    }
+    if (abierto) partes.push('»');
+    txt = partes.join(' ').replace(/« /g, '«').replace(/ »/g, '»');
+    if (txt.length <= maxCaracteres || ventana < 30) break;
+    ventana = Math.floor(ventana * 0.75); a = cita.t0 - ventana; b = cita.t1 + ventana;
+  }
+  const fecha = (tr.creado || f.fecha || '').slice(0, 10);
+  return `Transcripción automática (puede tener errores de oído en nombres) del en vivo de ${f.nombre || 'la persona'}${f.titulo ? ` titulado "${f.titulo}"` : ''}${fecha ? `, ${fecha}` : ''}. Lo que está entre « » es la frase destacada que se mostrará en el video.\n\n${txt}`;
+}
+
+// Lo que se le pide al guionista (va junto a las indicaciones del canal).
+function instruccionCita(cita, persona) {
+  const t = String(cita.texto || '').replace(/\s+/g, ' ').trim(), corto = t.length > 260 ? t.slice(0, 257) + '…' : t;
+  return `En el video se insertará un clip donde ${persona || 'la persona'} dice textualmente en su en vivo: «${corto}». ` +
+    'Escribe UNA frase que presente ese clip y termine en dos puntos (:), justo antes de que suene; NO escribas ni parafrasees la cita en el guion. ' +
+    'Después de los dos puntos sigue la historia retomando lo que acaba de decir. Usa los dos puntos solo en esa frase.';
+}
+
+// Dónde entra la cita en el guion: tras la primera frase que termina en ':'; si no hay, tras la frase que más se parece a la
+// cita (nunca después de la última, para que haya retoma). Devuelve { caracter, palabrasAntes, motivo }.
+function puntoDeInsercion(script, cita) {
+  const s = String(script || ''), frases = []; let m, re = /[^.!?:…]+[.!?:…]+["»”]?\s*|[^.!?:…]+$/g;
+  while ((m = re.exec(s))) if (m[0].trim()) frases.push({ texto: m[0], fin: m.index + m[0].length });
+  if (!frases.length) return { caracter: 0, palabrasAntes: 0, motivo: 'guion vacío: al inicio' };
+  if (Number.isInteger(cita.caracter) && cita.caracter > 0 && cita.caracter <= s.length) { const c = cita.caracter; return { caracter: c, palabrasAntes: palabrasDeGuion(s.slice(0, c)).length, motivo: 'donde lo marcaste' }; }
+  const conDos = frases.findIndex(f => /:\s*$/.test(f.texto));
+  let i, motivo;
+  if (conDos >= 0 && conDos < frases.length - 1) { i = conDos; motivo = 'después de los dos puntos'; }
+  else {
+    const c = contenido(cita.texto); // solo lo que DICE (el nombre de la persona sale en casi todas las frases)
+    let mejor = -1; i = 0;
+    frases.slice(0, Math.max(1, frases.length - 1)).forEach((f, k) => { const w = contenido(f.texto); let n = 0; for (const x of w) if (c.has(x)) n++; if (n > mejor) { mejor = n; i = k; } });
+    motivo = conDos === frases.length - 1 ? 'los dos puntos estaban al final: tras la frase más parecida a la cita' : 'sin dos puntos: tras la frase más parecida a la cita';
+  }
+  const caracter = frases[i].fin;
+  return { caracter, palabrasAntes: palabrasDeGuion(s.slice(0, caracter)).length, motivo };
+}
+
+// Si el guion no trae la frase que presenta la cita (termina en ':'), se la arma sin gastar: a la frase más parecida a la cita
+// se le agrega «y así lo contó:». Se corre ANTES de la voz, así la narración ya la dice. Devuelve { script, cambiado }.
+function asegurarDosPuntos(script, cita) {
+  const s = String(script || ''), p = puntoDeInsercion(s, cita);
+  if (p.motivo === 'después de los dos puntos' || !p.caracter) return { script: s, cambiado: false, motivo: p.motivo };
+  const antes = s.slice(0, p.caracter).replace(/\s+$/, ''), despues = s.slice(p.caracter).replace(/^\s+/, ''), resto = (despues ? ' ' + despues : '');
+  const nuevo = /[.…]$/.test(antes) && !/\.\.\.$|…$/.test(antes) ? antes.replace(/\.$/, ', y así lo contó:') : antes + ' Así lo contó:';
+  return { script: nuevo + resto, cambiado: true, motivo: p.motivo };
+}
+
+// Solo para MOSTRAR al aprobar: el guion con «[CITA]» donde entra el clip. Al aprobar se quita (quitarMarca).
+const MARCA = '[CITA]';
+function marcarCita(script, cita) { const p = puntoDeInsercion(script, cita || {}); return String(script).slice(0, p.caracter).replace(/\s+$/, '') + ' ' + MARCA + ' ' + String(script).slice(p.caracter).replace(/^\s+/, ''); }
+const quitarMarca = t => String(t).replace(/\s*\[CITA\]\s*/gi, ' ').replace(/\s+/g, ' ').trim();
+
+// Segundo exacto del corte en la voz: en el silencio entre la última palabra antes y la primera después.
+function tiempoDeCorte(script, voz, palabrasAntes) {
+  const al = alinearPalabras(script, voz.palabras || [], { duracion: voz.duracion });
+  if (!al.length || palabrasAntes <= 0) return 0;
+  if (palabrasAntes >= al.length) return al[al.length - 1].t1;
+  const a = al[palabrasAntes - 1].t1, b = al[palabrasAntes].t0;
+  return +(b > a ? a + Math.min(0.12, (b - a) / 2) : a).toFixed(3);
+}
+
+// Bloques de subtítulo de la cita (relativos al inicio del tramo): hasta 3 palabras, cortando en pausas.
+function bloquesCita(palabras, desde, { maxPalabras = 3, pausa = 0.45 } = {}) {
+  const out = []; let cur = [];
+  const cerrar = () => { if (cur.length) out.push({ t0: cur[0].s - desde, t1: cur[cur.length - 1].e - desde, texto: cur.map(p => p.w).join(' ') }); cur = []; };
+  for (const p of palabras) { if (cur.length && (cur.length >= maxPalabras || p.s - cur[cur.length - 1].e > pausa)) cerrar(); cur.push(p); }
+  cerrar();
+  for (let k = 0; k < out.length; k++) { out[k].t0 = Math.max(0, out[k].t0); if (k + 1 < out.length) out[k].t1 = Math.min(Math.max(out[k].t1, out[k].t0 + 0.35), out[k + 1].t0); }
+  return out;
+}
+
+const tiempoASS = t => { const cs = Math.max(0, Math.round(t * 100)), h = Math.floor(cs / 360000), m = Math.floor(cs / 6000) % 60, s = Math.floor(cs / 100) % 60; return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`; };
+const limpiarASS = t => String(t).replace(/[{}\\]/g, '').replace(/\n/g, ' ');
+
+// Margen inferior de los subtítulos: debajo del video de la cita si cabe (el video fuente suele traer su propio texto abajo);
+// si el video llena la pantalla, en la zona segura de siempre. ancho/alto = tamaño del cuadro ya recortado.
+function margenSubtitulos(ancho, alto) {
+  if (!ancho || !alto) return 560;
+  const h = Math.min(1920, Math.round(alto * Math.min(1080 / ancho, 1920 / alto))), y0 = Math.max(0, (1920 - h) / 2 - 140), libre = 1920 - (y0 + h);
+  const m = Math.round(libre - 130);
+  return m >= 300 ? Math.min(m, 900) : 560;
+}
+
+function assCita(bloques, { rotulo = 'EN VIVO', dura = 10, fuente = 'Outfit', margen = 560 } = {}) {
+  return ['[Script Info]', 'ScriptType: v4.00+', 'PlayResX: 1080', 'PlayResY: 1920', 'WrapStyle: 0', '',
+    '[V4+ Styles]', 'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    `Style: Sub,${fuente},84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,6,2,2,90,90,${margen},1`,
+    `Style: Rotulo,${fuente},50,&H00FFFFFF,&H00FFFFFF,&H003F17E5,&H003F17E5,1,0,0,0,100,100,2,0,3,14,0,8,90,90,250,1`, '',
+    '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    `Dialogue: 1,${tiempoASS(0)},${tiempoASS(dura)},Rotulo,,0,0,0,,${limpiarASS(rotulo.toUpperCase())}`,
+    ...bloques.map(b => `Dialogue: 0,${tiempoASS(b.t0)},${tiempoASS(b.t1)},Sub,,0,0,0,,${limpiarASS(b.texto.toUpperCase())}`)].join('\n') + '\n';
+}
+
+// Un solo ffmpeg: [narración hasta tc] + [cita del en vivo] + [narración desde tc]. ass/fontsdir son rutas RELATIVAS al cwd
+// (en Windows la ruta absoluta con «C:» rompe la sintaxis del filtro).
+function argsEmpalme({ narrado, grabacion, tc, desde, dura, ass, fontsdir, salida, recorte = null, nivel = -16, fps = 30 }) {
+  const v = `fps=${fps},scale=1080:1920,setsar=1,format=yuv420p`, a = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo';
+  const esc = p => p.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
+  const f = [
+    `[0:v]trim=0:${tc},setpts=PTS-STARTPTS,${v}[v1]`, `[0:a]atrim=0:${tc},asetpts=PTS-STARTPTS,${a},afade=t=out:st=${Math.max(0, tc - 0.04).toFixed(3)}:d=0.04[a1]`,
+    `[0:v]trim=start=${tc},setpts=PTS-STARTPTS,${v}[v2]`, `[0:a]atrim=start=${tc},asetpts=PTS-STARTPTS,${a},afade=t=in:d=0.04[a2]`,
+    `[1:v]setpts=PTS-STARTPTS${recorte ? ',' + recorte : ''},split[c1][c2]`,
+    `[c1]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:4,eq=brightness=-0.14[cf]`,
+    `[c2]scale=1080:1920:force_original_aspect_ratio=decrease[cv]`,
+    `[cf][cv]overlay=(W-w)/2:max(0\\,(H-h)/2-140),ass='${esc(ass)}':fontsdir='${esc(fontsdir)}',${v}[v3]`,
+    `[1:a]asetpts=PTS-STARTPTS,loudnorm=I=${Math.max(-30, Math.min(-12, nivel)).toFixed(1)}:TP=-1.5:LRA=11,${a},afade=t=in:d=0.05,afade=t=out:st=${Math.max(0, dura - 0.08).toFixed(3)}:d=0.08[a3]`,
+    '[v1][a1][v3][a3][v2][a2]concat=n=3:v=1:a=1[v][a]'];
+  return ['-y', '-v', 'error', '-i', narrado, '-ss', String(desde), '-t', String(dura), '-i', grabacion, '-filter_complex', f.join(';'),
+    '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', salida];
+}
+
+// Bordes negros de la grabación (p. ej. un video vertical dentro de un en vivo horizontal): 'crop=w:h:x:y' o null si no hay.
+function recorteDeBordes(salidaCropdetect, ancho, alto) {
+  const m = [...String(salidaCropdetect).matchAll(/crop=(\d+):(\d+):(\d+):(\d+)/g)].pop();
+  if (!m) return null;
+  const [w, h, x, y] = m.slice(1).map(Number);
+  if (w < 64 || h < 64 || (ancho && alto && w * h > 0.92 * ancho * alto)) return null; // casi todo el cuadro: no vale la pena
+  return `crop=${w}:${h}:${x}:${y}`;
+}
+const argsCropdetect = (grabacion, desde, dura) => ['-hide_banner', '-ss', String(desde), '-t', String(Math.min(dura, 6)), '-i', grabacion, '-vf', 'cropdetect=limit=24:round=2:reset=0', '-an', '-f', 'null', '-'];
+
+// Datos de la cita para el pedido del video (lo que viaja en el guion como g.cita).
+function datosCita(dirEnVivo, idCita) {
+  const c = JSON.parse(fs.readFileSync(path.join(dirEnVivo, 'citas.json'), 'utf8')), cita = (c.citas || []).find(x => x.id === idCita);
+  if (!cita) throw new Error(`no existe la cita ${idCita} en ${path.basename(dirEnVivo)}`);
+  const tr = JSON.parse(fs.readFileSync(path.join(dirEnVivo, 'transcripcion.json'), 'utf8')), f = tr.fuente || c.fuente || {};
+  const video = fs.readdirSync(dirEnVivo).find(x => /^video\.(mkv|mp4|webm|ts)$/i.test(x));
+  return { cita, tr, fuente: f, video: video ? path.join(dirEnVivo, video) : null };
+}
+
+module.exports = { marcarCita, quitarMarca, MARCA, textoFuente, instruccionCita, puntoDeInsercion, asegurarDosPuntos, tiempoDeCorte, bloquesCita, assCita, argsEmpalme, recorteDeBordes, argsCropdetect, margenSubtitulos, datosCita };

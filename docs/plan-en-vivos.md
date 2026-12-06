@@ -123,3 +123,15 @@ Lo aprendido (ya aplicado):
 - Desde Telegram: ✅ Aprobar, ↻ Otra versión, y corregir RESPONDIENDO al mensaje de un guion con el texto completo (se guarda y se aplica al aprobar). Usa los mismos endpoints del gestor, que se niegan si ya no espera: no hay doble aprobación.
 - Activar: crear el bot con @BotFather, `TELEGRAM_BOT_TOKEN=` en `.env`, `node -r dotenv/config scripts/telegram-vincular.js` (manda `/vincular CÓDIGO` al bot; guarda `TELEGRAM_CHAT_ID`), reiniciar el gestor. Solo ese chat manda. El token nunca se imprime.
 - Límites: solo la pausa del guion va a Telegram (carpetas y distribución siguen en el PC); la PC tiene que estar encendida. NO verificado con Telegram real.
+
+## Etapa 3 — noticia alrededor de la cita (2026-12-06)
+- Gestor, pestaña «En vivos»: cada en vivo con sus citas (se oyen los recortes) y «Hacer noticia» (quién habla, con gemelo). Canal por país (Ecuador → Embajadores del Chisme + La Naple; México → Chismex Picante + Supe Lupe). Endpoint `/api/envivo-noticia` (`gestor/enVivoRutas.js`).
+- Lectura desde la transcripción del en vivo alrededor de la cita (±10 min, la cita marcada entre « »; `envivo/noticiaCita.js` `textoFuente`), solo texto.
+- Guion: se le pide una frase que presente la cita y termine en ':' sin repetirla. Si el guion no la trae (pasó en la prueba real: el modelo/la revisión la quitaron), antes de la voz se agrega «…, y así lo contó:» a la frase más parecida a la cita (sin costo).
+- Al aprobar (PC o Telegram) el guion se muestra con `[CITA]` donde entra el clip; si ella mueve la marca, entra donde la dejó (`g.cita.caracter`). La marca nunca llega a la voz.
+- Render: el video narrativo sale como siempre (sus tiempos de subtítulos, zooms y gráficos no cambian) y `scripts/insertar-cita.js` EMPALMA después la cita: narración hasta el corte (en el silencio entre palabras) + clip del en vivo con su audio original + resto de la narración. Por eso no hace falta re-Whisper del armado: la narración no se mueve, solo se corre.
+  - Clip: bordes negros quitados (cropdetect), a lo ancho sobre su propio fondo desenfocado, rótulo rojo «EN VIVO · nombre», subtítulos con las palabras de Whisper debajo del video (el video fuente suele traer su propio texto abajo).
+  - Volumen: la cita se iguala al nivel medido del video (+1 LU); en la prueba la narración+música estaba en -26 LUFS y la cita cruda en -16.
+  - Única toma que pasa de 3 s. La música se corta durante la cita y retoma después.
+  - Al terminar marca el en vivo como usado (`usado.json`) para que el archivador pueda guardarlo en Telegram.
+- Pendiente: elegir la cita desde Telegram (tarjetas «Hacer noticia») va con la etapa 4 (cuando la agenda grabe sola y avise al terminar el en vivo).

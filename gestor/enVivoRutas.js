@@ -1,0 +1,48 @@
+// Pestaña «En vivos»: las citas que salieron de cada en vivo grabado (scripts/en-vivo-citas.js), oírlas y «Hacer noticia».
+// La noticia se arma alrededor de la cita (envivo/noticiaCita.js): canal + gemelo según el país, con la tubería de siempre.
+const fs = require('fs');
+const path = require('path');
+const NC = require('../envivo/noticiaCita');
+
+const PRINCIPAL = { ecuador: 'Embajadores del Chisme', mexico: 'Chismex Picante' };
+const slug = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/g, '');
+
+module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, ok, mal }) {
+  const DIR = path.join(DM, 'en-vivos');
+  const carpetaEV = d => { const b = path.basename(String(d || '')), c = path.join(DIR, b); if (!b || !fs.existsSync(path.join(c, 'citas.json'))) throw new Error('en vivo desconocido'); return c; };
+  const leerJ = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+
+  app.get('/api/envivos', (req, res) => {
+    try {
+      let ds = []; try { ds = fs.readdirSync(DIR); } catch { /* sin en vivos */ }
+      const out = ds.filter(d => fs.existsSync(path.join(DIR, d, 'citas.json'))).sort().reverse().map(d => {
+        const c = leerJ(path.join(DIR, d, 'citas.json')) || {}, f = c.fuente || {}, usado = leerJ(path.join(DIR, d, 'usado.json'));
+        const hayVideo = fs.readdirSync(path.join(DIR, d)).some(x => /^video\.(mkv|mp4|webm|ts)$/i.test(x));
+        return { carpeta: d, nombre: f.nombre || d, titulo: f.titulo || '', pais: f.pais || 'ecuador', url: f.url || '', calidad: c.calidad || null, hayVideo, usado: Boolean(usado), hechas: (usado && usado.cita) ? [usado.cita] : [],
+          citas: (c.citas || []).map(x => ({ id: x.id, texto: x.texto, duracion: x.duracion, tema: x.tema, motivo: x.motivo, personas: x.personas || [], recorte: fs.existsSync(path.join(DIR, d, 'recortes', x.id + '.mp4')) })) };
+      });
+      ok(res, out);
+    } catch (e) { mal(res, e); }
+  });
+  app.get('/api/envivo-recorte', (req, res) => {
+    try { const c = carpetaEV(req.query.d), id = String(req.query.id || ''); if (!/^cita-\d{2}$/.test(id)) throw new Error('cita inválida'); const f = path.join(c, 'recortes', id + '.mp4'); if (!fs.existsSync(f)) throw new Error('sin recorte'); res.sendFile(f); } catch (e) { mal(res, e, 404); }
+  });
+  app.post('/api/envivo-noticia', (req, res) => {
+    try {
+      const { envivo, cita: idCita, persona, gemelo = true, revisarGuion = true, revisarCarpetas = true, instruccion } = req.body || {};
+      const dEV = carpetaEV(envivo), { cita, tr, fuente, video } = NC.datosCita(dEV, String(idCita || ''));
+      if (!video) throw new Error('la grabación de este en vivo ya no está (se archivó): no se puede recortar la cita');
+      const pais = slug(req.body.pais || fuente.pais) === 'mexico' ? 'mexico' : 'ecuador';
+      const ficha = canales.obtener(req.body.canal || PRINCIPAL[pais]); if (!ficha) throw new Error('canal desconocido');
+      const hermano = gemelo ? canales.hermanoDe(ficha.nombre) : null; if (gemelo && !hermano) throw new Error(`"${ficha.nombre}" no tiene canal hermano en canales.json`);
+      const quien = String(persona || fuente.nombre || '').slice(0, 60).trim();
+      const nombre = `gestor-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`, tmpP = path.join(DM, 'tmp'); fs.mkdirSync(tmpP, { recursive: true });
+      const fPedido = path.join(tmpP, `pedido-${nombre}.json`), carpeta = 'auto';
+      fs.writeFileSync(fPedido, JSON.stringify({ fuentes: [{ tipo: 'texto', contenido: NC.textoFuente(tr, cita) }], instruccion: String(instruccion || '').slice(0, 400), web: false, canal: ficha.nombre, carpeta, gemelo: Boolean(hermano), revisarGuion: revisarGuion !== false, revisarCarpetas: revisarCarpetas !== false,
+        cita: { envivo: path.basename(dEV), id: cita.id, persona: quien, instruccion: NC.instruccionCita(cita, quien), texto: cita.texto, duracion: cita.duracion } }));
+      const v = armarVideo({ nombre, fPedido, canalesDe: [ficha].concat(hermano ? [hermano] : []), carpeta, gemelo: Boolean(hermano), revG: revisarGuion !== false, revC: revisarCarpetas !== false });
+      const t = encolar(`Video de en vivo: ${ficha.nombre}${hermano ? ' + gemelo' : ''} · ${quien || path.basename(dEV)} · ${cita.id} (${Math.round(cita.duracion)} s)`, v.fases[0].pasos, { fases: v.fases, nombres: v.nombres, carpetaElegida: carpeta, canales: v.canales });
+      ok(res, { id: t.id, nombres: v.nombres, canales: v.canales });
+    } catch (e) { mal(res, e); }
+  });
+};
