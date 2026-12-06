@@ -62,7 +62,8 @@ function detenerArbol(pid) {
   else try { process.kill(-pid, 'SIGINT'); } catch { try { process.kill(pid); } catch {} }
 }
 
-function grabar(url, destBase, { enVivo = false, desdeInicio = false, hastaMinutos = null, log = () => {}, bin = YTDLP } = {}) {
+// parar(): se consulta cada 5 s; si devuelve true se corta la grabación y se sigue con lo grabado (botón «Detener» de la agenda).
+function grabar(url, destBase, { enVivo = false, desdeInicio = false, hastaMinutos = null, log = () => {}, bin = YTDLP, parar = null } = {}) {
   fs.mkdirSync(path.dirname(destBase), { recursive: true });
   const ya = archivoGrabado(destBase);
   if (ya && !ya.endsWith('.part')) { log(`  ya estaba grabado: ${path.basename(ya)}`); return Promise.resolve(ya); }
@@ -78,9 +79,10 @@ function grabar(url, destBase, { enVivo = false, desdeInicio = false, hastaMinut
     let reloj = null;
     // Respaldo por si ffmpeg no respeta el tope: a los N + 2 min se corta todo el árbol (lo grabado en .part se rescata).
     if (enVivo && hastaMinutos) reloj = setTimeout(() => { cortado = true; log('  el tope no cortó solo: detengo la grabación'); detenerArbol(p.pid); }, (hastaMinutos + 2) * 60000);
+    const vigia = parar ? setInterval(() => { if (!cortado && parar()) { cortado = true; log('  detenida a pedido: sigo con lo grabado'); detenerArbol(p.pid); } }, 5000) : null;
     p.on('error', reject);
     p.on('close', code => {
-      clearTimeout(reloj);
+      clearTimeout(reloj); clearInterval(vigia);
       setTimeout(() => { // Windows suelta el archivo un momento después de cerrar el proceso
         const f = archivoGrabado(destBase);
         if (f && (code === 0 || cortado)) return resolve(f);

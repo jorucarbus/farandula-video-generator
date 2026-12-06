@@ -1,7 +1,7 @@
 // En vivo → citas (etapa 1). Graba un video o en vivo de YouTube en la mejor calidad, lo transcribe con Whisper LOCAL
 // (palabras con tiempo), le pide a Gemini (solo texto) las citas con más potencial y recorta las primeras.
 // Uso: node -r dotenv/config scripts/en-vivo-citas.js <link> [--nombre "X"] [--pais ecuador|mexico] [--recortes 3]
-//        [--max 10] [--modelo large-v3-turbo] [--hasta-minutos N] [--desde-inicio] [--vad] [--carpeta <ruta>] [--sin-citas]
+//        [--max 10] [--modelo large-v3-turbo] [--hasta-minutos N] [--desde-inicio] [--vad] [--carpeta <ruta>] [--sin-citas] [--parar-si <archivo>]
 // Cada paso se salta si su archivo ya existe (se puede volver a correr tras un corte). Deja todo en
 // data-motor/en-vivos/<fecha>-<nombre>/: video.*, audio.wav, transcripcion.json, citas.json, recortes/.
 const fs = require('fs'), path = require('path');
@@ -33,7 +33,7 @@ const log = (...a) => console.log(...a);
   // 1) Grabar
   const hasta = op('hasta-minutos') ? Number(op('hasta-minutos')) : null;
   const video = archivoGrabado(path.join(carpeta, 'video')) || await grabar(url, path.join(carpeta, 'video'),
-    { enVivo: info.enVivo, desdeInicio: tiene('desde-inicio'), hastaMinutos: hasta, log });
+    { enVivo: info.enVivo, desdeInicio: tiene('desde-inicio'), hastaMinutos: hasta, log, parar: op('parar-si') ? () => fs.existsSync(op('parar-si')) : null });
   const cal = await calidadDe(video);
   log(`Video: ${path.basename(video)}${cal ? ` — ${cal.ancho}x${cal.alto} ${cal.fps} fps ${cal.codec}, ${Math.round(cal.duracion || 0)} s` : ''}`);
 

@@ -192,7 +192,17 @@ function armarVideo({ nombre, fPedido, canalesDe, carpeta, gemelo, revG, revC })
   fases.push({ titulo: 'Voz y video', pasos });
   return { nombres, fases, canales: canalesDe.map(c => c.nombre) };
 }
-require('./enVivoRutas')(app, { DM: G.DM, encolar, armarVideo, canales, ok, mal });
+// Agenda de en vivos (etapa 4): vigila canales y programados, graba en procesos aparte y avisa al terminar (Telegram si está activo).
+let botTG = null; // lo crea iniciarServicio si hay TELEGRAM_BOT_TOKEN y TELEGRAM_CHAT_ID
+const pedirPropio = async (ruta, cuerpo) => { const r = await fetch(`http://127.0.0.1:${PUERTO}${ruta}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; };
+const avisosEV = require('./enVivoTelegram').crearAvisos({ DM: G.DM, estado: () => agendaEV.estado(), guardar: () => agendaEV.guardar(), enviar: (m, c) => { if (!botTG) throw new Error('bot de Telegram inactivo'); return botTG.enviar(m, c); }, accion: pedirPropio, log: (...a) => anotar(...a) });
+const agendaEV = require('../envivo/agenda').crearAgenda({ DM: G.DM, infoDe: u => require('../envivo/grabar').infoDe(u), log: (...a) => { anotar(...a); console.log(...a); },
+  lanzar: (args, logF) => { const fd = fs.openSync(logF, 'a'); const h = spawn(process.execPath, ['-r', 'dotenv/config', path.join(RAIZ, 'scripts', 'en-vivo-citas.js'), ...args], { cwd: RAIZ, detached: true, windowsHide: true, stdio: ['ignore', fd, fd] }); h.unref(); fs.closeSync(fd); return h.pid; },
+  vivo: pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } },
+  detener: pid => require('../envivo/grabar').detenerArbol(pid),
+  alTerminar: g => (botTG ? avisosEV.avisar(g) : Promise.resolve()) });
+const despiertoEV = require('../envivo/despierto').crearDespierto({ log: (...a) => { anotar(...a); console.log(...a); } });
+require('./enVivoRutas')(app, { DM: G.DM, encolar, armarVideo, canales, ok, mal, agenda: agendaEV, despierto: despiertoEV });
 // Videos huérfanos: guion escrito en data-motor/noticias/gestor-* pero sin trabajo que lo espere (el gestor se cerró antes de guardar trabajos.json,
 // como pasó el 2026-11-28). Se reconstruyen desde el pedido guardado en data-motor/tmp y quedan esperando la aprobación donde iban.
 function recuperarHuerfanos() {
@@ -743,11 +753,12 @@ const iniciar = () => {
 };
 const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.length) console.log(`Índice restaurado de Drive: ${t.length} archivos`); }).catch(() => {}).then(respaldarYa); setInterval(respaldarYa, 3600e3).unref(); limpiarCaducadosYa(); setInterval(limpiarCaducadosYa, 3600e3).unref();
   if (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID && !process.env.SIN_TELEGRAM) {
-    const bot = require('./telegramBot').crearBot({ token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID, trabajos, guardar: guardarTrabajos, estadoArchivo: path.join(G.DM, 'gestor', 'telegram.json'), log: (...a) => anotar(...a),
+    const bot = botTG = require('./telegramBot').crearBot({ token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID, trabajos, guardar: guardarTrabajos, alBoton: avisosEV.alBoton, estadoArchivo: path.join(G.DM, 'gestor', 'telegram.json'), log: (...a) => anotar(...a),
       leerGuiones: t => t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); return { nombre: n, canal: g.canal, titulo: g.titulo, script: g.cita ? require('../envivo/noticiaCita').marcarCita(g.script, g.cita) : g.script, palabras: g.palabras, cita: Boolean(g.cita) }; }),
-      accion: async (ruta, cuerpo) => { const r = await fetch(`http://127.0.0.1:${PUERTO}${ruta}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; } });
+      accion: pedirPropio });
     setInterval(() => bot.revisar().catch(e => anotar('Telegram:', e.message)), 5000).unref(); bot.bucle(); console.log('Bot de Telegram activo: los guiones por aprobar llegan también al teléfono');
   }
+  if (!process.env.SIN_AGENDA) { const tickEV = () => agendaEV.tick().catch(e => anotar('Agenda:', e.message)).then(() => despiertoEV.poner(agendaEV.necesitaDespierta())); setTimeout(tickEV, 15000).unref(); setInterval(tickEV, 60e3).unref(); process.on('exit', () => despiertoEV.poner(false)); }
   if (!process.env.SIN_DISCO) { setTimeout(() => archivoTG.encender().catch(() => {}), 8000).unref(); setInterval(() => archivoTG.encender().catch(() => {}), 120e3).unref(); }
   if (!process.env.SIN_SELECTOR) { setTimeout(() => encenderSelector().catch(() => {}), 5000).unref(); setInterval(() => encenderSelector().catch(() => {}), 30e3).unref(); }
   const srv = app.listen(PUERTO, '127.0.0.1', () => console.log(`Superapp lista: http://127.0.0.1:${PUERTO}  (Selector en http://127.0.0.1:8765)`));

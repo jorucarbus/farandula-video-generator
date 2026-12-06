@@ -7,7 +7,7 @@ const NC = require('../envivo/noticiaCita');
 const PRINCIPAL = { ecuador: 'Embajadores del Chisme', mexico: 'Chismex Picante' };
 const slug = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/g, '');
 
-module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, ok, mal }) {
+module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, ok, mal, agenda = null, despierto = null }) {
   const DIR = path.join(DM, 'en-vivos');
   const carpetaEV = d => { const b = path.basename(String(d || '')), c = path.join(DIR, b); if (!b || !fs.existsSync(path.join(c, 'citas.json'))) throw new Error('en vivo desconocido'); return c; };
   const leerJ = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
@@ -45,4 +45,20 @@ module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, o
       ok(res, { id: t.id, nombres: v.nombres, canales: v.canales });
     } catch (e) { mal(res, e); }
   });
+
+  // ---- agenda (etapa 4)
+  if (agenda) {
+    const conAgenda = fn => async (req, res) => { try { const r = await fn(req.body || {}); if (despierto) despierto.poner(agenda.necesitaDespierta()); ok(res, r || { ok: true }); } catch (e) { mal(res, e); } };
+    app.get('/api/agenda', (req, res) => { const st = agenda.estado(); ok(res, { canales: st.canales, programados: st.programados.slice(-30).reverse(), grabaciones: st.grabaciones.slice(-20).reverse(), despierta: despierto ? despierto.activo() : false }); });
+    app.post('/api/agenda/canal', conAgenda(b => agenda.agregarCanal(b)));
+    app.post('/api/agenda/canal-quitar', conAgenda(b => agenda.quitarCanal(String(b.id))));
+    app.post('/api/agenda/canal-activo', conAgenda(b => agenda.activarCanal(String(b.id), b.si)));
+    app.post('/api/agenda/programar', conAgenda(b => agenda.programar(b)));
+    app.post('/api/agenda/programa-quitar', conAgenda(b => agenda.quitarProgramado(String(b.id))));
+    app.post('/api/agenda/grabar', conAgenda(b => agenda.grabarAhora(b)));
+    app.post('/api/agenda/detener', conAgenda(b => agenda.detener(String(b.id))));
+    app.post('/api/agenda/cancelar', conAgenda(b => agenda.cancelar(String(b.id))));
+    app.post('/api/agenda/revisar', conAgenda(() => agenda.tick()));
+    app.get('/api/agenda/log', (req, res) => { try { const g = agenda.estado().grabaciones.find(x => x.id === String(req.query.id)); if (!g) throw new Error('grabación desconocida'); res.type('text/plain').send(fs.existsSync(g.log) ? fs.readFileSync(g.log, 'utf8').slice(-6000) : '(sin registro)'); } catch (e) { mal(res, e, 404); } });
+  }
 };

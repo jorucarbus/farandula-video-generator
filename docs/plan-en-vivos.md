@@ -135,3 +135,14 @@ Lo aprendido (ya aplicado):
   - Única toma que pasa de 3 s. La música se corta durante la cita y retoma después.
   - Al terminar marca el en vivo como usado (`usado.json`) para que el archivador pueda guardarlo en Telegram.
 - Pendiente: elegir la cita desde Telegram (tarjetas «Hacer noticia») va con la etapa 4 (cuando la agenda grabe sola y avise al terminar el en vivo).
+
+## Etapa 4 — agenda que vigila y graba sola (2026-12-06)
+- `envivo/agenda.js` (dentro del gestor, revisa cada minuto; `SIN_AGENDA=1` la apaga). Estado: `data-motor/en-vivos/agenda.json`.
+  - **Canales vigilados** (YouTube): cada 4 min mira `<canal>/live`; si hay directo nuevo, lo graba desde el inicio (tope 6 h).
+  - **Programados**: link + hora; revisa desde 5 min antes hasta 90 min después (cada 2 min); un video ya subido se graba a la hora.
+  - Cada grabación es un proceso aparte y desprendido (`scripts/en-vivo-citas.js --parar-si <marca>`), fuera de la cola de videos: sigue si el gestor se reinicia (se vuelve a seguir por su pid). Máximo 2 a la vez. Falla sin que nadie la detenga → se reintenta hasta 3 veces.
+  - «Detener y sacar citas» escribe la marca de parar: corta la grabación y sigue con Whisper + citas sobre lo grabado. «Cancelar» mata el árbol sin citas.
+- `envivo/despierto.js`: mientras haya grabación, canal vigilado o programado en las próximas 12 h, la PC no se suspende (`SetThreadExecutionState`; la pantalla sí puede apagarse). Sin agenda, suspensión normal.
+- Al terminar: aviso por Telegram (`gestor/enVivoTelegram.js`) con resumen + tarjetas de las 5 mejores citas (con su recorte si pesa < 45 MB) y botones «🎬 Hacer noticia» (llama a `/api/envivo-noticia`; el guion llega luego al bot para aprobarlo) / «Descartar». Cada cita se pide una sola vez.
+- Panel «Agenda» en la pestaña En vivos: vigilar canal, grabar ahora, programar, grabaciones en curso con su registro.
+- Verificado: pruebas (7) con yt-dlp y procesos falsos; grabación real de un video de 5 min desde «Grabar ahora», que siguió viva al reiniciar el gestor. NO verificado: Telegram real (falta crear el bot), un directo real de horas, la PC suspendiéndose de verdad.

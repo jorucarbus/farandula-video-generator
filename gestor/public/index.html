@@ -92,6 +92,12 @@
   <section id="t-caras" class="oculto"><div class="msg">La cara de cada persona se aprueba UNA vez: se usa en los círculos, la protagonista, las portadas y las miniaturas de YouTube. Sin cara aprobada no sale su foto de la carpeta (las carpetas mezclan a otras personas). «Ninguna es» = esa persona va sin foto.</div><div class="fila" style="margin:8px 0"><input id="carasBuscar" type="text" placeholder="Buscar carpeta…" autocomplete="off"><label style="flex-direction:row;align-items:center;gap:6px"><input id="carasPend" type="checkbox" checked> solo pendientes</label></div><div id="listaCaras"></div></section>
   <section id="t-envivos" class="oculto">
     <div class="msg">Citas sacadas de los en vivos grabados (<code>scripts/en-vivo-citas.js</code>). «Hacer noticia» arma el video alrededor de la cita: el narrador la presenta, entra el clip con su <b>audio original</b> y sigue la historia. Va al canal del país y a su gemelo; el guion se aprueba como siempre (aquí o en Telegram). Al aprobar, el guion muestra <b>[CITA]</b> donde entra el clip: si mueves la marca, entra donde la dejes.</div>
+    <div class="panel" style="padding:10px;margin:8px 0">
+      <h3 style="margin-top:0">Agenda <span id="agDespierta" class="chip gris"></span></h3>
+      <div class="fila" style="flex-wrap:wrap;gap:6px"><input id="agUrl" type="text" placeholder="Link del canal de YouTube (https://www.youtube.com/@canal) o de un en vivo" style="flex:1;min-width:300px"><input id="agNombre" type="text" placeholder="Nombre (quién habla)" style="width:170px"><select id="agPais"><option value="ecuador">Ecuador</option><option value="mexico">México</option></select></div>
+      <div class="fila" style="flex-wrap:wrap;gap:6px;margin-top:6px"><button class="b p" id="agVigilar" title="Revisa cada 4 min si empezó un directo y lo graba solo">Vigilar canal</button><button class="b" id="agGrabar">Grabar ahora</button><span style="width:16px"></span><input id="agHora" type="datetime-local"><button class="b" id="agProgramar" title="Desde 5 min antes hasta 90 min después revisa si empezó">Programar a esta hora</button><button class="b" id="agRevisar">Revisar ya</button></div>
+      <div id="agGrab"></div><div id="agCanales"></div><div id="agProg"></div>
+    </div>
     <div id="evLista"></div>
   </section>
   <section id="t-archivo" class="oculto">
@@ -137,7 +143,7 @@ function pestana(id) {
   guardar('pestana', id);
   if (id === 'descargar' && !$('#iframeSel').src) $('#iframeSel').src = 'http://127.0.0.1:8765';
   if (id === 'redes') pintarRedes();
-  if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras(); if (id === 'archivo') cargarArchivo(); if (id === 'envivos') cargarEnVivos();
+  if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras(); if (id === 'archivo') cargarArchivo(); if (id === 'envivos') { cargarEnVivos(); cargarAgenda(); }
 }
 PESTANAS.forEach(([k, n]) => $('#nav').append(el('button', { textContent: n, onclick: () => pestana(k) })));
 
@@ -805,6 +811,33 @@ async function cargarEnVivos() {
           } })))) : [el('div', { className: 'chip gris' }, 'sin citas')]));
   }));
 }
+
+// ---------------------------------------------------------------- agenda de en vivos
+const hace = iso => { if (!iso) return ''; const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'recién' : m < 60 ? `hace ${m} min` : `hace ${Math.round(m / 60)} h`; };
+async function cargarAgenda() {
+  let a; try { a = await api('/api/agenda'); } catch (e) { $('#agCanales').replaceChildren(el('div', { className: 'msg' }, e.message)); return; }
+  $('#agDespierta').className = 'chip ' + (a.despierta ? 'ok' : 'gris'); $('#agDespierta').textContent = a.despierta ? 'PC despierta (hay agenda)' : 'PC con su suspensión normal';
+  const P = v => v === 'mexico' ? 'México' : 'Ecuador', boton = (t, f, cl = 'b') => el('button', { className: cl, textContent: t, onclick: async () => { try { await f(); } catch (e) { alert(e.message); } cargarAgenda(); } });
+  const activas = a.grabaciones.filter(g => g.estado === 'grabando');
+  $('#agGrab').replaceChildren(el('h4', {}, 'Grabaciones'), ...(a.grabaciones.length ? a.grabaciones.slice(0, 8).map(g => el('div', { className: 'fila' },
+    el('span', { className: 'chip ' + ({ grabando: 'no', listo: 'ok', 'sin citas': 'med', 'falló': 'no', cancelada: 'gris' }[g.estado] || 'gris') }, g.estado === 'grabando' ? '● grabando' : g.estado),
+    el('span', { style: 'flex:1' }, `${g.nombre} (${P(g.pais)}) — ${g.titulo || g.url}`), el('span', { className: 'chip gris' }, hace(g.inicio)),
+    el('a', { href: '/api/agenda/log?id=' + g.id, target: '_blank', textContent: 'registro' }),
+    ...(g.estado === 'grabando' ? [boton(g.detenida ? 'Deteniendo…' : 'Detener y sacar citas', () => api('/api/agenda/detener', { id: g.id })), boton('Cancelar', () => confirm('¿Cancelar sin sacar citas?') && api('/api/agenda/cancelar', { id: g.id }))] : []))) : [el('span', { className: 'chip gris' }, 'ninguna todavía')]));
+  $('#agCanales').replaceChildren(el('h4', {}, 'Canales vigilados'), ...(a.canales.length ? a.canales.map(c => el('div', { className: 'fila' },
+    el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, el('input', { type: 'checkbox', checked: c.activo, onchange: async e => { await api('/api/agenda/canal-activo', { id: c.id, si: e.target.checked }); cargarAgenda(); } }), 'activo'),
+    el('b', {}, c.nombre), el('span', { className: 'chip gris' }, P(c.pais)), el('span', { style: 'flex:1;opacity:.75' }, `${c.url} · ${c.ultimoEstado || 'sin revisar'} ${c.ultimoChequeo ? '(' + hace(c.ultimoChequeo) + ')' : ''}`),
+    boton('Quitar', () => confirm('¿Dejar de vigilar ' + c.nombre + '?') && api('/api/agenda/canal-quitar', { id: c.id })))) : [el('span', { className: 'chip gris' }, 'ninguno')]));
+  $('#agProg').replaceChildren(el('h4', {}, 'Programados'), ...(a.programados.length ? a.programados.map(p => el('div', { className: 'fila' },
+    el('span', { className: 'chip ' + (p.estado === 'pendiente' ? 'med' : 'gris') }, p.estado), el('b', {}, p.nombre), el('span', {}, new Date(p.hora).toLocaleString()), el('span', { style: 'flex:1;opacity:.75' }, `${P(p.pais)} · ${p.url}${p.ultimoEstado ? ' · ' + p.ultimoEstado : ''}`),
+    boton('Quitar', () => api('/api/agenda/programa-quitar', { id: p.id })))) : [el('span', { className: 'chip gris' }, 'ninguno')]));
+  if (activas.length && !$('#t-envivos').classList.contains('oculto')) { clearTimeout(cargarAgenda.t); cargarAgenda.t = setTimeout(cargarAgenda, 15000); }
+}
+const datosAgenda = () => ({ url: $('#agUrl').value.trim(), nombre: $('#agNombre').value.trim(), pais: $('#agPais').value });
+$('#agVigilar').onclick = async () => { try { await api('/api/agenda/canal', datosAgenda()); $('#agUrl').value = ''; } catch (e) { alert(e.message); } cargarAgenda(); };
+$('#agGrabar').onclick = async ev => { ev.target.disabled = true; try { const g = await api('/api/agenda/grabar', datosAgenda()); alert(`Grabando: ${g.titulo || g.url}`); } catch (e) { alert(e.message); } ev.target.disabled = false; cargarAgenda(); };
+$('#agProgramar').onclick = async () => { try { if (!$('#agHora').value) throw new Error('elige fecha y hora'); await api('/api/agenda/programar', { ...datosAgenda(), hora: new Date($('#agHora').value).toISOString() }); } catch (e) { alert(e.message); } cargarAgenda(); };
+$('#agRevisar').onclick = async ev => { ev.target.disabled = true; try { await api('/api/agenda/revisar', {}); } catch (e) { alert(e.message); } ev.target.disabled = false; cargarAgenda(); };
 </script>
 </body>
 </html>

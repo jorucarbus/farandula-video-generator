@@ -12,7 +12,15 @@ function llamadaReal(token) {
   return async (metodo, cuerpo, { timeoutMs = 40000 } = {}) => {
     let r;
     try {
-      r = await fetch(`https://api.telegram.org/bot${token}/${metodo}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo || {}), signal: AbortSignal.timeout(timeoutMs) });
+      // cuerpo._archivo = { campo, ruta }: se manda como formulario (subir un video, p. ej. el recorte de una cita)
+      let opciones;
+      if (cuerpo && cuerpo._archivo) {
+        const fd = new FormData(), { campo, ruta } = cuerpo._archivo;
+        for (const [k, v] of Object.entries(cuerpo)) if (k !== '_archivo') fd.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
+        fd.append(campo, await fs.openAsBlob(ruta), require('path').basename(ruta));
+        opciones = { method: 'POST', body: fd, signal: AbortSignal.timeout(Math.max(timeoutMs, 180000)) };
+      } else opciones = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo || {}), signal: AbortSignal.timeout(timeoutMs) };
+      r = await fetch(`https://api.telegram.org/bot${token}/${metodo}`, opciones);
     } catch (e) { throw new Error(`Telegram ${metodo}: ${String(e.message).split(token).join('***')}`); }
     const j = await r.json().catch(() => ({}));
     if (!j.ok) throw new Error(`Telegram ${metodo}: ${String(j.description || r.status).split(token).join('***')}`);
@@ -36,7 +44,8 @@ function resultadoDesdeEstado(t) {
   return '✔ Aprobado en el PC' + (t.tg && Object.keys(t.tg.ediciones || {}).length ? ' (sin la corrección que mandaste por Telegram)' : '');
 }
 
-function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => {}, estadoArchivo = null, llamar = null, log = () => {} }) {
+// alBoton(op, partes, q, responder): botones que no son del guion (p. ej. las tarjetas de citas de un en vivo). Devuelve true si lo atendió.
+function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => {}, estadoArchivo = null, llamar = null, log = () => {}, alBoton = null }) {
   const tg = llamar || llamadaReal(token), CHAT = String(chat);
   let offset = 0;
   if (estadoArchivo) { try { offset = JSON.parse(fs.readFileSync(estadoArchivo, 'utf8')).offset || 0; } catch { /* primera vez */ } }
@@ -75,8 +84,9 @@ function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => 
     if (u.callback_query) {
       const q = u.callback_query, de = q.message && q.message.chat && String(q.message.chat.id);
       if (de !== CHAT) return;
-      const [op, id, vez] = String(q.data || '').split(':'), t = trabajos.find(x => x.id === Number(id));
+      const partes = String(q.data || '').split(':'), [op, id, vez] = partes, t = trabajos.find(x => x.id === Number(id));
       const responder = text => tg('answerCallbackQuery', { callback_query_id: q.id, text, show_alert: false }).catch(() => {});
+      if (op !== 'a' && op !== 'r' && alBoton) { try { if (await alBoton(op, partes, q, responder)) return; } catch (e) { return responder(('No se pudo: ' + e.message).slice(0, 190)); } }
       if (!t || !t.tg || t.tg.vez !== Number(vez) || !t.tg.mensajes || !esperandoGuion(t)) return responder('Ya no está pendiente (se resolvió en otro lado).');
       try {
         // el resultado se anota ANTES de llamar: si el gestor cierra el mensaje mientras tanto, dice lo correcto
@@ -122,7 +132,7 @@ function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => 
       } catch (e) { log(e.message); await new Promise(r => setTimeout(r, espera)); espera = Math.min(espera * 2, 60000); }
     }
   }
-  return { revisar, atender, bucle, parar: () => { vivo = false; } };
+  return { revisar, atender, bucle, enviar: (m, c) => tg(m, { chat_id: CHAT, ...c }), parar: () => { vivo = false; } };
 }
 
 module.exports = { crearBot, textoGuion, resultadoDesdeEstado, esperandoGuion };
