@@ -90,6 +90,10 @@
   <section id="t-papelera" class="oculto"><div class="msg">Nada se borra de verdad: aquí puedes restaurar lo que mandaste a la papelera (<code>data-motor/papelera</code>).</div><div class="grid" id="gridPapelera"></div></section>
   <section id="t-trabajos" class="oculto"><div id="listaTrabajos"></div></section>
   <section id="t-caras" class="oculto"><div class="msg">La cara de cada persona se aprueba UNA vez: se usa en los círculos, la protagonista, las portadas y las miniaturas de YouTube. Sin cara aprobada no sale su foto de la carpeta (las carpetas mezclan a otras personas). «Ninguna es» = esa persona va sin foto.</div><div class="fila" style="margin:8px 0"><input id="carasBuscar" type="text" placeholder="Buscar carpeta…" autocomplete="off"><label style="flex-direction:row;align-items:center;gap:6px"><input id="carasPend" type="checkbox" checked> solo pendientes</label></div><div id="listaCaras"></div></section>
+  <section id="t-costos" class="oculto">
+    <div class="fila"><label style="flex-direction:row;align-items:center;gap:6px">Últimos <select id="cDias"><option>1</option><option selected>7</option><option>30</option><option>90</option></select> días</label><span class="chip gris">Gemini, ElevenLabs y búsquedas a precio de lista (costos/precios.json). La GPU de la PC cuesta $0; al lado, cuánto costaría en RunPod serverless.</span></div>
+    <div id="cCostos"></div>
+  </section>
   <section id="t-envivos" class="oculto">
     <div class="msg">Citas sacadas de los en vivos grabados (<code>scripts/en-vivo-citas.js</code>). «Hacer noticia» arma el video alrededor de la cita: el narrador la presenta, entra el clip con su <b>audio original</b> y sigue la historia. Va al canal del país y a su gemelo; el guion se aprueba como siempre (aquí o en Telegram). Al aprobar, el guion muestra <b>[CITA]</b> donde entra el clip: si mueves la marca, entra donde la dejes.</div>
     <div class="panel" style="padding:10px;margin:8px 0">
@@ -134,7 +138,7 @@ const api = async (url, cuerpo) => {
 const q = ruta => encodeURIComponent(ruta);
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch {} }, leerLS = k => { try { return localStorage.getItem(k); } catch { return null; } };
 
-const PESTANAS = [['biblioteca', 'Biblioteca'], ['descargar', 'Descargar (Selector)'], ['crear', 'Crear video'], ['videos', 'Videos listos'], ['redes', 'Redes (sesiones)'], ['papelera', 'Papelera'], ['trabajos', 'Trabajos'], ['caras', 'Caras'], ['envivos', 'En vivos'], ['archivo', 'Archivo (Telegram)']];
+const PESTANAS = [['biblioteca', 'Biblioteca'], ['descargar', 'Descargar (Selector)'], ['crear', 'Crear video'], ['videos', 'Videos listos'], ['redes', 'Redes (sesiones)'], ['papelera', 'Papelera'], ['trabajos', 'Trabajos'], ['caras', 'Caras'], ['envivos', 'En vivos'], ['archivo', 'Archivo (Telegram)'], ['costos', 'Costos']];
 let estado = { resumen: null, actual: null, clips: [], sel: new Set(), filtro: 'todos', texto: '' };
 
 function pestana(id) {
@@ -143,7 +147,7 @@ function pestana(id) {
   guardar('pestana', id);
   if (id === 'descargar' && !$('#iframeSel').src) $('#iframeSel').src = 'http://127.0.0.1:8765';
   if (id === 'redes') pintarRedes();
-  if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras(); if (id === 'archivo') cargarArchivo(); if (id === 'envivos') { cargarEnVivos(); cargarAgenda(); }
+  if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras(); if (id === 'archivo') cargarArchivo(); if (id === 'envivos') { cargarEnVivos(); cargarAgenda(); } if (id === 'costos') cargarCostos();
 }
 PESTANAS.forEach(([k, n]) => $('#nav').append(el('button', { textContent: n, onclick: () => pestana(k) })));
 
@@ -838,6 +842,22 @@ $('#agVigilar').onclick = async () => { try { await api('/api/agenda/canal', dat
 $('#agGrabar').onclick = async ev => { ev.target.disabled = true; try { const g = await api('/api/agenda/grabar', datosAgenda()); alert(`Grabando: ${g.titulo || g.url}`); } catch (e) { alert(e.message); } ev.target.disabled = false; cargarAgenda(); };
 $('#agProgramar').onclick = async () => { try { if (!$('#agHora').value) throw new Error('elige fecha y hora'); await api('/api/agenda/programar', { ...datosAgenda(), hora: new Date($('#agHora').value).toISOString() }); } catch (e) { alert(e.message); } cargarAgenda(); };
 $('#agRevisar').onclick = async ev => { ev.target.disabled = true; try { await api('/api/agenda/revisar', {}); } catch (e) { alert(e.message); } ev.target.disabled = false; cargarAgenda(); };
+
+// ---------------------------------------------------------------- costos
+async function cargarCostos() {
+  let r; try { r = await api('/api/costos?dias=' + $('#cDias').value); } catch (e) { $('#cCostos').replaceChildren(el('div', { className: 'msg' }, e.message)); return; }
+  const usd = n => '$' + Number(n).toFixed(n >= 1 ? 2 : 4);
+  const tabla = (titulo, filas, n = 15) => el('div', { className: 'panel', style: 'padding:10px;margin:8px 0' }, el('h4', { style: 'margin:0 0 6px' }, titulo),
+    filas.length ? el('table', { style: 'width:100%;font-size:13px;border-collapse:collapse' }, ...filas.slice(0, n).map(f => el('tr', { style: 'border-bottom:1px solid var(--borde)' },
+      el('td', { style: 'text-align:right;width:90px;font-weight:600' }, usd(f.usd)), el('td', { style: 'width:80px;opacity:.7' }, f.llamadas + ' llam.'), el('td', {}, f.clave),
+      el('td', { style: 'opacity:.7' }, [f.entrada ? `${Math.round(f.entrada / 1000)}k tok entrada` : '', f.salida ? `${Math.round(f.salida / 1000)}k salida` : '', f.caracteres ? `${f.caracteres} caracteres` : '', f.segundos ? `${f.segundos} s GPU · RunPod ≈ ${usd(f.usdRunpod)}` : ''].filter(Boolean).join(' · '))))) : el('span', { className: 'chip gris' }, 'sin datos todavía'));
+  $('#cCostos').replaceChildren(
+    el('div', { className: 'fila', style: 'margin:8px 0' }, el('b', { style: 'font-size:20px' }, usd(r.total)), el('span', {}, ` en ${r.eventos} llamadas`),
+      r.supuestos ? el('span', { className: 'chip med', title: 'modelos que no figuran con ese nombre en la página de precios' }, `${r.supuestos} con precio supuesto`) : '',
+      el('span', { className: 'chip ' + (r.busquedasMes > r.busquedasGratis * 0.8 ? 'no' : 'gris') }, `Búsquedas de Google este mes: ${r.busquedasMes} de ${r.busquedasGratis} gratis`)),
+    tabla('Por proveedor', r.porProveedor), tabla('Por tarea', r.porTarea, 25), tabla('Por trabajo / en vivo', r.porTrabajo), tabla('Por día', r.porDia, 31), tabla('Por modelo', r.porModelo));
+}
+$('#cDias').onchange = cargarCostos;
 </script>
 </body>
 </html>

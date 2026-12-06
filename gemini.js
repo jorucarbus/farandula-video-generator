@@ -5,6 +5,7 @@ const instruccion = require('./instruccion');
 const largos = require('./largos');
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const costos = require('./costos/registro');
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 // IMPORTANTE: solo modelos que la cuenta REALMENTE tiene (probados 2026-07-13). Los 2.5/2.0-flash
 // dan 404 "no longer available" para cuentas nuevas → NO usarlos. La cuenta es tier gemini-3.x.
@@ -190,7 +191,7 @@ function promptGuion(objetivo) {
 
 // Un intento contra UN modelo, con reintentos internos por sobrecarga temporal.
 // Marca el error con _geminiTemporal para que callGemini sepa si vale la pena caer al siguiente modelo.
-async function intentarModelo(modelo, prompt, userParts, configExtra, herramientas = null, sinThinking = false) {
+async function intentarModelo(modelo, prompt, userParts, configExtra, herramientas = null, sinThinking = false, tareaNombre = undefined) {
   // Pocos reintentos por modelo: como hay cadena de fallback, conviene saltar rápido
   // al siguiente modelo en vez de insistir mucho en uno saturado.
   const MAX_INTENTOS = 2;
@@ -221,6 +222,7 @@ async function intentarModelo(modelo, prompt, userParts, configExtra, herramient
       if (herramientas) cuerpo.tools = herramientas;
 
       const response = await axios.post(`${GEMINI_BASE}/${modelo}:generateContent?key=${GEMINI_API_KEY}`, cuerpo);
+      costos.gemini(response.data, { modelo, tarea: tareaNombre, busqueda: Boolean(herramientas) });
 
       if (response.data.candidates && response.data.candidates.length > 0) {
         const candidato = response.data.candidates[0];
@@ -280,7 +282,7 @@ async function intentarModelo(modelo, prompt, userParts, configExtra, herramient
       if (status === 400 && !sinThinking) {
         console.warn(`  ⚠️  ${modelo} rechazó thinkingConfig (400); reintentando sin él...`);
         try {
-          return await intentarModelo(modelo, prompt, userParts, configExtra, herramientas, true);
+          return await intentarModelo(modelo, prompt, userParts, configExtra, herramientas, true, tareaNombre);
         } catch {
           // Tampoco funcionó sin thinking: se sigue abajo con el manejo normal de este error 400
           // (cae al siguiente modelo de la cadena, como ya hacía antes de este cambio).
@@ -348,7 +350,7 @@ async function callGemini(prompt, userMessage, tarea = TAREAS.guion, configExtra
     const modelo = cadena[i];
     try {
       if (i > 0) console.log(`↪️  Fallback: reintentando con ${modelo}...`);
-      const crudo = await intentarModelo(modelo, prompt, userParts, configExtra, herramientas);
+      const crudo = await intentarModelo(modelo, prompt, userParts, configExtra, herramientas, false, tarea.nombre);
       // Con herramientas, `intentarModelo` devuelve {texto, grounding}; sin ellas, el texto pelado.
       const texto = herramientas ? crudo.texto : crudo;
       const grounding = herramientas ? crudo.grounding : null;

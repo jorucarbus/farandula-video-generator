@@ -71,10 +71,11 @@ function ejecutarWhisper(audio, { py = process.env.WHISPER_PY || 'python', model
   return new Promise((resolve, reject) => {
     if (!py) return reject(new Error('define WHISPER_PY (python con faster-whisper)'));
     const salida = path.join(os.tmpdir(), `whisper_${Date.now()}.json`);
+    const t0 = Date.now();
     execFile(py, [path.join(__dirname, '..', 'herramientas', 'whisper_palabras.py'), audio, salida, modelo],
       { timeout, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, FFMPEG_BIN: ffmpeg, ...(dispositivo ? { WHISPER_DEVICE: dispositivo } : {}), ...(vad ? { WHISPER_VAD: '1' } : {}) } }, (err, _o, stderr) => {
         if (err) return reject(new Error(`whisper: ${(stderr || err.message).slice(-400)}`));
-        try { resolve(JSON.parse(fs.readFileSync(salida, 'utf8'))); } finally { try { fs.unlinkSync(salida); } catch {} }
+        try { const r = JSON.parse(fs.readFileSync(salida, 'utf8')); require('../costos/registro').gpuLocal({ tarea: 'whisper', modelo, segundos: (Date.now() - t0) / 1000, audioSegundos: r && r.duracion }); resolve(r); } finally { try { fs.unlinkSync(salida); } catch {} }
       });
   });
 }

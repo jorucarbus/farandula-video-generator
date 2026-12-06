@@ -1,0 +1,27 @@
+{
+  "_fecha": "2026-12-06",
+  "_fuente": "aistudio.google.com/docs/pricing, elevenlabs.io/pricing/api, runpod.io/pricing (leídos el 2026-12-06). Editar aquí cuando cambien; el registro guarda el USD calculado en el momento.",
+  "gemini": {
+    "_unidad": "USD por 1M de tokens (pago estándar). `tramos`: el precio vale desde esa fecha. `supuesto`: el modelo no figura con ese nombre en la página.",
+    "gemini-flash-latest":            { "tramos": [{ "desde": "2026-01-01", "entrada": 0.75, "salida": 3.75 }, { "desde": "2027-01-01", "entrada": 1.50, "salida": 7.50 }], "nota": "alias de la Flash más nueva (3.6/3.8: mismo precio)" },
+    "gemini-3.8-flash":               { "tramos": [{ "desde": "2026-01-01", "entrada": 0.75, "salida": 3.75 }, { "desde": "2027-01-01", "entrada": 1.50, "salida": 7.50 }] },
+    "gemini-3.6-flash":               { "tramos": [{ "desde": "2026-01-01", "entrada": 0.75, "salida": 3.75 }, { "desde": "2027-01-01", "entrada": 1.50, "salida": 7.50 }] },
+    "gemini-3.5-flash":               { "tramos": [{ "desde": "2026-01-01", "entrada": 0.75, "salida": 3.75 }], "supuesto": true },
+    "gemini-3.1-flash-lite":          { "tramos": [{ "desde": "2026-01-01", "entrada": 0.25, "entradaAudio": 0.50, "salida": 1.50 }], "nota": "nombre que devuelve la API (modelVersion) para la preview" },
+    "gemini-3.1-flash-lite-preview":  { "tramos": [{ "desde": "2026-01-01", "entrada": 0.25, "entradaAudio": 0.50, "salida": 1.50 }], "supuesto": true },
+    "gemini-flash-lite-latest":       { "tramos": [{ "desde": "2026-01-01", "entrada": 0.30, "salida": 2.50 }], "supuesto": true, "nota": "se toma el de 3.5 Flash-Lite (el más caro de los lite)" },
+    "gemini-3.5-flash-lite":          { "tramos": [{ "desde": "2026-01-01", "entrada": 0.30, "salida": 2.50 }] },
+    "gemini-2.5-flash-image":         { "tramos": [{ "desde": "2026-01-01", "entrada": 0.30, "salida": 30.0 }], "nota": "salida de imagen: 1290 tokens = 0,039 por imagen 1024x1024" },
+    "_desconocido":                   { "tramos": [{ "desde": "2026-01-01", "entrada": 0.75, "salida": 3.75 }], "supuesto": true }
+  },
+  "busquedaGoogle": { "gratisAlMes": 5000, "usdPorMil": 14 },
+  "elevenlabs": {
+    "_unidad": "USD por 1000 caracteres (precio de lista de la API; con plan de suscripción el gasto real es la cuota del plan)",
+    "eleven_v4_turbo": 0.04, "eleven_v4": 0.08, "eleven_v3": 0.08, "eleven_multilingual_v2": 0.08, "eleven_flash_v2_5": 0.04, "eleven_turbo_v2_5": 0.04, "_desconocido": 0.08
+  },
+  "runpod": {
+    "_unidad": "USD por hora, serverless (se cobra por segundo)",
+    "16gb": 0.58, "24gb": 0.75, "4090": 1.34, "5090": 1.89, "48gb": 1.22, "l40s": 1.89, "a100": 2.99, "h100": 5.89,
+    "equivalenteLocal": "16gb"
+  }
+}

@@ -15,7 +15,7 @@ async function una(k) {
   const partes = refs.map(r => ({ inlineData: { mimeType: 'image/png', data: fs.readFileSync(r).toString('base64') } })); partes.push({ text: PROMPT });
   const cuerpo = { contents: [{ parts: partes }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '3:4' } } };
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${process.env.GEMINI_API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
-  const j = await r.json(), parte = (j.candidates?.[0]?.content?.parts || []).find(p => p.inlineData);
+  const j = await r.json(), parte = (j.candidates?.[0]?.content?.parts || []).find(p => p.inlineData); require('../costos/registro').gemini(j, { modelo: 'gemini-2.5-flash-image', tarea: 'imagen:cabeza-persona-generar' });
   if (!parte) { console.log('cabeza', k, 'SIN IMAGEN', JSON.stringify(j).slice(0, 300)); return; }
   fs.mkdirSync(SALIDA, { recursive: true }); fs.writeFileSync(path.join(SALIDA, `cabeza-${k}.png`), Buffer.from(parte.inlineData.data, 'base64')); console.log('cabeza', k, 'ok');
 }

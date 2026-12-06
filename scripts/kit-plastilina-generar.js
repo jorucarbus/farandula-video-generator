@@ -42,7 +42,7 @@ async function una(k, cfg, ref) {
   partes.push({ text: `${cfg.p} Background: ${FONDO[arg('--fondo', cfg.fondo)]}, no shadows on the background, no text, no watermark.` });
   const cuerpo = { contents: [{ parts: partes }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: arg('--aspecto', cfg.aspecto || (/^(cuerpo|figura)/.test(pieza) ? '9:16' : '1:1')) } } };
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${process.env.GEMINI_API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
-  const j = await r.json(), parte = (j.candidates?.[0]?.content?.parts || []).find(p => p.inlineData);
+  const j = await r.json(), parte = (j.candidates?.[0]?.content?.parts || []).find(p => p.inlineData); require('../costos/registro').gemini(j, { modelo: 'gemini-2.5-flash-image', tarea: 'imagen:kit-plastilina-generar' });
   if (!parte) { console.log(pieza, k, 'SIN IMAGEN', JSON.stringify(j).slice(0, 250)); return; }
   fs.mkdirSync(SALIDA, { recursive: true }); fs.writeFileSync(path.join(SALIDA, `${pieza}-${k}.png`), Buffer.from(parte.inlineData.data, 'base64')); console.log(pieza, k, 'ok');
 }

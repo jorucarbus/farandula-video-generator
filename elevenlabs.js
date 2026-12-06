@@ -31,6 +31,7 @@ const video = require('./video');
 
 const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY;
 const ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_VOICE_ID;
+const costos = require('./costos/registro');
 const ELEVENLABS_API_URL = 'https://api.elevenlabs.io/v1';
 
 // El audio de ElevenLabs suele saturar un poco — el usuario SIEMPRE le baja esto a mano en su
@@ -145,6 +146,7 @@ async function pedirConRespaldo(guionConMarcas, preferido, pedir, prefijoError) 
     try {
       if (i > 0) console.log(`  ↩️ Usando ${modelo}${modelo === MODELOS.v2 ? ' (marcas removidas)' : ''}...`);
       const response = await pedir(texto, modelo, extra);
+      costos.elevenlabs({ modelo, caracteres: Number(response.headers && response.headers['character-cost']) || texto.length });
       return { response, modelo, texto };
     } catch (err) {
       if (esCuotaAgotada(err)) throw errorLegible(err, prefijoError);

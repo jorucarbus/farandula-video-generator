@@ -20,7 +20,7 @@ async function una(v, k) {
   const partes = [{ inlineData: { mimeType: 'image/png', data: fs.readFileSync(REF).toString('base64') } }, { text: `${BASE} ${E[v]}` }];
   const cuerpo = { contents: [{ parts: partes }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '3:4' } } };
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${process.env.GEMINI_API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
-  const j = await r.json(), parte = (j.candidates?.[0]?.content?.parts || []).find(p => p.inlineData);
+  const j = await r.json(), parte = (j.candidates?.[0]?.content?.parts || []).find(p => p.inlineData); require('../costos/registro').gemini(j, { modelo: 'gemini-2.5-flash-image', tarea: 'imagen:emociones-generar' });
   if (!parte) { console.log(v, k, 'SIN IMAGEN', JSON.stringify(j).slice(0, 200)); return; }
   fs.mkdirSync(SALIDA, { recursive: true }); fs.writeFileSync(path.join(SALIDA, `${v}-${k}.png`), Buffer.from(parte.inlineData.data, 'base64')); console.log(v, k, 'ok');
 }

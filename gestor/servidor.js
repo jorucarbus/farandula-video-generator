@@ -130,7 +130,7 @@ async function bombear() {
     for (const p of f.pasos) {
       t.paso = p.titulo || p.cmd + ' ' + p.args.join(' '); t.log += `\n▶ ${t.paso}\n`;
       if (t.parar) { t.estado = 'pausado'; t.parar = false; t.log += '\n⏸ Parado por ti.\n'; fallo = true; break; }
-      const code = await new Promise(r => { const h = spawn(p.cmd, p.args, { cwd: RAIZ, env: process.env, windowsHide: true }); hijoActual = { t, h }; const a = c => { t.log = (t.log + c).slice(-12000); marcar(); }; h.stdout.on('data', a); h.stderr.on('data', a); h.on('error', e => { a(String(e)); r(1); }); h.on('close', r); });
+      const code = await new Promise(r => { const h = spawn(p.cmd, p.args, { cwd: RAIZ, env: { ...process.env, COSTO_TRABAJO: String(t.id) }, windowsHide: true }); hijoActual = { t, h }; const a = c => { t.log = (t.log + c).slice(-12000); marcar(); }; h.stdout.on('data', a); h.stderr.on('data', a); h.on('error', e => { a(String(e)); r(1); }); h.on('close', r); });
       hijoActual = null;
       if (t.parar) { t.estado = 'pausado'; t.parar = false; t.log += '\n⏸ Parado por ti. «Reanudar» repite este paso; lo ya hecho (guion, voz…) se reutiliza.\n'; fallo = true; break; }
       if (code !== 0 && !p.opcional) { t.estado = 'falló'; t.log += `\n✖ terminó con código ${code}\n`; fallo = true; break; }
@@ -197,11 +197,12 @@ let botTG = null; // lo crea iniciarServicio si hay TELEGRAM_BOT_TOKEN y TELEGRA
 const pedirPropio = async (ruta, cuerpo) => { const r = await fetch(`http://127.0.0.1:${PUERTO}${ruta}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; };
 const avisosEV = require('./enVivoTelegram').crearAvisos({ DM: G.DM, estado: () => agendaEV.estado(), guardar: () => agendaEV.guardar(), enviar: (m, c) => { if (!botTG) throw new Error('bot de Telegram inactivo'); return botTG.enviar(m, c); }, accion: pedirPropio, log: (...a) => anotar(...a) });
 const agendaEV = require('../envivo/agenda').crearAgenda({ DM: G.DM, infoDe: u => require('../envivo/grabar').infoDe(u), log: (...a) => { anotar(...a); console.log(...a); },
-  lanzar: (args, logF) => { const fd = fs.openSync(logF, 'a'); const h = spawn(process.execPath, ['-r', 'dotenv/config', path.join(RAIZ, 'scripts', 'en-vivo-citas.js'), ...args], { cwd: RAIZ, detached: true, windowsHide: true, stdio: ['ignore', fd, fd] }); h.unref(); fs.closeSync(fd); return h.pid; },
+  lanzar: (args, logF) => { const fd = fs.openSync(logF, 'a'); const h = spawn(process.execPath, ['-r', 'dotenv/config', path.join(RAIZ, 'scripts', 'en-vivo-citas.js'), ...args], { cwd: RAIZ, detached: true, windowsHide: true, stdio: ['ignore', fd, fd], env: { ...process.env, COSTO_TRABAJO: '', COSTO_ETIQUETA: 'envivo:' + path.basename(args[args.indexOf('--carpeta') + 1] || '') } }); h.unref(); fs.closeSync(fd); return h.pid; },
   vivo: pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } },
   detener: pid => require('../envivo/grabar').detenerArbol(pid),
   alTerminar: g => (botTG ? avisosEV.avisar(g) : Promise.resolve()) });
 const despiertoEV = require('../envivo/despierto').crearDespierto({ log: (...a) => { anotar(...a); console.log(...a); } });
+app.get('/api/costos', (req, res) => { try { ok(res, require('../costos/resumen').resumen({ desde: new Date(Date.now() - Math.min(366, Math.max(1, Number(req.query.dias) || 7)) * 864e5) })); } catch (e) { mal(res, e); } });
 require('./enVivoRutas')(app, { DM: G.DM, encolar, armarVideo, canales, ok, mal, agenda: agendaEV, despierto: despiertoEV });
 // Videos huérfanos: guion escrito en data-motor/noticias/gestor-* pero sin trabajo que lo espere (el gestor se cerró antes de guardar trabajos.json,
 // como pasó el 2026-11-28). Se reconstruyen desde el pedido guardado en data-motor/tmp y quedan esperando la aprobación donde iban.
