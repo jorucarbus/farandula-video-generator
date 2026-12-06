@@ -13,7 +13,7 @@ const jaccard = (a, b) => { const A = pal(a), Bb = pal(b); if (!A.size && !Bb.si
   const pool = [];
   for (const f of fs.readdirSync(DIR).filter(f => f.endsWith('.etiquetas.json'))) {
     const carpeta = f.replace('.etiquetas.json', ''), et = JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8'));
-    for (const e of Object.values(et)) { const ruta = path.join(DIR, carpeta, e.name || ''); if (e.name && fs.existsSync(ruta)) pool.push({ carpeta, e, ruta }); }
+    for (const e of Object.values(et)) { const ruta = path.join(DIR, carpeta, 'src_' + e.id + '.mp4'); if (e.id && fs.existsSync(ruta)) pool.push({ carpeta, e, ruta }); }
   }
   // reparto entre carpetas (no 50 de la misma)
   const porC = {}; for (const x of pool) (porC[x.carpeta] = porC[x.carpeta] || []).push(x);

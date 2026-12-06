@@ -33,7 +33,7 @@ function elegir(puntuados, { umbral = 5, margen = 1 } = {}) {
   puntuados.forEach((b, i) => { if (b.puntaje == null || b.puntaje >= umbral) for (let j = i - margen; j <= i + margen; j++) if (j >= 0 && j < puntuados.length) sigue.add(j); });
   const idx = [...sigue].sort((a, b) => a - b), tramos = [];
   for (const i of idx) { const b = puntuados[i], u = tramos[tramos.length - 1]; if (u && u.hasta === i - 1) { u.t1 = b.t1; u.hasta = i; } else tramos.push({ t0: b.t0, t1: b.t1, desde: i, hasta: i }); }
-  const total = puntuados.reduce((s, b) => s + (b.t1 - b.t0), 0), queda = tramos.reduce((s, t) => s + (t.t1 - t.t0), 0);
+  const dur = b => b.t1 - b.t0, total = puntuados.reduce((s, b) => s + dur(b), 0), queda = idx.reduce((s, i) => s + dur(puntuados[i]), 0);
   return { indices: idx, tramos, fraccionQueda: total ? +(queda / total).toFixed(3) : 1 };
 }
 

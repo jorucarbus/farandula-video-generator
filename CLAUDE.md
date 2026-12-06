@@ -75,3 +75,9 @@ Emparejado de tomas en 3 niveles: **exacta** (muestra lo que dice la frase) > **
 - A qué se carga: `COSTO_TRABAJO` (el gestor lo pone en cada trabajo) y `COSTO_ETIQUETA` (`envivo:<carpeta>` en la agenda). Nunca lanza; no escribe durante `node --test` salvo con `COSTOS_DIR`; `SIN_COSTOS=1` lo apaga.
 - Ver: pestaña «Costos» del gestor o `node scripts/costos.js --dias 7`. ElevenLabs va a precio de lista de la API: con plan de suscripción el gasto real es la cuota del plan.
 
+## Modelos locales (Ollama, 2026-12-06) — gratis, opt-in, informe en `docs/informe-local-2026-12-06.md`
+- GPU: RTX 3070 8 GB; Windows y las apps ocupan ~5,5 GB, así que los modelos de 6+ GB corren mitad en CPU. Whisper y Ollama se turnan.
+- `memoria/` (bge-m3 + qwen3:8b): memoria por persona. `node scripts/memoria.js ingerir | contexto "<persona>" "<tema>" | contradicciones | resumen`. Es CONTEXTO, nunca hechos nuevos; lo no confirmado no se usa. Aún no entra al prompt del guion.
+- `envivo/prefiltro.js` (qwen3:8b): puntaje 0-10 por bloque de 60 s antes de Gemini; umbral sugerido 6 para realitys. Aún no está conectado a `en-vivo-citas.js`.
+- `edl/biblioteca.js` `llamarLocalCuadros` (qwen2.5vl:7b): etiquetado local de clips, `ETIQUETAR_LOCAL=1`. Medido contra Gemini: ver informe.
+
