@@ -148,6 +148,7 @@ function pasosDeIndice(carpeta, etiquetar, opcionalTraer) {
 }
 const node = (script, ...args) => ({ cmd: process.execPath, args: [path.join(RAIZ, 'scripts', script), ...args], titulo: `${script} ${args.join(' ')}` });
 const py = (script, ...args) => ({ cmd: 'python', args: [path.join(RAIZ, 'scripts', script), ...args], titulo: `${script} ${args.join(' ')}`, opcional: true });
+const archivoTG = require('./archivoRutas')(app, { DM: G.DM, encolar, node, ok, mal });
 
 app.get('/api/trabajos', (req, res) => ok(res, trabajos.map(({ pasos, fases, ...t }) => ({ ...t, atras: pausaAnterior({ ...t, fases }),  etapas: (fases || []).map(f => ({ titulo: f.titulo, pausa: f.pausa || null, vacia: !f.pasos.length })), log: t.log.slice(-2500) })).reverse()));
 
@@ -736,6 +737,7 @@ const iniciar = () => {
   return iniciarServicio();
 };
 const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.length) console.log(`Índice restaurado de Drive: ${t.length} archivos`); }).catch(() => {}).then(respaldarYa); setInterval(respaldarYa, 3600e3).unref(); limpiarCaducadosYa(); setInterval(limpiarCaducadosYa, 3600e3).unref();
+  if (!process.env.SIN_DISCO) { setTimeout(() => archivoTG.encender().catch(() => {}), 8000).unref(); setInterval(() => archivoTG.encender().catch(() => {}), 120e3).unref(); }
   if (!process.env.SIN_SELECTOR) { setTimeout(() => encenderSelector().catch(() => {}), 5000).unref(); setInterval(() => encenderSelector().catch(() => {}), 30e3).unref(); }
   const srv = app.listen(PUERTO, '127.0.0.1', () => console.log(`Superapp lista: http://127.0.0.1:${PUERTO}  (Selector en http://127.0.0.1:8765)`));
   srv.on('error', e => { anotar('No pude abrir el puerto', PUERTO, e); console.error(e.code === 'EADDRINUSE' ? `El puerto ${PUERTO} ya está ocupado: ¿hay otro gestor abierto?` : e); process.exit(1); });

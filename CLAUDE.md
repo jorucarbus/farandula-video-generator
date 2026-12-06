@@ -65,3 +65,4 @@ Emparejado de tomas en 3 niveles: **exacta** (muestra lo que dice la frase) > **
 ## En vivos → citas (2026-11-29, plan en `docs/plan-en-vivos.md`)
 - Etapa 1 hecha: `node -r dotenv/config scripts/en-vivo-citas.js <link> --pais ecuador|mexico` graba (yt-dlp, mejor calidad emitida), transcribe con Whisper LOCAL `large-v3-turbo` en GPU (sin VAD: borra voz bajo música) y Gemini lee SOLO el texto; los tiempos de cada cita salen de Whisper (cita no literal = descartada). Carpeta `data-motor/en-vivos/<fecha>-<nombre>-<id>/`.
 - Matar yt-dlp en Windows deja su ffmpeg huérfano: usar `detenerArbol` (`envivo/grabar.js`).
+- Disco de Telegram de farándula (`disco-farandula/`, puerto 8095, sin cifrado) + pestaña «Archivo (Telegram)» del gestor: archiva renders publicados y en vivos usados; borra local/Drive SOLO tras verificar las piezas en el canal. Sesión propia (`login.bat`, con el disco apagado); nunca tocar `disco.session` del disco VR.

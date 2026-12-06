@@ -109,3 +109,11 @@ Lo aprendido (ya aplicado):
 - En vivo con tope: `--downloader-args ffmpeg_o:-t N` (ffmpeg se cierra solo). Matar yt-dlp en Windows dejaba a su
   ffmpeg grabando huérfano: `detenerArbol` usa `taskkill /T /F` (respaldo y, en la etapa 4, cancelar grabaciones).
 - Fecha de la carpeta en hora local (antes salía en UTC y cambiaba de día por la noche).
+
+## Disco de Telegram de farándula (2026-12-05)
+- Código en `disco-farandula/` (Python, basado en el disco VR, SIN cifrado); datos fuera de git en `C:\Users\jorucarbus\disco-farandula` (.venv, .env, `disco-farandula.session`, `index.db`, tmp). Puerto 8095 (`DISCO_PUERTO`; su `.env` manda sobre lo heredado: el gestor trae `PORT=3001`).
+- 4 carpetas = 4 canales: chismexpicante, supelupe, embajadoresdelchisme, lanaple (invitaciones en `.env` como `INVITE_<carpeta>`; `login.bat canales` se une y escribe `CANAL_<carpeta>`).
+- Video .mp4 ≤ 1,9 GB va tal cual (se ve en Telegram); más grande o .mkv se pasa a .mp4 y se parte con ffmpeg `-c copy` en segmentos que se ven solos; al bajar se unen con concat. Lo que no es video, por bytes.
+- Archivador (`archivo/archivador.js`, `scripts/archivar.js`, pestaña «Archivo (Telegram)» del gestor): renders con `publicado=true` → canal de su ficha; en vivos con `usado.json` → canal de su país (Ecuador → Embajadores del Chisme, México → Chismex Picante). Subir → el disco verifica cada pieza → `/api/verificar` otra vez → recién ahí se borra lo local y Drive va a la papelera. Registro en `data-motor/archivo.json`.
+- El gestor enciende el disco solo (cada 2 min) salvo que se apague con el botón (`data-motor/gestor/disco-apagado.flag`). `login.bat` solo con el disco apagado.
+- NO verificado aún con Telegram real: falta que la dueña inicie sesión (`disco-farandula\login.bat`).
