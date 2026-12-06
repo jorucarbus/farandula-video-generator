@@ -737,6 +737,12 @@ const iniciar = () => {
   return iniciarServicio();
 };
 const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.length) console.log(`Índice restaurado de Drive: ${t.length} archivos`); }).catch(() => {}).then(respaldarYa); setInterval(respaldarYa, 3600e3).unref(); limpiarCaducadosYa(); setInterval(limpiarCaducadosYa, 3600e3).unref();
+  if (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID && !process.env.SIN_TELEGRAM) {
+    const bot = require('./telegramBot').crearBot({ token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID, trabajos, guardar: guardarTrabajos, estadoArchivo: path.join(G.DM, 'gestor', 'telegram.json'), log: (...a) => anotar(...a),
+      leerGuiones: t => t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); return { nombre: n, canal: g.canal, titulo: g.titulo, script: g.script, palabras: g.palabras }; }),
+      accion: async (ruta, cuerpo) => { const r = await fetch(`http://127.0.0.1:${PUERTO}${ruta}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; } });
+    setInterval(() => bot.revisar().catch(e => anotar('Telegram:', e.message)), 5000).unref(); bot.bucle(); console.log('Bot de Telegram activo: los guiones por aprobar llegan también al teléfono');
+  }
   if (!process.env.SIN_DISCO) { setTimeout(() => archivoTG.encender().catch(() => {}), 8000).unref(); setInterval(() => archivoTG.encender().catch(() => {}), 120e3).unref(); }
   if (!process.env.SIN_SELECTOR) { setTimeout(() => encenderSelector().catch(() => {}), 5000).unref(); setInterval(() => encenderSelector().catch(() => {}), 30e3).unref(); }
   const srv = app.listen(PUERTO, '127.0.0.1', () => console.log(`Superapp lista: http://127.0.0.1:${PUERTO}  (Selector en http://127.0.0.1:8765)`));

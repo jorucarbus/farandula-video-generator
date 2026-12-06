@@ -117,3 +117,9 @@ Lo aprendido (ya aplicado):
 - Archivador (`archivo/archivador.js`, `scripts/archivar.js`, pestaña «Archivo (Telegram)» del gestor): renders con `publicado=true` → canal de su ficha; en vivos con `usado.json` → canal de su país (Ecuador → Embajadores del Chisme, México → Chismex Picante). Subir → el disco verifica cada pieza → `/api/verificar` otra vez → recién ahí se borra lo local y Drive va a la papelera. Registro en `data-motor/archivo.json`.
 - El gestor enciende el disco solo (cada 2 min) salvo que se apague con el botón (`data-motor/gestor/disco-apagado.flag`). `login.bat` solo con el disco apagado.
 - NO verificado aún con Telegram real: falta que la dueña inicie sesión (`disco-farandula\login.bat`).
+
+## Etapa 2 — aprobar el guion por Telegram (2026-12-05)
+- Decisión de la dueña: las dos puertas. El guion queda «por aprobar» en el gestor como siempre Y llega al bot (`gestor/telegramBot.js`, Bot API con long polling, dentro del gestor). Lo primero que se apruebe vale; el otro lado se actualiza solo: el mensaje de Telegram se cierra diciendo qué pasó y dónde, y sus botones dejan de servir (cada envío lleva un número de vez).
+- Desde Telegram: ✅ Aprobar, ↻ Otra versión, y corregir RESPONDIENDO al mensaje de un guion con el texto completo (se guarda y se aplica al aprobar). Usa los mismos endpoints del gestor, que se niegan si ya no espera: no hay doble aprobación.
+- Activar: crear el bot con @BotFather, `TELEGRAM_BOT_TOKEN=` en `.env`, `node -r dotenv/config scripts/telegram-vincular.js` (manda `/vincular CÓDIGO` al bot; guarda `TELEGRAM_CHAT_ID`), reiniciar el gestor. Solo ese chat manda. El token nunca se imprime.
+- Límites: solo la pausa del guion va a Telegram (carpetas y distribución siguen en el PC); la PC tiene que estar encendida. NO verificado con Telegram real.
