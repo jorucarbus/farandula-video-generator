@@ -66,6 +66,17 @@ async function llamarGeminiCuadros(ruta, clip) {
   return r;
 }
 
+// Variante LOCAL (gratis): los mismos cuadros y el mismo prompt, con un modelo de visión en Ollama (qwen2.5vl:7b por defecto).
+// Opt-in: ETIQUETAR_LOCAL=1 o pasarla como `etiquetador`. Calidad medida en docs/informe-local-2026-12-06.md antes de usarla.
+async function llamarLocalCuadros(ruta, clip, { modelo = process.env.OLLAMA_VISION || 'qwen2.5vl:7b' } = {}) {
+  const cuadros = cuadrosAlAzar(ruta, clip && clip.duracion);
+  if (!cuadros.length) throw new Error('sin cuadros legibles');
+  const texto = PROMPT_CUADROS.replace('1 a N', '1 a ' + cuadros.length) + ' Los cuadros van en orden: ' + cuadros.map((c, i) => `cuadro ${i + 1} = segundo ${c.t}`).join(', ') + '.';
+  const r = await require('../memoria/ollama').json('Respondes solo JSON válido, en español.', texto, { modelo, tarea: 'etiqueta:clip-local', imagenes: cuadros.map(c => c.data), contexto: 8192 });
+  if (r && r.rostro && r.rostro.cuadro != null) { const c = cuadros[Math.min(cuadros.length, Math.max(1, Math.round(+r.rostro.cuadro))) - 1]; r.rostro.t = c ? c.t : 0; }
+  return r;
+}
+
 function limpiarEtiqueta(r, clip) {
   const num = (x, a, b, d) => (Number.isFinite(+x) ? Math.min(b, Math.max(a, +x)) : d);
   const rostro = r.rostro && r.rostro.visible !== false ? { t: num(r.rostro.t, 0, Math.max(0, (clip.duracion || 3) - 0.1), 0), cx: num(r.rostro.cx, 0, 1, 0.5), cy: num(r.rostro.cy, 0, 1, 0.4), r: num(r.rostro.r, 0.02, 0.6, 0.2) } : null;
@@ -75,7 +86,7 @@ function limpiarEtiqueta(r, clip) {
 }
 
 // clips: salida de descargarCarpeta. cache: ruta del JSON {id: etiqueta}. Reintenta cada clip una vez y sigue si falla.
-async function etiquetarClips(clips, { cache, etiquetador = (process.env.ETIQUETAR_VIDEO_COMPLETO ? llamarGeminiVideo : llamarGeminiCuadros), concurrencia = 3, progreso = null } = {}) {
+async function etiquetarClips(clips, { cache, etiquetador = (process.env.ETIQUETAR_LOCAL === '1' ? llamarLocalCuadros : process.env.ETIQUETAR_VIDEO_COMPLETO ? llamarGeminiVideo : llamarGeminiCuadros), concurrencia = 3, progreso = null } = {}) {
   const guardadas = cache && fs.existsSync(cache) ? JSON.parse(fs.readFileSync(cache, 'utf8')) : {}, fallos = [];
   const pendientes = clips.filter(c => !guardadas[c.id]); let hechas = 0;
   const trabajar = async c => {
@@ -178,4 +189,4 @@ function dimensiones(ruta) {
   return giro ? { ancho: v.height, alto: v.width } : { ancho: v.width, alto: v.height };
 }
 
-module.exports = { esDeLaProtagonista, candidatosRelleno, filtrarElecciones, dimensiones, fechaDeNombre, descargarCarpeta, etiquetarClips, limpiarEtiqueta, elegirClips, validarElecciones, rostroEnVentana, lineaDeClip, RAIZ, USO_MAX_S, TIPOS };
+module.exports = { llamarLocalCuadros, cuadrosAlAzar, PROMPT_CUADROS, esDeLaProtagonista, candidatosRelleno, filtrarElecciones, dimensiones, fechaDeNombre, descargarCarpeta, etiquetarClips, limpiarEtiqueta, elegirClips, validarElecciones, rostroEnVentana, lineaDeClip, RAIZ, USO_MAX_S, TIPOS };
