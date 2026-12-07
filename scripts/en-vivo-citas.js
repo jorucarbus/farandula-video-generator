@@ -11,6 +11,7 @@ const { infoDe, grabar, extraerAudio, archivoGrabado, calidadDe } = require('../
 const { extraerCitas, mmss } = require('../envivo/citas');
 const { recortar } = require('../envivo/recortar');
 const POD = require('../envivo/podcast');
+const VOC = require('../envivo/voces');
 const { ejecutarWhisper } = require('../edl/tiemposPalabras');
 
 const args = process.argv.slice(2);
@@ -65,6 +66,12 @@ const log = (...a) => console.log(...a);
   let r;
   if (fs.existsSync(fCitas) || (podcast && fs.existsSync(fParcial))) r = JSON.parse(fs.readFileSync(fs.existsSync(fCitas) ? fCitas : fParcial, 'utf8'));
   else {
+    // Podcast: quién habla en cada parte, en la PC y gratis. Si no está instalado o falla, el análisis sigue sin voces.
+    if (podcast && !(VOC.leer(carpeta) || {}).porPalabra) {
+      if (!VOC.disponible()) log('Sin separación de voces (no está instalada).');
+      else { log('Separando las voces (local)…'); try { await VOC.separar(carpeta, { audio: video ? null : (wav || await audio()), tr: trans, log }); } catch (e) { log('  no se pudieron separar las voces: ' + e.message); } }
+    }
+    if (podcast) VOC.ponerVoces(trans, VOC.leer(carpeta));
     log('Buscando citas (Gemini, solo texto)…');
     const x = await extraerCitas(trans, { max: Number(op('max', 10)), nombre, pais, log, podcast: podcast ? { invitado, titulo: info.titulo, descripcion: info.descripcion, publicado: info.publicado } : null });
     r = { fuente: trans.fuente, video: video ? path.basename(video) : null, calidad: cal, creado: new Date().toISOString(), ...x };

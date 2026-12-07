@@ -6,6 +6,7 @@
 // propio fondo desenfocado, rótulo «EN VIVO · nombre» y subtítulos con lo que dice la persona (palabras de Whisper).
 const fs = require('fs');
 const path = require('path');
+const VOC = require('./voces');
 const { palabrasDeGuion, alinearPalabras } = require('../edl/tiemposPalabras');
 
 const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ ]/g, ' ');
@@ -46,10 +47,12 @@ function textoFuente(tr, cita, { ventana = 600, maxCaracteres = 19000, persona =
   const dentro = p => p.s >= cita.t0 - 0.05 && p.e <= cita.t1 + 0.05;
   let a = cita.t0 - ventana, b = cita.t1 + ventana, txt;
   for (;;) {
-    const sel = pal.filter(p => p.s >= a && p.e <= b); let abierto = false; const partes = [];
+    const sel = pal.filter(p => p.s >= a && p.e <= b); let abierto = false, antes = null; const partes = [];
     for (const p of sel) {
       if (dentro(p) && !abierto) { partes.push('«'); abierto = true; }
       if (!dentro(p) && abierto) { partes.push('»'); abierto = false; }
+      if (p.v ? !(antes && VOC.mismaVoz(antes, p)) : antes) partes.push(p.v ? `[${VOC.etiqueta(p)}]` : '[sin separar]');
+      antes = p.v ? p : null;
       partes.push(p.w);
     }
     if (abierto) partes.push('»');
@@ -58,19 +61,24 @@ function textoFuente(tr, cita, { ventana = 600, maxCaracteres = 19000, persona =
     ventana = Math.floor(ventana * 0.75); a = cita.t0 - ventana; b = cita.t1 + ventana;
   }
   if (esPodcast(f)) {
+    const conVoces = pal.some(p => p.v), dialogo = conVoces && VOC.esDialogo(VOC.turnos(VOC.deCita(pal, cita)));
     const cuando = temporalidad(cita, f, ahora) === 'ubicar' ? mesAnio(f.publicado) : '';
     return `Transcripción automática (puede tener errores de oído en nombres) del podcast "${f.nombre}"${f.titulo ? `, episodio "${f.titulo}"` : ''}${cuando ? `, de ${cuando}` : ''}. ${reglaTiempo(cita, f, ahora)} ` +
-      `Conversan varias personas y el texto NO separa quién habla: no atribuyas a nadie una frase si no es evidente. Lo que está entre « » lo dijo ${persona || 'una de las personas del episodio'} y es la frase destacada que se mostrará en el video.\n\n${txt}`;
+      (conVoces ? 'Conversan varias personas. Quién habla va entre corchetes antes de cada parte: [nombre]; [Voz A], [Voz B] = persona sin identificar; [¿?] = no se distingue; [sin separar] = no se sabe quién. Atribuye a cada persona SOLO lo que va tras su nombre; lo demás no se lo atribuyas a nadie con nombre. '
+        : 'Conversan varias personas y el texto NO separa quién habla: no atribuyas a nadie una frase si no es evidente. ') +
+      `Lo que está entre « » ${dialogo ? `es un diálogo${persona ? ` donde lo principal lo dice ${persona}` : ''}` : `lo dijo ${persona || 'una de las personas del episodio'}`} y es la frase destacada que se mostrará en el video.\n\n${txt}`;
   }
   const fecha = (tr.creado || f.fecha || '').slice(0, 10);
   return `Transcripción automática (puede tener errores de oído en nombres) del en vivo de ${f.nombre || 'la persona'}${f.titulo ? ` titulado "${f.titulo}"` : ''}${fecha ? `, ${fecha}` : ''}. Lo que está entre « » es la frase destacada que se mostrará en el video.\n\n${txt}`;
 }
 
-// Lo que se le pide al guionista (va junto a las indicaciones del canal).
-function instruccionCita(cita, persona, f = null, ahora) {
+// Lo que se le pide al guionista (va junto a las indicaciones del canal). ts = turnos de la cita si las voces están separadas.
+function instruccionCita(cita, persona, f = null, ahora, ts = []) {
   const t = String(cita.texto || '').replace(/\s+/g, ' ').trim(), corto = t.length > 260 ? t.slice(0, 257) + '…' : t;
-  return `En el video se insertará un clip donde ${persona || 'la persona'} dice textualmente ${esPodcast(f) ? `en el podcast ${f.nombre}` : 'en su en vivo'}: «${corto}». ` +
-    (esPodcast(f) ? `Di que lo contó en el podcast ${f.nombre}. ${reglaTiempo(cita, f, ahora)} ` : '') +
+  const dialogo = VOC.esDialogo(ts), lineas = ts.map(x => `${x.n || (x.v === '-' ? 'alguien' : 'otra persona')}: «${x.texto}»`).join(' / ');
+  return (dialogo ? `En el video se insertará un clip con este diálogo del podcast ${f.nombre}, donde lo principal lo dice ${persona || 'una persona'}: ${lineas.length > 700 ? lineas.slice(0, 697) + '…' : lineas}. Atribuye a cada persona solo lo suyo; lo que dice «alguien» u «otra persona» no se lo atribuyas a nadie con nombre. `
+    : `En el video se insertará un clip donde ${persona || 'la persona'} dice textualmente ${esPodcast(f) ? `en el podcast ${f.nombre}` : 'en su en vivo'}: «${corto}». `) +
+    (esPodcast(f) ? `Di que ${dialogo ? 'fue' : 'lo contó'} en el podcast ${f.nombre}. ${reglaTiempo(cita, f, ahora)} ` : '') +
     'Escribe UNA frase que presente ese clip y termine en dos puntos (:), justo antes de que suene; NO escribas ni parafrasees la cita en el guion. ' +
     'Después de los dos puntos sigue la historia retomando lo que acaba de decir. Usa los dos puntos solo en esa frase.';
 }
@@ -122,8 +130,8 @@ function tiempoDeCorte(script, voz, palabrasAntes) {
 // Bloques de subtítulo de la cita (relativos al inicio del tramo): hasta 3 palabras, cortando en pausas.
 function bloquesCita(palabras, desde, { maxPalabras = 3, pausa = 0.45 } = {}) {
   const out = []; let cur = [];
-  const cerrar = () => { if (cur.length) out.push({ t0: cur[0].s - desde, t1: cur[cur.length - 1].e - desde, texto: cur.map(p => p.w).join(' ') }); cur = []; };
-  for (const p of palabras) { if (cur.length && (cur.length >= maxPalabras || p.s - cur[cur.length - 1].e > pausa)) cerrar(); cur.push(p); }
+  const cerrar = () => { if (cur.length) out.push({ t0: cur[0].s - desde, t1: cur[cur.length - 1].e - desde, texto: cur.map(p => p.w).join(' '), ...(cur[0].v ? { v: cur[0].v, n: cur[0].n } : {}) }); cur = []; };
+  for (const p of palabras) { if (cur.length && (cur.length >= maxPalabras || p.s - cur[cur.length - 1].e > pausa || !VOC.mismaVoz(cur[0], p))) cerrar(); cur.push(p); }
   cerrar();
   for (let k = 0; k < out.length; k++) { out[k].t0 = Math.max(0, out[k].t0); if (k + 1 < out.length) out[k].t1 = Math.min(Math.max(out[k].t1, out[k].t0 + 0.35), out[k + 1].t0); }
   return out;
@@ -141,14 +149,24 @@ function margenSubtitulos(ancho, alto) {
   return m >= 300 ? Math.min(m, 900) : 560;
 }
 
+// Diálogo: un color por persona (blanco = quien dice lo principal) y su nombre chico encima. Voz sin identificar: color sin nombre;
+// voz que no se distingue: gris y sin nombre. Con una sola voz, los subtítulos de siempre.
+const COLORES = ['&H0000D7FF&', '&H00FFE16B&', '&H0087F58C&', '&H00C08CFF&']; // BGR: amarillo, celeste, verde, rosado
+function pintarVoces(bloques, persona = '') {
+  const claves = [...new Set(bloques.filter(b => b.v && b.v !== '-').map(b => b.n || b.v))]; if (claves.length < 2) return bloques;
+  const otras = claves.filter(c => c !== persona), color = c => (c === persona ? '&H00FFFFFF&' : COLORES[otras.indexOf(c) % COLORES.length]);
+  return bloques.map(b => ({ ...b, color: !b.v || b.v === '-' ? '&H00C8C8C8&' : color(b.n || b.v), nombre: b.n || '' }));
+}
+
 function assCita(bloques, { rotulo = 'EN VIVO', dura = 10, fuente = 'Outfit', margen = 560 } = {}) {
+  if (margen > 400 && bloques.some(b => b.nombre)) margen -= 70; // la línea del nombre no se pega al video
   return ['[Script Info]', 'ScriptType: v4.00+', 'PlayResX: 1080', 'PlayResY: 1920', 'WrapStyle: 0', '',
     '[V4+ Styles]', 'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     `Style: Sub,${fuente},84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,6,2,2,90,90,${margen},1`,
-    `Style: Rotulo,${fuente},50,&H00FFFFFF,&H00FFFFFF,&H003F17E5,&H003F17E5,1,0,0,0,100,100,2,0,3,14,0,8,90,90,250,1`, '',
+    `Style: Rotulo,${fuente},50,&H00FFFFFF,&H00FFFFFF,&H003F17E5,&H003F17E5,1,0,0,0,100,100,0,0,3,14,0,8,90,90,250,1`, '',
     '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
     `Dialogue: 1,${tiempoASS(0)},${tiempoASS(dura)},Rotulo,,0,0,0,,${limpiarASS(rotulo.toUpperCase())}`,
-    ...bloques.map(b => `Dialogue: 0,${tiempoASS(b.t0)},${tiempoASS(b.t1)},Sub,,0,0,0,,${limpiarASS(b.texto.toUpperCase())}`)].join('\n') + '\n';
+    ...bloques.map(b => `Dialogue: 0,${tiempoASS(b.t0)},${tiempoASS(b.t1)},Sub,,0,0,0,,${b.nombre ? `{\\fs46\\c${b.color}}${limpiarASS(b.nombre.toUpperCase())}\\N{\\fs84}` : ''}${b.color ? `{\\c${b.color}}` : ''}${limpiarASS(b.texto.toUpperCase())}`)].join('\n') + '\n';
 }
 
 // Un solo ffmpeg: [narración hasta tc] + [cita del en vivo] + [narración desde tc]. ass/fontsdir son rutas RELATIVAS al cwd
@@ -186,8 +204,9 @@ function datosCita(dirEnVivo, idCita) {
   const c = JSON.parse(fs.readFileSync(path.join(dirEnVivo, 'citas.json'), 'utf8')), cita = (c.citas || []).find(x => x.id === idCita);
   if (!cita) throw new Error(`no existe la cita ${idCita} en ${path.basename(dirEnVivo)}`);
   const tr = JSON.parse(fs.readFileSync(path.join(dirEnVivo, 'transcripcion.json'), 'utf8')), f = tr.fuente || c.fuente || {};
+  VOC.ponerVoces(tr, VOC.leer(dirEnVivo));
   const v = require('./podcast').videoDeCita(dirEnVivo, idCita); // grabación completa o tramo; base = segundo del episodio en que empieza el archivo
   return { cita, tr, fuente: f, video: v ? v.ruta : null, base: v ? v.base : 0 };
 }
 
-module.exports = { momentoDe, asegurarMomento, temporalidad, fechaLarga, esPodcast, rotuloDe, marcarCita, quitarMarca, MARCA, textoFuente, instruccionCita, puntoDeInsercion, asegurarDosPuntos, tiempoDeCorte, bloquesCita, assCita, argsEmpalme, recorteDeBordes, argsCropdetect, margenSubtitulos, datosCita };
+module.exports = { momentoDe, asegurarMomento, temporalidad, fechaLarga, esPodcast, rotuloDe, marcarCita, quitarMarca, MARCA, textoFuente, instruccionCita, puntoDeInsercion, asegurarDosPuntos, tiempoDeCorte, bloquesCita, pintarVoces, assCita, argsEmpalme, recorteDeBordes, argsCropdetect, margenSubtitulos, datosCita };

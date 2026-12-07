@@ -32,7 +32,7 @@ try {
     recorte = NC.recorteDeBordes(r.stderr, dim[0], dim[1], NC.esPodcast(fuente) ? 0.7 : undefined); if (recorte) console.log(`  bordes negros quitados: ${recorte}`);
   } catch { /* sin recorte */ }
   let dimC = null; try { const d = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', grabacion], { encoding: 'utf8' }).trim().split(',').map(Number); const c = recorte && recorte.match(/crop=(\d+):(\d+)/); dimC = c ? [Number(c[1]), Number(c[2])] : d; } catch { /* sin medidas */ }
-  fs.writeFileSync(path.join(tmp, 'cita.ass'), NC.assCita(NC.bloquesCita(palabrasCita, tr2.desde), { rotulo: NC.rotuloDe(fuente, g.cita.persona), dura: tr2.dura, margen: NC.margenSubtitulos(...(dimC || [])) }));
+  fs.writeFileSync(path.join(tmp, 'cita.ass'), NC.assCita(NC.pintarVoces(NC.bloquesCita(palabrasCita, tr2.desde), g.cita.persona), { rotulo: NC.rotuloDe(fuente, g.cita.persona), dura: tr2.dura, margen: NC.margenSubtitulos(...(dimC || [])) }));
   // la cita suena al mismo nivel que la narración (voz + música) del video, no más fuerte
   let nivel = -16; try { const r = require('child_process').spawnSync(FFMPEG, ['-hide_banner', '-i', video, '-vn', '-af', 'ebur128', '-f', 'null', '-'], { encoding: 'utf8', timeout: 300000 }); const m = [...String(r.stderr).matchAll(/I:\s+(-?[\d.]+) LUFS/g)].pop(); if (m) nivel = Number(m[1]) + 1; } catch { /* nivel por defecto */ }
   console.log(`  nivel de la cita: ${nivel.toFixed(1)} LUFS (narración ${(nivel - 1).toFixed(1)})`);

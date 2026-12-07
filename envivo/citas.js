@@ -3,6 +3,7 @@
 // por palabra en la transcripción (alineación local) y t0/t1 salen de Whisper. Si la cita no aparece casi literal
 // (el modelo la parafraseó o la inventó), se descarta: así nunca se recorta algo que la persona no dijo.
 const { normalizar } = require('../edl/tiemposPalabras');
+const { etiqueta, mismaVoz } = require('./voces');
 
 const mmss = s => { const t = Math.max(0, Math.round(s)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
 const aSegundos = v => {
@@ -13,10 +14,13 @@ const aSegundos = v => {
 };
 
 // Texto con una marca de tiempo cada ~`cada` segundos: el modelo ubica la cita y nosotros la buscamos cerca.
+// Con voces separadas (envivo/voces.js), cada cambio de persona lleva su etiqueta: [Voz A], [Catrina] o [¿?].
 function bloquesDeTexto(palabras, { cada = 20 } = {}) {
-  const bloques = []; let actual = null;
+  const bloques = []; let actual = null, antes = null;
   for (const p of palabras) {
-    if (!actual || p.s - actual.t0 >= cada) { actual = { t0: p.s, t1: p.e, palabras: [] }; bloques.push(actual); }
+    if (!actual || p.s - actual.t0 >= cada) { actual = { t0: p.s, t1: p.e, palabras: [] }; bloques.push(actual); antes = null; }
+    if (p.v && !(antes && mismaVoz(antes, p))) actual.palabras.push(`[${etiqueta(p)}]`);
+    antes = p.v ? p : null;
     actual.palabras.push(p.w); actual.t1 = p.e;
   }
   return bloques.map(b => ({ t0: b.t0, t1: b.t1, texto: b.palabras.join(' ').replace(/\s+/g, ' ').trim() }));
@@ -107,6 +111,11 @@ const PROMPT_PODCAST = PROMPT.replace('transcripción automática de un en vivo'
    ("cuando recién se separaba de Juan", "cuando esperaba a su primer hijo"), SOLO con datos del episodio; si no hay, "".
 8. Máximo`).replace('"puntaje": 8}]', '"rol": "invitado", "quien": "...", "tiempo": "atemporal", "momento": "", "puntaje": 8}]');
 
+// Con las voces separadas el modelo ve quién dice cada parte, y un intercambio con gracia vale como diálogo.
+const PROMPT_VOCES = PROMPT_PODCAST.replace('SIN separar quién habla', 'y cada cambio de voz va marcado entre corchetes:\n[nombre], [Voz A] (no se sabe el nombre) o [¿?] (no se distingue la voz)')
+  .replace('La cita debe ser de UNA sola persona: no mezcles la pregunta de uno con la respuesta de otro.', `Puede ser de una sola persona o un DIÁLOGO corto si las réplicas le suman (chiste, pulla, pregunta y respuesta). No copies las
+   etiquetas entre corchetes dentro de "cita". En un diálogo, "quien" es la persona que dice lo principal.`);
+
 const plano = t => ' ' + String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ]+/g, ' ').trim() + ' ';
 // { rol, nombre, seguro }: es una SUGERENCIA (el modelo solo lee texto y se equivoca); al pedir la noticia siempre se confirma quién habla. El nombre solo vale si aparece en el invitado que escribió la dueña, en el título o en la descripción (nunca
 // uno inventado u oído a medias). Si es invitado sin nombre y la dueña puso el invitado, es ese.
@@ -138,12 +147,13 @@ async function extraerCitas(transcripcion, { max = 10, nombre = '', pais = '', m
   const propuestas = [];
   for (const v of ventanas(palabras)) {
     const texto = (contexto ? contexto + '\n\n' : '') + textoConMarcas(bloquesDeTexto(v));
-    const r = await llamar((podcast ? PROMPT_PODCAST : PROMPT).replace('{MAX}', String(max)), texto);
+    const r = await llamar((podcast ? (v.some(p => p.v) ? PROMPT_VOCES : PROMPT_PODCAST) : PROMPT).replace('{MAX}', String(max)), texto);
     if (Array.isArray(r)) propuestas.push(...r);
   }
   const todo = podcast ? plano([podcast.invitado, podcast.titulo, podcast.descripcion, ...palabras.map(p => p.w)].join(' ')) : '';
   const citas = [], descartadas = [];
   for (const p of propuestas) {
+    p.cita = String(p.cita || '').replace(/\[[^\]]{1,60}\]/g, ' ').replace(/\s+/g, ' ').trim();
     const u = ubicarCita(p.cita || '', palabras, { cerca: aSegundos(p.aprox) });
     const motivoNo = !u ? 'no aparece en la transcripción' : u.literal < literalMin ? `solo ${Math.round(u.literal * 100)} % literal`
       : (u.t1 - u.t0) < minSeg ? 'demasiado corta' : (u.t1 - u.t0) > maxSeg ? 'demasiado larga' : null;
@@ -159,4 +169,4 @@ async function extraerCitas(transcripcion, { max = 10, nombre = '', pais = '', m
   return { citas: top, descartadas };
 }
 
-module.exports = { extraerCitas, ubicarCita, inicioReal, finReal, bloquesDeTexto, textoConMarcas, ventanas, mmss, aSegundos, PROMPT, PROMPT_PODCAST, confirmarHabla, limpiarMomento };
+module.exports = { extraerCitas, ubicarCita, inicioReal, finReal, bloquesDeTexto, textoConMarcas, ventanas, mmss, aSegundos, PROMPT, PROMPT_PODCAST, PROMPT_VOCES, confirmarHabla, limpiarMomento };

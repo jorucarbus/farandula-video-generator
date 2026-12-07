@@ -52,7 +52,7 @@ function candidatosEnVivos(DM) {
     const carpeta = POR_PAIS[slug(f.pais)] || POR_PAIS.ecuador;
     out.push({ clave, tipo: 'envivo', ruta: video, carpeta, titulo: `${f.tipo === 'podcast' ? 'Podcast' : 'En vivo'} ${f.nombre || d}${f.titulo ? ' — ' + f.titulo : ''}`.slice(0, 200),
       tam: videos.reduce((s, v) => s + fs.statSync(v).size, 0), motivoNo: null,
-      adjuntos: [...['transcripcion.json', 'citas.json', 'tramos.json'].map(x => path.join(c, x)).filter(x => fs.existsSync(x)), ...otros],
+      adjuntos: [...['transcripcion.json', 'citas.json', 'tramos.json', 'voces.json'].map(x => path.join(c, x)).filter(x => fs.existsSync(x)), ...otros],
       borrables: [...videos, path.join(c, 'audio.wav')].filter(x => fs.existsSync(x)), papelera: [],
       meta: { url: f.url || null, pais: f.pais || null } });
   }

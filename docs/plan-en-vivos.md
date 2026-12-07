@@ -161,3 +161,13 @@ Lo aprendido (ya aplicado):
 - yt-dlp va con `youtube:lang=es`: sin eso los títulos llegan traducidos al inglés.
 - Medido (Gina López en «Quiero saber de ti», 1 h 57 min): Whisper 281 s; Gemini 3 llamadas, **$0,014 por episodio**; 10 tramos con desfase de 0,04 s (corregido; imagen a ≤ 1 cuadro del episodio); 137 MB en vez de ~1,4 GB.
 - NO verificado: guion real de un podcast (lectura + guion + voz), Telegram y archivado reales, un episodio nuevo detectado solo en un canal vigilado, el respaldo de video completo con un episodio real.
+
+## Etapa 6 — quién dice cada parte de un podcast (2026-12-07)
+- `herramientas/voces.py` + `envivo/voces.js`: separación LOCAL y gratis en CPU (pyannote segmentation 3.0 + huella de voz WeSpeaker resnet152). Venv aparte, `C:\Users\<usuario>\voces-venv` (Python 3.13: `sherpa-onnx numpy scipy onnxruntime`), con los modelos en `voces-venv\modelos` (`segmentacion.onnx` y `wespeaker_en_voxceleb_resnet152_LM.onnx`, de las publicaciones oficiales de k2-fsa/sherpa-onnx). Otras rutas: `VOCES_PY`, `VOCES_MODELOS`. Si falta o falla, el análisis sigue sin voces.
+- Corre entre Whisper y Gemini. Queda en `voces.json` (una letra por palabra de la transcripción) y `voces/` (muestras para oír). Con invitados y conductores puestos, ese es el máximo de voces.
+- **Participantes** por episodio en el gestor (editable); los conductores se recuerdan por podcast (`data-motor/voces/podcasts.json`). La dueña oye las muestras y dice quién es cada voz; nunca se adivina. Una voz nombrada se propone en los próximos episodios de ESE podcast (parecido ≥ 0,6 y 0,15 más que la segunda), con botón «Confirmar».
+- Cada parte de una cita se puede corregir con su selector. Donde hablan encima o la voz no es clara queda «¿?»: sin nombre en lectura, guion y subtítulos.
+- Gemini recibe el texto con `[nombre]` / `[Voz A]` / `[¿?]` y puede elegir un diálogo corto como cita. Lectura y guion atribuyen a cada quien solo lo suyo. Subtítulos en diálogo: blanco para quien dice lo principal, un color por cada otra persona, nombre chico encima si está identificada, gris si no se distingue. El rótulo sigue siendo solo el podcast.
+- Episodio ya analizado: «Separar voces» en el gestor o `node envivo/voces.js <carpeta>`; usa los tramos de las citas, sin Gemini.
+- Medido: 71 min de audio en 195 s; los 10 tramos de El Pabellón en 15 s. Límites: frases de menos de ~0,7 s, risas y voces encima fallan o quedan «¿?»; el cambio de voz puede caer una palabra antes o después.
+- NO verificado: un episodio completo con voces y Gemini de punta a punta, ni reconocer una voz en otro episodio real.

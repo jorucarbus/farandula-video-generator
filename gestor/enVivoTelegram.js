@@ -7,19 +7,21 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+const VOC = require('../envivo/voces');
+
 const MAX_TARJETAS = 5;
 const recortar = (t, n) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
 
 // Nombres posibles para una cita de podcast, el más probable primero.
-const candidatos = (c, f = {}) => [...new Set([c.habla && c.habla.nombre, ...String(f.invitado || '').split(/,|&| y /i)].map(x => String(x || '').trim()).filter(Boolean))].slice(0, 3);
+const candidatos = (c, f = {}) => [...new Set([c.habla && c.habla.nombre, ...(c.dialogo || []).map(t => t.n), ...String(f.invitado || '').split(/,|&| y /i)].map(x => String(x || '').trim()).filter(Boolean))].slice(0, 3);
 
 function tarjeta(c, k, f = {}) {
-  const texto = `🗣 ${c.id} · ${Math.round(c.duracion)} s · ${recortar(String(c.tema || ''), 120)}\n«${recortar(String(c.texto || ''), f.tipo === 'podcast' ? 380 : 600)}»${c.motivo ? '\n\n' + recortar(c.motivo, 200) : ''}`;
+  const texto = `🗣 ${c.id} · ${Math.round(c.duracion)} s · ${recortar(String(c.tema || ''), 120)}\n${c.esDialogo ? recortar(VOC.textoDialogo(c.dialogo), 420) : `«${recortar(String(c.texto || ''), f.tipo === 'podcast' ? 380 : 600)}»`}${c.motivo ? '\n\n' + recortar(c.motivo, 200) : ''}`;
   const n = c.id.replace(/^cita-/, '');
   if (f.tipo === 'podcast') {
     const h = c.habla || {}, quien = candidatos(c, f);
     const cuando = require('../envivo/noticiaCita').fechaLarga(f.publicado);
-    return { texto: texto + `\n\n🕒 ${c.tiempo === 'coyuntural' ? 'Coyuntural (si ya no es reciente, se ubica en su momento)' : 'Atemporal (sin fecha en el video)'}${cuando ? `. Episodio del ${cuando}` : ''}\n👤 ${h.seguro ? `Parece que habla ${h.nombre}` : `No está claro quién habla${h.rol && h.rol !== 'no_claro' ? ` (parece ${h.rol})` : ''}`}. Escucha el clip y confírmalo al elegir.`,
+    return { texto: texto + `\n\n🕒 ${c.tiempo === 'coyuntural' ? 'Coyuntural (si ya no es reciente, se ubica en su momento)' : 'Atemporal (sin fecha en el video)'}${cuando ? `. Episodio del ${cuando}` : ''}\n👤 ${h.seguro ? `${c.esDialogo ? 'Lo principal parece decirlo' : 'Parece que habla'} ${h.nombre}` : `No está claro quién habla${h.rol && h.rol !== 'no_claro' ? ` (parece ${h.rol})` : ''}`}. Escucha el clip y confírmalo al elegir.`,
       botones: { inline_keyboard: [...quien.map((q, i) => [{ text: recortar(`🎬 Lo dijo ${q}`, 60), callback_data: `n:${k}:${n}:${i}` }]), [{ text: quien.length ? '✍️ Otra persona' : '🎬 Escribir quién habla', callback_data: `q:${k}:${n}` }, { text: 'Descartar', callback_data: `x:${k}:${n}` }]] } };
   }
   return { texto, botones: { inline_keyboard: [[{ text: '🎬 Hacer noticia', callback_data: `n:${k}:${n}` }, { text: 'Descartar', callback_data: `x:${k}:${n}` }]] } };
@@ -35,7 +37,7 @@ function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {} }) {
     const quien = `${g.nombre}${g.titulo ? ' — ' + g.titulo : ''}`, pais = g.pais === 'mexico' ? 'México' : 'Ecuador', pod = g.tipo === 'podcast', que = pod ? 'podcast' : 'en vivo', f = pod ? { ...((c && c.fuente) || {}), tipo: 'podcast' } : {};
     if (g.estado !== 'listo' || !c) return enviar('sendMessage', { text: `⚠️ El ${que} de ${quien} (${pais}) terminó sin citas (${g.estado}). Revisa el registro en la pestaña En vivos y podcasts.` });
     if (!(c.citas || []).length && pod) return enviar('sendMessage', { text: `🎙 Analicé el podcast ${quien} (${pais}): no salió ninguna cita aprovechable.` });
-    const citas = (c.citas || []).slice().sort((a, b) => (b.puntaje || 0) - (a.puntaje || 0)).slice(0, MAX_TARJETAS);
+    const citas = (pod ? VOC.decorar(dir, c.citas) : c.citas || []).slice().sort((a, b) => (b.puntaje || 0) - (a.puntaje || 0)).slice(0, MAX_TARJETAS);
     await enviar('sendMessage', { text: `${pod ? '🎙 Listo el podcast' : '📺 Terminó el en vivo de'} ${quien} (${pais})${pod && f.publicado ? `, publicado el ${require('../envivo/noticiaCita').fechaLarga(f.publicado)}` : ''}. ${c.citas.length} cita(s)${citas.length < c.citas.length ? `; te mando las ${citas.length} mejores` : ''}. Elige cuál se vuelve noticia.` });
     const k = crypto.randomBytes(3).toString('hex'); mapa()[k] = { carpeta: g.carpeta, hechas: [], ...(pod ? { quien: Object.fromEntries(citas.map(x => [x.id, candidatos(x, f)])) } : {}) }; guardar();
     for (const x of citas) {
