@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path'), { spawnSync } = require('child
 const R = require('../edl/respaldoIndice'), { etiquetarClips, RAIZ, fechaDeNombre } = require('../edl/biblioteca');
 const nombre = process.argv[2]; if (!nombre || !/^[\p{L}\p{N}_ .-]+$/u.test(nombre)) { console.error('falta la carpeta (o es inválida)'); process.exit(1); }
 const sinGemini = process.argv.includes('--sin-gemini'), leer = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
-const correr = (script, ...a) => spawnSync(script.endsWith('.py') ? 'python' : process.execPath, [path.join(__dirname, script), ...a], { stdio: 'inherit', cwd: path.join(__dirname, '..') });
+const correr = (script, ...a) => { const py = script.endsWith('.py') ? require('../herramientas/python').pyRostros() : { cmd: process.execPath, pre: [] }; return spawnSync(py.cmd, [...py.pre, path.join(__dirname, script), ...a], { stdio: 'inherit', cwd: path.join(__dirname, '..') }); };
 
 (async () => {
   if (process.env.RESPALDO_DRIVE === '0') { console.log('ÍNDICE: sin Drive (RESPALDO_DRIVE=0), no se actualiza'); return; }

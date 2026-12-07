@@ -92,7 +92,7 @@ function pistaDeRostro(serie, ancho, alto, ss, dur, inicial = null) {
 // Detección densa (8 cuadros/s) solo del tramo que se va a mostrar: mucho más fiel que las muestras de toda la biblioteca. Devuelve la serie [{ t, caras[] }] o null.
 function serieDensa(ruta, ss, dur) {
   try {
-    const p = require('child_process').spawnSync('python', [require('path').join(__dirname, '..', 'scripts', 'rostros-ventana.py'), ruta, String(ss), String(dur)], { encoding: 'utf8', timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
+    const PY = require('../herramientas/python').pyRostros(), p = require('child_process').spawnSync(PY.cmd, [...PY.pre, require('path').join(__dirname, '..', 'scripts', 'rostros-ventana.py'), ruta, String(ss), String(dur)], { encoding: 'utf8', timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
     if (p.status !== 0 || !p.stdout) return null;
     const j = JSON.parse(p.stdout.trim().split(/\r?\n/).pop()); return j.cuadros && j.cuadros.length ? j.cuadros : null;
   } catch { return null; }

@@ -148,7 +148,8 @@ function pasosDeIndice(carpeta, etiquetar, opcionalTraer) {
   return [traer, ...(etiquetar ? [node('biblioteca-etiquetar-local.js', carpeta)] : []), node('calidad-clips.js', carpeta), py('rostros-clips.py', carpeta), node('biblioteca-minis.js', carpeta), node('biblioteca-purgar.js', carpeta, '--si-no-recurrente'), { ...node('biblioteca-respaldar.js', carpeta), opcional: true }];
 }
 const node = (script, ...args) => ({ cmd: process.execPath, args: [path.join(RAIZ, 'scripts', script), ...args], titulo: `${script} ${args.join(' ')}` });
-const py = (script, ...args) => ({ cmd: 'python', args: [path.join(RAIZ, 'scripts', script), ...args], titulo: `${script} ${args.join(' ')}`, opcional: true });
+const PY = require('../herramientas/python').pyRostros; // el python con mediapipe, no el primero del PATH
+const py = (script, ...args) => ({ cmd: PY().cmd, args: [...PY().pre, path.join(RAIZ, 'scripts', script), ...args], titulo: `${script} ${args.join(' ')}`, opcional: true });
 const archivoTG = require('./archivoRutas')(app, { DM: G.DM, encolar, node, ok, mal });
 
 app.get('/api/trabajos', (req, res) => ok(res, trabajos.map(({ pasos, fases, ...t }) => ({ ...t, atras: pausaAnterior({ ...t, fases }),  etapas: (fases || []).map(f => ({ titulo: f.titulo, pausa: f.pausa || null, vacia: !f.pasos.length })), log: t.log.slice(-2500) })).reverse()));

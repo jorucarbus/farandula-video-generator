@@ -183,3 +183,10 @@ Lo aprendido (ya aplicado):
 - Al aprobar (PC y Telegram): `[GANCHO: «…»]`, `[CONTEXTO: «…»]`, `[REMATE: «…»]`; se mueven, y borrar gancho o contexto los quita. El gemelo abre con el segundo gancho si existe.
 - Medido con la cita-05 de El Pabellón (voz de prueba de Windows): clips a −17,4 LUFS, narrador a −18,4; 60,6 s en total (después se subió el mínimo de palabras).
 - NO verificado: con ElevenLabs, aprobación real por Telegram, gemelo, y la bajada real de un contexto fuera de los tramos.
+
+## Etapa 8 — encuadre vertical de los clips (2026-12-07), local y gratis
+- `herramientas/encuadre.py` (cortes de plano + rostros con BlazeFace por ventanas, para ver rostros chicos) + `envivo/encuadre.js`. Por plano: una persona (o dos que caben juntas) a pantalla completa; dos separadas en pantalla partida; varias, sin rostro seguro o alguien que se sale del recorte, a lo ancho como antes. El encuadre no se mueve dentro de un plano. `insertar-cita.js --sin-encuadre 1` lo apaga. Caché en `data-motor/encuadres/`.
+- No se elige quién habla por el movimiento de la boca: medido, es ruido con micrófono y manos delante. Con dos personas se ven las dos.
+- Medido: 4 a 10 s por clip. Mirado en El Pabellón, «Quiero saber de ti» y una pantalla partida armada a propósito (no hay material real con dos personas en un mismo plano).
+- Límite: tras una transición animada puede quedar un instante del plano siguiente con el encuadre anterior.
+- `herramientas/python.js` busca el Python que tiene mediapipe: el `python` del PATH pasó a ser 3.15 sin librerías y la detección de rostros de los videos nuevos fallaba sin avisar.

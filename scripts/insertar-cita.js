@@ -4,7 +4,7 @@
 // Uso: node scripts/insertar-cita.js --guion noticias/<n>/guion.json --palabras noticias/<n>/palabras.json --video renders/<n>.mp4
 // Si el video ya tiene la cita (marca <video>.cita.json con el mismo tamaño) no hace nada.
 const fs = require('fs'), path = require('path'), { execFileSync, spawnSync } = require('child_process');
-const NC = require('../envivo/noticiaCita'), { tramo } = require('../envivo/recortar'), PC = require('../envivo/partesCita'), { palabrasDeGuion } = require('../edl/tiemposPalabras');
+const NC = require('../envivo/noticiaCita'), { tramo } = require('../envivo/recortar'), PC = require('../envivo/partesCita'), ENC = require('../envivo/encuadre'), { palabrasDeGuion } = require('../edl/tiemposPalabras');
 const RAIZ = path.join(__dirname, '..');
 const arg = n => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] : null; };
 const FFMPEG = process.env.FFMPEG_GRABAR || 'ffmpeg';
@@ -50,14 +50,17 @@ try {
       try { const r = spawnSync(FFMPEG, NC.argsCropdetect(p.grabacion, desde, t.dura, podcast ? 17 : 24), { encoding: 'utf8', timeout: 120000, windowsHide: true }); bordes[p.grabacion] = NC.recorteDeBordes(r.stderr, dim[0], dim[1], podcast ? 0.7 : undefined); if (bordes[p.grabacion]) console.log(`  bordes negros quitados: ${bordes[p.grabacion]}`); } catch { /* sin recorte */ }
     }
     const recorte = bordes[p.grabacion], c = recorte && recorte.match(/crop=(\d+):(\d+)/), ass = `${p.tipo}-${k}.ass`;
+    // vertical a pantalla completa, plano por plano; sin detección segura, a lo ancho como siempre
+    const dimV = c ? [Number(c[1]), Number(c[2])] : dim, visto = !arg('--sin-encuadre') && dimV ? ENC.mirar(p.grabacion, desde, t.dura, { recorte: recorte || '' }) : null, planos = visto && ENC.planear(visto);
+    if (planos) console.log(`  encuadre: ${planos.map(x => `${x.modo} ${((x.b - x.a) / 30).toFixed(1)} s`).join(' · ')}`);
     const pal = (tr.palabras || []).filter(w => w.s >= p.t0 - 0.25 && w.e <= p.t1 + 0.25 && (w.s + w.e) / 2 > p.t0 && (w.s + w.e) / 2 < p.t1);
-    fs.writeFileSync(path.join(tmp, ass), NC.assCita(NC.pintarVoces(NC.bloquesCita(pal, t.desde), g.cita.persona), { rotulo: NC.rotuloDe(fuente, g.cita.persona), dura: t.dura, margen: NC.margenSubtitulos(...(c ? [Number(c[1]), Number(c[2])] : dim || [])) }));
+    fs.writeFileSync(path.join(tmp, ass), NC.assCita(NC.pintarVoces(NC.bloquesCita(pal, t.desde), g.cita.persona), { rotulo: NC.rotuloDe(fuente, g.cita.persona), dura: t.dura, rotuloY: planos && planos.some(x => x.modo !== 'ancho') ? 170 : 250, margen: planos ? ENC.margen(planos, NC.margenSubtitulos(...dimV)) : NC.margenSubtitulos(...(dimV || [])) }));
     const suena = lufs(['-ss', String(desde), '-t', String(t.dura), '-i', p.grabacion]);
     console.log(`${p.tipo.toUpperCase()} ${cita.id}: ${t.dura.toFixed(1)} s del ${podcast ? 'podcast' : 'en vivo'}, entra a los ${p.tc.toFixed(2)} s de la narración${p.motivo ? ` (${p.motivo})` : ''}`);
-    return { tipo: p.tipo, grabacion: path.resolve(p.grabacion), tc: p.tc, desde, dura: t.dura, ass, recorte, ganancia: suena === null ? 0 : Math.max(-20, Math.min(20, nivel - suena)) };
+    return { tipo: p.tipo, grabacion: path.resolve(p.grabacion), tc: p.tc, desde, dura: t.dura, ass, recorte, planos, dim: dimV, ganancia: suena === null ? 0 : Math.max(-20, Math.min(20, nivel - suena)) };
   });
   if (fin === null) fin = Number(ffprobe(video, 'format=duration', null));
-  execFileSync(FFMPEG, NC.argsEmpalmeVarios({ narrado: path.resolve(video), clips, fin, fontsdir: path.relative(tmp, path.join(RAIZ, 'assets', 'fuentes')), salida }), { cwd: tmp, stdio: ['ignore', 'inherit', 'inherit'], timeout: 1800000, windowsHide: true });
+  execFileSync(FFMPEG, NC.argsEmpalmeVarios({ componer: (x, k) => (x.planos ? ENC.filtros(x, k) : null), narrado: path.resolve(video), clips, fin, fontsdir: path.relative(tmp, path.join(RAIZ, 'assets', 'fuentes')), salida }), { cwd: tmp, stdio: ['ignore', 'inherit', 'inherit'], timeout: 1800000, windowsHide: true });
   fs.copyFileSync(salida, video);
   fs.writeFileSync(marca, JSON.stringify({ tam: fs.statSync(video).size, cita: cita.id, clips: clips.map(c => ({ tipo: c.tipo, tc: c.tc, dura: c.dura })), fecha: new Date().toISOString() }, null, 1));
   // ya se usó: el archivador puede guardar la grabación en Telegram cuando la dueña lo pida

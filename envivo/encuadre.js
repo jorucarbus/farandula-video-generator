@@ -1,0 +1,88 @@
+// Encuadre vertical 9:16 de un trozo de podcast o en vivo, todo local y gratis (herramientas/encuadre.py: cortes de plano y rostros).
+// Cada plano decide su modo y lo mantiene quieto hasta el siguiente corte:
+//   'uno'   → pantalla completa con la persona centrada (o dos que caben juntas)
+//   'dos'   → pantalla partida arriba/abajo, cuando hay dos personas separadas
+//   'ancho' → como siempre (a lo ancho sobre su fondo desenfocado): varias personas, sin rostro seguro o rostro que se sale del recorte
+// No se adivina quién habla por el movimiento de la boca (medido: es ruido con micrófono y manos delante): con dos personas se ven las dos.
+const fs = require('fs'), path = require('path'), crypto = require('crypto'), { spawnSync } = require('child_process');
+const med = a => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; }, pct = (a, q) => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * q))];
+
+// Rostros que siguen en el mismo sitio en al menos la mitad de las muestras del plano (una mano o un dibujo que parece cara dura poco).
+function personasDePlano(muestras) {
+  const g = [];
+  muestras.forEach((m, i) => { for (const c of m.caras) { const q = g.find(x => !x.vistos.has(i) && Math.abs(x.u.cx - c.cx) < Math.max(0.06, c.w) && Math.abs(x.u.cy - c.cy) < Math.max(0.1, c.h)); if (q) { q.c.push(c); q.u = c; q.vistos.add(i); } else g.push({ c: [c], u: c, vistos: new Set([i]) }); } });
+  return g.filter(x => x.c.length >= Math.max(1, muestras.length * 0.5) && med(x.c.map(c => c.p)) >= 0.7 && med(x.c.map(c => c.h)) >= 0.045)
+    .map(x => ({ cx: med(x.c.map(c => c.cx)), cy: med(x.c.map(c => c.cy)), w: med(x.c.map(c => c.w)), h: med(x.c.map(c => c.h)), x0: pct(x.c.map(c => c.cx - c.w / 2), 0.05), x1: pct(x.c.map(c => c.cx + c.w / 2), 0.95) })).sort((a, b) => a.cx - b.cx);
+}
+
+const limitar = (x, a, b) => Math.max(a, Math.min(b, x));
+// datos del detector → [{ a, b (cuadros), modo, cajas: [{x, y, w, h} 0-1], cara: {y0, y1} en la salida 0-1 }]
+function planear(d) {
+  const R = d.ancho / d.alto, out = [];
+  d.cortes.forEach((a, i) => {
+    const b = d.cortes[i + 1] ?? d.n, P = personasDePlano(d.muestras.filter(m => m.f >= a && m.f < b)), W = Math.min(1, 9 / 16 / R); let q = { a, b, modo: 'ancho', cajas: [] };
+    if (R <= 0.7) q = { a, b, modo: 'ancho', cajas: [] }; // ya es vertical: llena la pantalla sin recortar
+    else if (P.length) {
+      const x0 = Math.min(...P.map(p => p.x0)), x1 = Math.max(...P.map(p => p.x1));
+      if (x1 - x0 <= W * (P.length === 1 ? 0.92 : 0.86) && P.length <= 3) { const x = limitar((P.length === 1 ? P[0].cx : (x0 + x1) / 2) - W / 2, 0, 1 - W), xx = limitar(x, Math.max(0, x1 - W + 0.01), Math.max(0, x0 - 0.01)); q = { a, b, modo: 'uno', cajas: [{ x: limitar(xx, 0, 1 - W), y: 0, w: W, h: 1 }], cara: { y0: Math.min(...P.map(p => p.cy - p.h * 0.8)), y1: Math.max(...P.map(p => p.cy + p.h * 0.55)) } }; }
+      else if (P.length === 2) {
+        const sep = P[1].cx - P[0].cx, h = Math.min(1, (sep * 0.96) * R * 8 / 9), w = h * 9 / 8 / R; // medias pantallas de 1080x960 que no se pisan
+        if (h >= Math.max(...P.map(p => p.h)) * 2.2 && P.every(p => p.x1 - p.x0 <= w * 0.9)) q = { a, b, modo: 'dos', cajas: P.map(p => ({ x: limitar(p.cx - w / 2, 0, 1 - w), y: limitar(p.cy - h * 0.42, 0, 1 - h), w, h })) };
+      }
+    }
+    out.push(q);
+  });
+  return out;
+}
+
+const r2 = x => 2 * Math.round(x / 2);
+// Filtros de ffmpeg: de la entrada [k:v] al cuadro vertical [b<k>]. ancho/alto = medidas del video ya recortado de bordes.
+function filtros(c, k, { fps = 30 } = {}) {
+  const { planos, dim: [W, H] } = c, f = [], n = planos.length, crop = q => `crop=${r2(q.w * W)}:${r2(q.h * H)}:${r2(q.x * W)}:${r2(q.y * H)}`;
+  f.push(`[${k + 1}:v]setpts=PTS-STARTPTS${c.recorte ? ',' + c.recorte : ''},fps=${fps},setsar=1${n > 1 ? `,split=${n}` : ''}${planos.map((_, i) => `[s${k}_${i}]`).join('')}`);
+  planos.forEach((p, i) => {
+    const e = `[s${k}_${i}]trim=start_frame=${p.a}${i < n - 1 ? `:end_frame=${p.b}` : ''},setpts=PTS-STARTPTS`, o = `[t${k}_${i}]`, id = `${k}_${i}`, listo = 'setsar=1,format=yuv420p';
+    if (p.modo === 'uno') f.push(`${e},${crop(p.cajas[0])},scale=1080:1920:flags=lanczos,${listo}${o}`);
+    else if (p.modo === 'dos') f.push(`${e},split[u${id}][w${id}]`, `[u${id}]${crop(p.cajas[0])},scale=1080:960:flags=lanczos[x${id}]`, `[w${id}]${crop(p.cajas[1])},scale=1080:960:flags=lanczos[y${id}]`, `[x${id}][y${id}]vstack,drawbox=0:956:1080:8:white:fill,${listo}${o}`);
+    else f.push(`${e},split[u${id}][w${id}]`, `[u${id}]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:4,eq=brightness=-0.14[x${id}]`, `[w${id}]scale=1080:1920:force_original_aspect_ratio=decrease[y${id}]`, `[x${id}][y${id}]overlay=(W-w)/2:max(0\\,(H-h)/2-140),${listo}${o}`);
+  });
+  f.push(n > 1 ? `${planos.map((_, i) => `[t${k}_${i}]`).join('')}concat=n=${n}:v=1:a=0[b${k}]` : `[t${k}_0]null[b${k}]`);
+  return f;
+}
+
+// Subtítulos: un solo lugar para todo el clip, debajo del rostro más bajo; en pantalla partida, sobre la línea del medio.
+function margen(planos, siAncho) {
+  const uno = planos.filter(p => p.modo === 'uno'); if (!uno.length && !planos.some(p => p.modo === 'dos')) return siAncho;
+  const bajo = Math.max(0, ...uno.map(p => p.cara.y1)) * 1920;
+  return Math.round(limitar(1920 - bajo - 260, 380, 480)); // igual en los tres clips salvo rostro muy abajo
+}
+
+// Mira el trozo (con caché: no repite trabajo). null si no se pudo: el clip va a lo ancho como siempre.
+function mirar(video, desde, dura, { recorte = '', cache = path.join(__dirname, '..', 'data-motor', 'encuadres') } = {}) {
+  try {
+    const st = fs.statSync(video), f = path.join(cache, crypto.createHash('sha1').update([path.resolve(video), st.size, desde, dura, recorte, 1].join('|')).digest('hex').slice(0, 16) + '.json');
+    if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
+    const { cmd, pre } = require('../herramientas/python').pyRostros(), r = spawnSync(cmd, [...pre, path.join(__dirname, '..', 'herramientas', 'encuadre.py'), video, String(desde), String(dura), recorte || ''], { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true, timeout: 600000 });
+    const d = JSON.parse(r.stdout); if (!d.n) return null;
+    fs.mkdirSync(cache, { recursive: true }); fs.writeFileSync(f, JSON.stringify(d)); return d;
+  } catch { return null; }
+}
+
+// Capturas clave: los mejores trozos de hasta `max` s (dentro de un solo plano) para usar como toma, con su cuadro más nítido.
+// Se descartan los oscuros, borrosos frente al resto, sin rostro seguro (salvo sinRostro) y los pegados a un corte o transición.
+// No mide ojos cerrados: el detector local no lo distingue.
+function trozos(d, { max = 2.9, min = 1.2, sinRostro = false } = {}) {
+  const nit = med(d.muestras.map(m => m.nitidez)), fps = d.fps || 30, out = [], G = 4;
+  for (const p of planear(d)) {
+    const L = Math.round(max * fps); if (p.modo === 'ancho' && !sinRostro) continue;
+    for (let a = p.a + G; a + min * fps <= p.b - G; a += L) {
+      const b = Math.min(a + L, p.b - G), m = d.muestras.filter(x => x.f >= a && x.f < b && x.luz > 28 && x.luz < 235 && x.nitidez > Math.max(12, nit * 0.3) && (sinRostro || x.caras.some(c => c.p >= 0.8)));
+      if (m.length < 2 || m.length < d.muestras.filter(x => x.f >= a && x.f < b).length * 0.7) continue;
+      const cara = x => Math.max(0, ...x.caras.filter(c => c.p >= 0.8).map(c => c.h * c.p)), mejor = m.reduce((q, x) => (cara(x) * 3 + x.nitidez / (nit * 4 || 1) > cara(q) * 3 + q.nitidez / (nit * 4 || 1) ? x : q));
+      out.push({ desde: +(a / fps).toFixed(2), dura: +((b - a) / fps).toFixed(2), cuadro: +(mejor.f / fps).toFixed(2), modo: p.modo, plano: { ...p, a: 0, b: b - a }, puntos: +(cara(mejor) * 3 + (b - a) / L).toFixed(2) });
+    }
+  }
+  return out;
+}
+
+module.exports = { trozos, mirar, planear, filtros, margen, personasDePlano };

@@ -170,12 +170,12 @@ function pintarVoces(bloques, persona = '') {
   return bloques.map(b => ({ ...b, color: !b.v || b.v === '-' ? '&H00C8C8C8&' : color(b.n || b.v), nombre: b.n || '' }));
 }
 
-function assCita(bloques, { rotulo = 'EN VIVO', dura = 10, fuente = 'Outfit', margen = 560 } = {}) {
+function assCita(bloques, { rotulo = 'EN VIVO', dura = 10, fuente = 'Outfit', margen = 560, rotuloY = 250 } = {}) {
   if (margen > 400 && bloques.some(b => b.nombre)) margen -= 70; // la línea del nombre no se pega al video
   return ['[Script Info]', 'ScriptType: v4.00+', 'PlayResX: 1080', 'PlayResY: 1920', 'WrapStyle: 0', '',
     '[V4+ Styles]', 'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     `Style: Sub,${fuente},84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,6,2,2,90,90,${margen},1`,
-    `Style: Rotulo,${fuente},50,&H00FFFFFF,&H00FFFFFF,&H003F17E5,&H003F17E5,1,0,0,0,100,100,0,0,3,14,0,8,90,90,250,1`, '',
+    `Style: Rotulo,${fuente},50,&H00FFFFFF,&H00FFFFFF,&H003F17E5,&H003F17E5,1,0,0,0,100,100,0,0,3,14,0,8,90,90,${rotuloY},1`, '',
     '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
     `Dialogue: 1,${tiempoASS(0)},${tiempoASS(dura)},Rotulo,,0,0,0,,${limpiarASS(rotulo.toUpperCase())}`,
     ...bloques.map(b => `Dialogue: 0,${tiempoASS(b.t0)},${tiempoASS(b.t1)},Sub,,0,0,0,,${b.nombre ? `{\\fs46\\c${b.color}}${limpiarASS(b.nombre.toUpperCase())}\\N{\\fs84}` : ''}${b.color ? `{\\c${b.color}}` : ''}${limpiarASS(b.texto.toUpperCase())}`)].join('\n') + '\n';
