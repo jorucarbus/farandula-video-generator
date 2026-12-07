@@ -146,6 +146,7 @@ const log = (...a) => console.log(...a);
     if ((rev.cambios || []).length) { const rev2 = await require('../revisionGuion').revisar(script, base); script = rev2.guion; rev.cambios = [...rev.cambios, ...(rev2.cambios || [])]; log(`  segunda pasada de revisión: ${(rev2.cambios || []).length} cambio(s)`); }
     // 3c-bis) aviso de tiempo (SIN llamadas extra): cuánto durará la voz según la calibración. Si el guion sale largo, la lección está en largos.js (se pide menos desde el primer pase).
     { const DU = require('../edl/duracionEstimada'), est = DU.estimar(script); log(`Duración estimada de la voz: ${est.toFixed(0)} s (tope del video ${DU.LIMITE_VIDEO} s)${est > DU.LIMITE_VIDEO - DU.COLA ? ' ⚠ pasa el tope: el video respetará la narración completa' : ''}`); }
+    if (citaPedido && citaPedido.momento) { const m = require('../envivo/noticiaCita').asegurarMomento(script, citaPedido); if (m.cambiado) { script = m.script; log(`  Cita coyuntural: el guion no la ubicaba; se agregó «${citaPedido.momento}»`); } }
     if (citaPedido) { const ad = require('../envivo/noticiaCita').asegurarDosPuntos(script, { texto: citaPedido.texto || '' }); if (ad.cambiado) { script = ad.script; log(`  Cita: el guion no la presentaba con ':'; se agregó «así lo contó:» (${ad.motivo})`); } }
     const final = pauta.problemas(script, lectura.hechos, base, { maxPalabras, corto });
     // 3d) frases con rol y hechos para el director

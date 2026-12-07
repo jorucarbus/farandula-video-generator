@@ -70,24 +70,45 @@ test('quién habla: solo nombres que estén en los datos del episodio; la duda q
   assert.equal(C.confirmarHabla({ rol: 'invitado', quien: 'Pedro' }, d).seguro, false); assert.equal(C.confirmarHabla({ rol: 'no_claro', quien: 'Gina López' }, d).seguro, false);
   assert.equal(C.confirmarHabla({ rol: 'invitado', quien: '' }, { invitado: 'Gina' }).nombre, 'Gina'); assert.equal(C.confirmarHabla({ rol: 'invitado', quien: '' }, { invitado: 'Gina y Ana' }).seguro, false);
   assert.deepEqual(C.confirmarHabla({ rol: 'invitado', quien: 'Gina López' }, d, 'dicen que Gina está con él por interés'), { rol: 'no_claro', nombre: '', seguro: false });
-  assert.match(C.PROMPT_PODCAST, /"no_claro"/); assert.match(C.PROMPT_PODCAST, /"rol": "invitado", "quien"/); assert.match(C.PROMPT_PODCAST, /episodio de podcast/); assert.match(C.PROMPT_PODCAST, /7\. Máximo \{MAX\}/);
+  assert.match(C.PROMPT_PODCAST, /"no_claro"/); assert.match(C.PROMPT_PODCAST, /"quien": "...", "tiempo": "atemporal", "momento"/); assert.match(C.PROMPT_PODCAST, /episodio de podcast/); assert.match(C.PROMPT_PODCAST, /8\. Máximo \{MAX\}/);
 });
 
-test('textos: podcast con fecha y programa, en vivo como siempre', () => {
+test('textos: cita atemporal sin fecha; coyuntural vieja se ubica; coyuntural reciente no', () => {
   const f = { tipo: 'podcast', nombre: 'Quiero saber de ti', titulo: 'Gina', publicado: '2026-11-01' }, t = NC.textoFuente({ fuente: f, palabras: [{ w: 'hola', s: 1, e: 2 }] }, { t0: 1, t1: 2 }, { persona: 'Gina López' });
-  assert.match(t, /publicado el 1 de noviembre de 2026/); assert.match(t, /« » lo dijo Gina López/); assert.match(t, /«hola»/);
-  const i = NC.instruccionCita({ texto: 'x' }, 'Gina', f); assert.match(i, /en el podcast Quiero saber de ti/); assert.match(i, /No digas que fue hoy/); assert.doesNotMatch(i, /su en vivo/);
+  const ahora = Date.parse('2027-03-01'), pal = { fuente: f, palabras: [] }, ate = { texto: 'x', t0: 1, t1: 2, tiempo: 'atemporal' }, coy = { ...ate, tiempo: 'coyuntural' };
+  for (const x of [NC.textoFuente(pal, ate, { ahora }), NC.instruccionCita(ate, 'Gina', f, ahora), NC.textoFuente(pal, coy, { ahora: Date.parse('2026-11-05') }), t]) { assert.doesNotMatch(x, /noviembre|2026/); assert.match(x, /No menciones cuándo/); assert.match(x, /No inventes actualidad/); }
+  for (const x of [NC.textoFuente(pal, coy, { ahora }), NC.instruccionCita(coy, 'Gina', f, ahora)]) { assert.match(x, /noviembre de 2026/); assert.match(x, /OBLIGATORIO ubicarla UNA vez/); assert.match(x, /No inventes actualidad/); assert.doesNotMatch(x, /No menciones cuándo/); }
+  assert.match(t, /« » lo dijo Gina López/); assert.match(t, /«hola»/);
+  const i = NC.instruccionCita({ texto: 'x' }, 'Gina', f); assert.match(i, /en el podcast Quiero saber de ti/); assert.doesNotMatch(i, /su en vivo/);
   assert.equal(NC.rotuloDe(f, 'Gina'), 'PODCAST · Quiero saber de ti'); assert.equal(NC.rotuloDe({ nombre: 'Dalia' }, ''), 'EN VIVO · Dalia');
+});
+
+test('coyuntural vieja: si el guion no la ubica se agrega; si ya lo hace o es atemporal no se toca', () => {
+  const f = { tipo: 'podcast', nombre: 'Quiero saber de ti', publicado: '2026-11-01' }, ahora = Date.parse('2027-03-01'), c = { tiempo: 'coyuntural', momento: 'cuando esperaba a su bebé' };
+  assert.equal(NC.momentoDe({ tiempo: 'atemporal' }, f, ahora), ''); assert.equal(NC.momentoDe(c, f, Date.parse('2026-11-05')), ''); assert.equal(NC.momentoDe({ tiempo: 'coyuntural' }, f, ahora), 'en noviembre de 2026');
+  const x = { momento: NC.momentoDe(c, f, ahora), podcast: f.nombre }, A = s => NC.asegurarMomento(s, x).script;
+  assert.equal(A('Gina habló en el podcast Quiero saber de ti para frenar todo. Fin.'), 'Gina habló en el podcast Quiero saber de ti, cuando esperaba a su bebé, para frenar todo. Fin.');
+  assert.equal(A('Lo dijo en Quiero Saber de Ti: Y siguió.'), 'Lo dijo en Quiero Saber de Ti, cuando esperaba a su bebé: Y siguió.');
+  assert.equal(A('Gina explotó. Lo dijo así: Y siguió.'), 'Gina explotó. Fue cuando esperaba a su bebé. Lo dijo así: Y siguió.');
+  for (const s of ['Cuando recién empezaba, Gina habló.', 'En ese entonces Gina habló.', 'Era noviembre de 2026.']) assert.equal(A(s), s);
+  assert.equal(NC.asegurarMomento('Hola.', { momento: '', podcast: 'x' }).script, 'Hola.');
+  assert.equal(C.limpiarMomento('Cuando recién se separaba de Juan.', ' dejo a juan '), 'cuando recién se separaba de Juan'); assert.equal(C.limpiarMomento('cuando salía con Pedro', ' juan '), ''); assert.equal(C.limpiarMomento('en 2020', ''), '');
+});
+
+test('extraerCitas guarda el tipo de cita del podcast; sin dato es atemporal', async () => {
+  const palabras = 'uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho diecinueve veinte'.split(' ').map((w, i) => ({ w, s: i, e: i + 0.5 }));
+  const r = await C.extraerCitas({ palabras }, { podcast: {}, llamar: async () => [{ cita: 'uno dos tres cuatro cinco', aprox: '0:00', tiempo: 'coyuntural', puntaje: 9 }, { cita: 'once doce trece catorce quince', aprox: '0:10', puntaje: 8 }] });
+  assert.deepEqual(r.citas.map(c => c.tiempo), ['coyuntural', 'atemporal']);
 });
 
 test('Telegram: el botón confirma quién habla; «otra persona» se responde con el nombre', async () => {
   const DM = tmp(), dir = path.join(DM, 'en-vivos', 'p1'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'citas.json'), JSON.stringify({ fuente: { tipo: 'podcast', publicado: '2026-11-01' }, citas: [{ id: 'cita-01', texto: 'uno', duracion: 8, puntaje: 9, habla: { rol: 'invitado', nombre: 'Gina', seguro: true } }, { id: 'cita-02', texto: 'dos', duracion: 8, puntaje: 5, habla: { rol: 'no_claro', nombre: '', seguro: false } }] }));
+  fs.writeFileSync(path.join(dir, 'citas.json'), JSON.stringify({ fuente: { tipo: 'podcast', publicado: '2026-11-01' }, citas: [{ id: 'cita-01', texto: 'uno', tiempo: 'coyuntural', duracion: 8, puntaje: 9, habla: { rol: 'invitado', nombre: 'Gina', seguro: true } }, { id: 'cita-02', texto: 'dos', duracion: 8, puntaje: 5, habla: { rol: 'no_claro', nombre: '', seguro: false } }] }));
   const st = {}, env = [], pedidos = [], resp = async () => {};
   const av = crearAvisos({ DM, estado: () => st, guardar: () => {}, enviar: async (m, c) => { env.push({ m, c }); return { message_id: env.length }; }, accion: async (u, b) => { pedidos.push(b); return { id: 1, canales: ['A'] }; } });
   await av.avisar({ tipo: 'podcast', carpeta: 'p1', nombre: 'Pod', pais: 'ecuador', estado: 'listo' });
   assert.match(env[0].c.text, /podcast Pod.*publicado el 1 de noviembre/); const b1 = env[1].c.reply_markup.inline_keyboard, b2 = env[2].c.reply_markup.inline_keyboard;
-  assert.equal(b1[0][0].text, '🎬 Lo dijo Gina'); assert.match(env[2].c.text, /No está claro quién habla/); assert.equal(b2.length, 1);
+  assert.equal(b1[0][0].text, '🎬 Lo dijo Gina'); assert.match(env[2].c.text, /No está claro quién habla/); assert.equal(b2.length, 1); assert.match(env[1].c.text, /Coyuntural/); assert.match(env[2].c.text, /Atemporal.*Episodio del 1 de noviembre de 2026/);
   const tocar = (b, id) => { const p = b.callback_data.split(':'); return av.alBoton(p[0], p, { message: { message_id: id } }, resp); };
   await tocar(b1[0][0], 2); assert.deepEqual(pedidos[0], { envivo: 'p1', cita: 'cita-01', persona: 'Gina' });
   await tocar(b2[0][0], 3); assert.equal(pedidos.length, 1); const preg = env.length; assert.ok(env[preg - 1].c.reply_markup.force_reply);

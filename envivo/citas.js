@@ -99,7 +99,13 @@ const PROMPT_PODCAST = PROMPT.replace('transcripción automática de un en vivo'
    Ante cualquier duda pon "no_claro": atribuirle a alguien una frase ajena es el peor error.
    Ojo: si la frase habla de la persona en tercera persona o la trata de "tú" ("dicen que Gina está con él"), la dice OTRO.
    La cita debe ser de UNA sola persona: no mezcles la pregunta de uno con la respuesta de otro.
-7. Máximo`).replace('"puntaje": 8}]', '"rol": "invitado", "quien": "...", "puntaje": 8}]');
+7. "tiempo": "atemporal" si da igual cuándo lo dijo (anécdota, chiste, confesión, historia de vida, forma de ser), o "coyuntural" si
+   opina sobre un hecho, pelea, pareja, elección o situación de ESE momento y hoy se entendería distinto.
+   Contar algo que le pasó (cómo reaccionó su familia, cómo conoció a su pareja, cómo la cambió ser madre) es "atemporal" aunque nombre a
+   su pareja o un embarazo. Responder a una polémica o anunciar una decisión de ese momento es "coyuntural". Ante la duda, "atemporal".
+   "momento": solo si es coyuntural, qué vivía la persona entonces, de 3 a 10 palabras en pasado y tercera persona, empezando con "cuando"
+   ("cuando recién se separaba de Juan", "cuando esperaba a su primer hijo"), SOLO con datos del episodio; si no hay, "".
+8. Máximo`).replace('"puntaje": 8}]', '"rol": "invitado", "quien": "...", "tiempo": "atemporal", "momento": "", "puntaje": 8}]');
 
 const plano = t => ' ' + String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ]+/g, ' ').trim() + ' ';
 // { rol, nombre, seguro }: es una SUGERENCIA (el modelo solo lee texto y se equivoca); al pedir la noticia siempre se confirma quién habla. El nombre solo vale si aparece en el invitado que escribió la dueña, en el título o en la descripción (nunca
@@ -112,6 +118,13 @@ function confirmarHabla(p, { invitado = '', titulo = '', descripcion = '' } = {}
   const seNombra = nombre && plano(nombre).trim().split(' ').some(w => w.length >= 4 && plano(texto).includes(` ${w} `));
   if (seNombra) return { rol: 'no_claro', nombre: '', seguro: false };
   return { rol, nombre, seguro: Boolean(rol !== 'no_claro' && nombre) };
+}
+
+// «cuando esperaba a su bebé»: corto, sin cifras, y con nombres propios que de verdad salgan en el episodio. Si no cumple, ''.
+function limpiarMomento(m, fuente) {
+  const t = String(m || '').replace(/\s+/g, ' ').replace(/[.,;:]+$/, '').trim().replace(/^C/, 'c');
+  if (!/^cuando /.test(t) || t.split(' ').length > 12 || /[\d.:;?!«»"]/.test(t)) return '';
+  return (t.match(/\p{Lu}[\p{L}]+/gu) || []).every(n => fuente.includes(plano(n))) ? t : '';
 }
 
 const llamarGemini = (prompt, texto) => { const g = require('../gemini'); return g.llamarJSON(prompt, texto, g.TAREAS.citasEnVivo || g.TAREAS.citas); };
@@ -128,6 +141,7 @@ async function extraerCitas(transcripcion, { max = 10, nombre = '', pais = '', m
     const r = await llamar((podcast ? PROMPT_PODCAST : PROMPT).replace('{MAX}', String(max)), texto);
     if (Array.isArray(r)) propuestas.push(...r);
   }
+  const todo = podcast ? plano([podcast.invitado, podcast.titulo, podcast.descripcion, ...palabras.map(p => p.w)].join(' ')) : '';
   const citas = [], descartadas = [];
   for (const p of propuestas) {
     const u = ubicarCita(p.cita || '', palabras, { cerca: aSegundos(p.aprox) });
@@ -137,7 +151,7 @@ async function extraerCitas(transcripcion, { max = 10, nombre = '', pais = '', m
     if (citas.some(c => u.t0 < c.t1 && c.t0 < u.t1)) { descartadas.push({ cita: p.cita, motivo: 'se solapa con otra' }); continue; }
     citas.push({ texto: u.texto, t0: u.t0, t1: u.t1, duracion: +(u.t1 - u.t0).toFixed(2), libreAntes: u.libreAntes, libreDespues: u.libreDespues, tema: String(p.tema || '').trim(),
       motivo: String(p.motivo || '').trim(), personas: Array.isArray(p.personas) ? p.personas.filter(Boolean) : [],
-      ...(podcast ? { habla: confirmarHabla(p, podcast, u.texto) } : {}), puntaje: Number(p.puntaje) || 0, literal: u.literal, textoModelo: p.cita });
+      ...(podcast ? { tiempo: p.tiempo === 'coyuntural' ? 'coyuntural' : 'atemporal', momento: p.tiempo === 'coyuntural' ? limpiarMomento(p.momento, todo) : '', habla: confirmarHabla(p, podcast, u.texto) } : {}), puntaje: Number(p.puntaje) || 0, literal: u.literal, textoModelo: p.cita });
   }
   citas.sort((a, b) => b.puntaje - a.puntaje || a.t0 - b.t0);
   const top = citas.slice(0, max).map((c, i) => ({ id: `cita-${String(i + 1).padStart(2, '0')}`, ...c }));
@@ -145,4 +159,4 @@ async function extraerCitas(transcripcion, { max = 10, nombre = '', pais = '', m
   return { citas: top, descartadas };
 }
 
-module.exports = { extraerCitas, ubicarCita, inicioReal, finReal, bloquesDeTexto, textoConMarcas, ventanas, mmss, aSegundos, PROMPT, PROMPT_PODCAST, confirmarHabla };
+module.exports = { extraerCitas, ubicarCita, inicioReal, finReal, bloquesDeTexto, textoConMarcas, ventanas, mmss, aSegundos, PROMPT, PROMPT_PODCAST, confirmarHabla, limpiarMomento };

@@ -15,11 +15,33 @@ const contenido = t => new Set(norm(t).split(/\s+/).filter(w => w.length > 3 && 
 const MESES = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
 const fechaLarga = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${Number(m[3])} de ${MESES[m[2] - 1]} de ${m[1]}` : ''; };
 const esPodcast = f => Boolean(f && f.tipo === 'podcast');
+// Podcast: la fecha del episodio NO se cuenta por defecto (decisión de la dueña: una anécdota o un chiste valen igual hoy). Solo si la cita es
+// coyuntural y el episodio ya no es reciente se ubica en su momento. Devuelve 'sin fecha' o 'ubicar'.
+const DIAS_RECIENTE = 14;
+const temporalidad = (cita, f, ahora = Date.now()) => (cita.tiempo === 'coyuntural' && fechaLarga(f.publicado) && ahora - Date.parse(f.publicado) > DIAS_RECIENTE * 864e5 ? 'ubicar' : 'sin fecha');
+const mesAnio = iso => fechaLarga(iso).replace(/^\d+ de /, '');
+const SIN_ACTUALIDAD = 'No inventes actualidad: nada de "hoy", "ayer", "recién", "acaba de decir", "última hora" ni "en vivo".';
+// Lo que ubica una cita coyuntural vieja: «cuando esperaba a su bebé» (del análisis) o «en noviembre de 2026». '' si no hace falta.
+const momentoDe = (cita, f, ahora) => (esPodcast(f) && temporalidad(cita, f, ahora) === 'ubicar' ? cita.momento || `en ${mesAnio(f.publicado)}` : '');
+// El guionista suele ignorar la orden de ubicarla: si el guion no lo hace, se agrega junto al nombre del podcast (o como frase antes de la
+// que presenta la cita). Corre antes de la voz y de la aprobación, sin costo.
+function asegurarMomento(script, { momento, podcast }) {
+  const s = String(script || ''); if (!momento) return { script: s, cambiado: false };
+  const ubicada = new RegExp(`\\b(en (ese|aquel) (entonces|momento|tiempo)|por (entonces|esos días|esas fechas)|en (esa|aquella) época|cuando (recién|apenas|todavía|aún|acababa|estaba|esperaba|vivía|atravesaba|enfrentaba)|(${MESES.join('|')}) (de|del) \\d{4})(?![\\p{L}])`, 'iu');
+  if (ubicada.test(s) || s.toLowerCase().includes(momento.toLowerCase())) return { script: s, cambiado: false };
+  const i = podcast ? s.toLowerCase().indexOf(podcast.toLowerCase()) : -1;
+  if (i >= 0) { let k = i + podcast.length; if (/["»”]/.test(s[k] || '')) k++; return { script: `${s.slice(0, k)}, ${momento}${/^\s+\S/.test(s.slice(k)) ? ',' : ''}${s.slice(k)}`, cambiado: true }; }
+  const fr = s.match(/[^.!?:…]+[.!?:…]+["»”]?\s*|[^.!?:…]+$/g) || [], d = fr.findIndex(x => /:\s*$/.test(x)), p = d >= 0 ? d : Math.min(1, fr.length);
+  return { script: [...fr.slice(0, p).map(x => x.trim()), `Fue ${momento}.`, ...fr.slice(p).map(x => x.trim())].join(' '), cambiado: true };
+}
+const reglaTiempo = (cita, f, ahora) => (temporalidad(cita, f, ahora) === 'ubicar'
+  ? `Es una opinión de ese momento (${mesAnio(f.publicado)}): OBLIGATORIO ubicarla UNA vez, en la primera mitad, con una frase corta y natural que empiece con "cuando" o "en ese entonces" y use solo el contexto de la fuente (${cita.momento ? `por ejemplo «${cita.momento}»` : 'qué vivía entonces'}); si no hay contexto, di "en ${mesAnio(f.publicado)}". Cuenta la situación en pasado, no como algo que sigue ocurriendo. `
+  : 'No menciones cuándo se dijo ni se publicó: sin fechas del episodio, sin "hace años" ni "en un episodio antiguo". ') + SIN_ACTUALIDAD;
 // Rótulo sobre el clip: el podcast lleva el nombre del programa; el en vivo, quién habla.
 const rotuloDe = (f, persona) => (esPodcast(f) ? `PODCAST · ${f.nombre || ''}` : `EN VIVO · ${persona || (f || {}).nombre || ''}`).replace(/ · $/, '');
 
 // Texto para la lectura: cabecera + transcripción alrededor de la cita (la cita va marcada entre « »).
-function textoFuente(tr, cita, { ventana = 600, maxCaracteres = 19000, persona = '' } = {}) {
+function textoFuente(tr, cita, { ventana = 600, maxCaracteres = 19000, persona = '', ahora } = {}) {
   const f = tr.fuente || {}, pal = tr.palabras || [];
   const dentro = p => p.s >= cita.t0 - 0.05 && p.e <= cita.t1 + 0.05;
   let a = cita.t0 - ventana, b = cita.t1 + ventana, txt;
@@ -36,8 +58,8 @@ function textoFuente(tr, cita, { ventana = 600, maxCaracteres = 19000, persona =
     ventana = Math.floor(ventana * 0.75); a = cita.t0 - ventana; b = cita.t1 + ventana;
   }
   if (esPodcast(f)) {
-    const cuando = fechaLarga(f.publicado);
-    return `Transcripción automática (puede tener errores de oído en nombres) del podcast "${f.nombre}"${f.titulo ? `, episodio "${f.titulo}"` : ''}${cuando ? `, publicado el ${cuando}` : ''}. Es un episodio ya publicado: no es un en vivo ni ocurrió hoy. ` +
+    const cuando = temporalidad(cita, f, ahora) === 'ubicar' ? mesAnio(f.publicado) : '';
+    return `Transcripción automática (puede tener errores de oído en nombres) del podcast "${f.nombre}"${f.titulo ? `, episodio "${f.titulo}"` : ''}${cuando ? `, de ${cuando}` : ''}. ${reglaTiempo(cita, f, ahora)} ` +
       `Conversan varias personas y el texto NO separa quién habla: no atribuyas a nadie una frase si no es evidente. Lo que está entre « » lo dijo ${persona || 'una de las personas del episodio'} y es la frase destacada que se mostrará en el video.\n\n${txt}`;
   }
   const fecha = (tr.creado || f.fecha || '').slice(0, 10);
@@ -45,10 +67,10 @@ function textoFuente(tr, cita, { ventana = 600, maxCaracteres = 19000, persona =
 }
 
 // Lo que se le pide al guionista (va junto a las indicaciones del canal).
-function instruccionCita(cita, persona, f = null) {
+function instruccionCita(cita, persona, f = null, ahora) {
   const t = String(cita.texto || '').replace(/\s+/g, ' ').trim(), corto = t.length > 260 ? t.slice(0, 257) + '…' : t;
   return `En el video se insertará un clip donde ${persona || 'la persona'} dice textualmente ${esPodcast(f) ? `en el podcast ${f.nombre}` : 'en su en vivo'}: «${corto}». ` +
-    (esPodcast(f) ? `Di que lo contó en el podcast ${f.nombre}${fechaLarga(f.publicado) ? `, en un episodio publicado el ${fechaLarga(f.publicado)}, y menciona esa fecha` : ''}. No digas que fue hoy, ayer, recién ni en un en vivo. ` : '') +
+    (esPodcast(f) ? `Di que lo contó en el podcast ${f.nombre}. ${reglaTiempo(cita, f, ahora)} ` : '') +
     'Escribe UNA frase que presente ese clip y termine en dos puntos (:), justo antes de que suene; NO escribas ni parafrasees la cita en el guion. ' +
     'Después de los dos puntos sigue la historia retomando lo que acaba de decir. Usa los dos puntos solo en esa frase.';
 }
@@ -168,4 +190,4 @@ function datosCita(dirEnVivo, idCita) {
   return { cita, tr, fuente: f, video: v ? v.ruta : null, base: v ? v.base : 0 };
 }
 
-module.exports = { fechaLarga, esPodcast, rotuloDe, marcarCita, quitarMarca, MARCA, textoFuente, instruccionCita, puntoDeInsercion, asegurarDosPuntos, tiempoDeCorte, bloquesCita, assCita, argsEmpalme, recorteDeBordes, argsCropdetect, margenSubtitulos, datosCita };
+module.exports = { momentoDe, asegurarMomento, temporalidad, fechaLarga, esPodcast, rotuloDe, marcarCita, quitarMarca, MARCA, textoFuente, instruccionCita, puntoDeInsercion, asegurarDosPuntos, tiempoDeCorte, bloquesCita, assCita, argsEmpalme, recorteDeBordes, argsCropdetect, margenSubtitulos, datosCita };

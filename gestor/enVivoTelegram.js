@@ -14,11 +14,12 @@ const recortar = (t, n) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
 const candidatos = (c, f = {}) => [...new Set([c.habla && c.habla.nombre, ...String(f.invitado || '').split(/,|&| y /i)].map(x => String(x || '').trim()).filter(Boolean))].slice(0, 3);
 
 function tarjeta(c, k, f = {}) {
-  const texto = `🗣 ${c.id} · ${Math.round(c.duracion)} s · ${c.tema || ''}\n«${recortar(String(c.texto || ''), 700)}»${c.motivo ? '\n\n' + recortar(c.motivo, 200) : ''}`;
+  const texto = `🗣 ${c.id} · ${Math.round(c.duracion)} s · ${recortar(String(c.tema || ''), 120)}\n«${recortar(String(c.texto || ''), f.tipo === 'podcast' ? 380 : 600)}»${c.motivo ? '\n\n' + recortar(c.motivo, 200) : ''}`;
   const n = c.id.replace(/^cita-/, '');
   if (f.tipo === 'podcast') {
     const h = c.habla || {}, quien = candidatos(c, f);
-    return { texto: texto + `\n\n👤 ${h.seguro ? `Parece que habla ${h.nombre}` : `No está claro quién habla${h.rol && h.rol !== 'no_claro' ? ` (parece ${h.rol})` : ''}`}. Escucha el clip y confírmalo al elegir.`,
+    const cuando = require('../envivo/noticiaCita').fechaLarga(f.publicado);
+    return { texto: texto + `\n\n🕒 ${c.tiempo === 'coyuntural' ? 'Coyuntural (si ya no es reciente, se ubica en su momento)' : 'Atemporal (sin fecha en el video)'}${cuando ? `. Episodio del ${cuando}` : ''}\n👤 ${h.seguro ? `Parece que habla ${h.nombre}` : `No está claro quién habla${h.rol && h.rol !== 'no_claro' ? ` (parece ${h.rol})` : ''}`}. Escucha el clip y confírmalo al elegir.`,
       botones: { inline_keyboard: [...quien.map((q, i) => [{ text: recortar(`🎬 Lo dijo ${q}`, 60), callback_data: `n:${k}:${n}:${i}` }]), [{ text: quien.length ? '✍️ Otra persona' : '🎬 Escribir quién habla', callback_data: `q:${k}:${n}` }, { text: 'Descartar', callback_data: `x:${k}:${n}` }]] } };
   }
   return { texto, botones: { inline_keyboard: [[{ text: '🎬 Hacer noticia', callback_data: `n:${k}:${n}` }, { text: 'Descartar', callback_data: `x:${k}:${n}` }]] } };
@@ -40,7 +41,7 @@ function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {} }) {
     for (const x of citas) {
       const t = tarjeta(x, k, f), rec = path.join(dir, 'recortes', x.id + '.mp4');
       try {
-        if (fs.existsSync(rec) && fs.statSync(rec).size < 45 * 1048576) await enviar('sendVideo', { caption: recortar(t.texto, 1000), reply_markup: t.botones, supports_streaming: true, _archivo: { campo: 'video', ruta: rec } });
+        if (fs.existsSync(rec) && fs.statSync(rec).size < 45 * 1048576) await enviar('sendVideo', { caption: t.texto.slice(0, 1024), reply_markup: t.botones, supports_streaming: true, _archivo: { campo: 'video', ruta: rec } });
         else await enviar('sendMessage', { text: t.texto, reply_markup: t.botones });
       } catch (e) { log('Telegram: no pude mandar la tarjeta de ' + x.id + ': ' + e.message); try { await enviar('sendMessage', { text: t.texto, reply_markup: t.botones }); } catch { /* sin aviso */ } }
     }
