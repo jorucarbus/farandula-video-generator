@@ -100,6 +100,9 @@
       <h3 style="margin-top:0">Agenda <span id="agDespierta" class="chip gris"></span></h3>
       <div class="fila" style="flex-wrap:wrap;gap:6px"><input id="agUrl" type="text" placeholder="Link del canal de YouTube (https://www.youtube.com/@canal) o de un en vivo" style="flex:1;min-width:300px"><input id="agNombre" type="text" placeholder="Nombre (quién habla)" style="width:170px"><select id="agPais"><option value="ecuador">Ecuador</option><option value="mexico">México</option></select></div>
       <div class="fila" style="flex-wrap:wrap;gap:6px;margin-top:6px"><button class="b p" id="agVigilar" title="Revisa cada 4 min si empezó un directo y lo graba solo">Vigilar canal</button><button class="b" id="agGrabar">Grabar ahora</button><span style="width:16px"></span><input id="agHora" type="datetime-local"><button class="b" id="agProgramar" title="Desde 5 min antes hasta 90 min después revisa si empezó">Programar a esta hora</button><button class="b" id="agRevisar">Revisar ya</button></div>
+      <h4>Buscar un momento pasado</h4>
+      <div class="msg">Para un directo que sigue al aire (reality 24 horas). YouTube guarda unos 4 días y medio. Con la hora: baja ese tramo y saca sus citas. Si solo sabes el tema, escríbelo y pon una ventana larga: busca en el audio y te da los minutos para elegir.</div>
+      <div class="fila" style="flex-wrap:wrap;gap:6px"><input id="moHora" type="datetime-local"><select id="moZona"><option value="mexico">hora de México</option><option value="ecuador">hora de Ecuador</option></select><input id="moMin" type="number" min="1" max="720" value="15" style="width:70px"> min <input id="moTema" type="text" maxlength="200" placeholder="Tema (opcional): pelea entre…" style="flex:1;min-width:220px"><button class="b p" id="moTraer" title="Usa el link, el nombre y el país de arriba">Buscar momento</button></div>
       <div id="agGrab"></div><div id="agCanales"></div><div id="agProg"></div>
     </div>
     <div class="panel" style="padding:10px;margin:8px 0">
@@ -110,6 +113,7 @@
       <div class="fila" style="flex-wrap:wrap;gap:6px;margin-top:12px"><input id="pdCanal" type="text" placeholder="Canal del podcast (https://www.youtube.com/@canal)" style="flex:1;min-width:280px"><label style="flex-direction:row;gap:6px;align-items:center">mínimo <input id="pdMin" type="number" min="1" max="600" value="20" style="width:64px"> min</label><button class="b p" id="pdVigilar" title="Cada hora busca episodios nuevos; no baja los anteriores">Vigilar episodios nuevos</button><button class="b" id="pdVer">Ver últimos episodios</button></div>
       <div id="pdEpisodios"></div><div id="pdCola"></div>
     </div>
+    <div id="evRealitys"></div>
     <div id="evLista"></div>
   </section>
   <section id="t-archivo" class="oculto">
@@ -155,7 +159,7 @@ function pestana(id) {
   guardar('pestana', id);
   if (id === 'descargar' && !$('#iframeSel').src) $('#iframeSel').src = 'http://127.0.0.1:8765';
   if (id === 'redes') pintarRedes();
-  if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras(); if (id === 'archivo') cargarArchivo(); if (id === 'envivos') { cargarEnVivos(); cargarAgenda(); } if (id === 'costos') cargarCostos();
+  if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras(); if (id === 'archivo') cargarArchivo(); if (id === 'envivos') { cargarEnVivos(), cargarRealitys(); cargarAgenda(); } if (id === 'costos') cargarCostos();
 }
 PESTANAS.forEach(([k, n]) => $('#nav').append(el('button', { textContent: n, onclick: () => pestana(k) })));
 
@@ -854,18 +858,40 @@ async function cargarEnVivos() {
   }));
 }
 
+// ---------------------------------------------------------------- fichas de realitys
+async function cargarRealitys() {
+  let l = []; try { l = await api('/api/realitys'); } catch { /* sin fichas */ }
+  $('#evRealitys').replaceChildren(...l.map(f => {
+    const bt = (t, fn, title = '') => el('button', { className: 'b', textContent: t, title, onclick: async () => { try { await fn(); } catch (e) { alert(e.message); } } }), marca = (h, estado) => async () => { await api('/api/reality/hecho', { id: f.id, hecho: h.id, estado }); cargarRealitys(); };
+    const g = el('textarea', { rows: 3, value: Object.entries(f.grafias).map(([n, v]) => `${n} = ${v.join(', ')}`).join('; '), style: 'width:100%;box-sizing:border-box' });
+    const fila = h => el('div', { className: 'fila' }, el('span', { className: 'chip ' + (h.estado === 'confirmado' ? 'ok' : 'gris'), title: h.motivo || '' }, h.estado), el('span', { className: 'chip gris' }, h.fecha), el('span', { className: 'chip gris' }, h.tipo),
+      el('span', { style: 'flex:1' }, h.texto, ' ', ...h.fuentes.slice(0, 4).map(x => /^https:/.test(x.url || '') ? el('a', { href: x.url, target: '_blank', rel: 'noreferrer', title: x.titulo, textContent: x.medio, style: 'margin-right:6px;font-size:12px' }) : el('small', { style: 'margin-right:6px' }, x.medio)), h.motivo ? el('small', { style: 'opacity:.65' }, h.motivo) : ''),
+      h.estado === 'confirmado' ? bt('No usar', marca(h, 'sin confirmar')) : bt('Confirmar', marca(h, 'confirmado'), 'Revísalo antes: el narrador podrá decirlo'),
+      bt('Buscar el momento', () => { $('#moTema').value = `${h.tipo === 'otro' ? '' : h.tipo + ': '}${h.texto}`.slice(0, 200); $('#moHora').value = new Date(Date.parse(h.fecha) - 864e5).toISOString().slice(0, 10) + 'T18:00'; $('#moMin').value = 720; $('#agPais').value = $('#moZona').value = f.pais; $('#agNombre').value = f.nombre; $('#moTema').scrollIntoView({ block: 'center' }); }, 'Llena «Buscar un momento pasado»; falta el link del directo'));
+    return el('details', { className: 'panel', style: 'padding:10px;margin:8px 0' }, el('summary', {}, el('b', {}, 'Ficha: ' + f.nombre), ` · ${f.hechos.filter(h => h.estado === 'confirmado').length} hechos confirmados de ${f.hechos.length} · ${f.vigente ? 'activa' : 'apagada'}${f.actualizado ? ', actualizada ' + hace(f.actualizado) : ''}`),
+      el('div', { className: 'msg' }, 'Titulares gratis una vez al día. El narrador solo recibe lo confirmado (dos medios, sin versiones contrarias). Lo legal, de salud o de pareja solo lo confirmas tú.'),
+      el('div', { className: 'fila' }, bt('Actualizar ahora', async () => { await api('/api/reality/actualizar', {}); alert('Actualizando: tarda alrededor de un minuto.'); setTimeout(cargarRealitys, 75000); }), bt(f.activo === false ? 'Encender' : 'Apagar', async () => { await api('/api/reality/activo', { id: f.id, si: f.activo === false }); cargarRealitys(); })),
+      el('div', {}, el('b', {}, 'Elenco: '), f.elenco.map(p => p.nombre).join(', ')), el('div', { style: 'margin-top:6px' }, 'Nombres mal oídos (Nombre = como lo oye; separa con ;)', g, bt('Guardar nombres', async () => { await api('/api/reality/grafias', { id: f.id, grafias: g.value }); cargarRealitys(); })), ...f.hechos.slice(0, 40).map(fila));
+  }));
+}
 // ---------------------------------------------------------------- agenda de en vivos
 const hace = iso => { if (!iso) return ''; const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'recién' : m < 60 ? `hace ${m} min` : `hace ${Math.round(m / 60)} h`; };
+const enZona = (t, z) => new Date(new Date(t).getTime() - (z === 'mexico' ? 6 : 5) * 3600e3).toISOString().slice(0, 16);
+// Resultados de buscar por tema: cada uno baja su tramo en video, con 2 min antes y 2 después.
+const momentosDe = (g, boton) => g.tipo !== 'busqueda' || !g.momentos ? [] : !g.momentos.length ? [el('div', { className: 'msg' }, 'No encontré ese tema en esa ventana.')] : g.momentos.map(m => {
+  const hora = enZona(Date.parse(m.inicio) - 120e3, g.zona), min = Math.min(60, Math.ceil((m.t1 - m.t0) / 60) + 5);
+  return el('div', { className: 'fila', style: 'padding-left:24px' }, el('b', {}, enZona(m.inicio, g.zona).replace('T', ' ')), el('span', { className: 'chip gris' }, `${Math.max(1, Math.round((m.t1 - m.t0) / 60))} min`), el('span', { className: 'chip ' + (m.puntaje >= 8 ? 'ok' : 'med') }, m.puntaje + '/10'), el('span', { style: 'flex:1' }, '«' + m.frase + '»'), boton(`Bajar ${min} min`, () => api('/api/agenda/momento', { url: g.url, nombre: g.nombre, pais: g.pais, zona: g.zona, hora, minutos: min })));
+});
 async function cargarAgenda() {
   let a; try { a = await api('/api/agenda'); } catch (e) { $('#agCanales').replaceChildren(el('div', { className: 'msg' }, e.message)); return; }
   $('#agDespierta').className = 'chip ' + (a.despierta ? 'ok' : 'gris'); $('#agDespierta').textContent = a.despierta ? 'PC despierta (hay agenda)' : 'PC con su suspensión normal';
   const P = v => v === 'mexico' ? 'México' : 'Ecuador', boton = (t, f, cl = 'b') => el('button', { className: cl, textContent: t, onclick: async () => { try { await f(); } catch (e) { alert(e.message); } cargarAgenda(); } });
   const activas = a.grabaciones.filter(g => g.estado === 'grabando');
-  $('#agGrab').replaceChildren(el('h4', {}, 'Grabaciones y análisis'), ...(a.grabaciones.length ? a.grabaciones.slice(0, 8).map(g => el('div', { className: 'fila' },
-    el('span', { className: 'chip ' + ({ grabando: 'no', listo: 'ok', 'sin citas': 'med', 'falló': 'no', cancelada: 'gris' }[g.estado] || 'gris') }, g.estado === 'grabando' ? (g.tipo === 'podcast' ? '● analizando' : '● grabando') : g.estado),
+  $('#agGrab').replaceChildren(el('h4', {}, 'Grabaciones y análisis'), ...(a.grabaciones.length ? a.grabaciones.slice(0, 8).flatMap(g => [el('div', { className: 'fila' },
+    el('span', { className: 'chip ' + ({ grabando: 'no', listo: 'ok', 'sin citas': 'med', 'falló': 'no', cancelada: 'gris' }[g.estado] || 'gris') }, g.estado === 'grabando' ? ({ podcast: '● analizando', momento: '● trayendo', busqueda: '● buscando' }[g.tipo] || '● grabando') : g.estado),
     el('span', { style: 'flex:1' }, `${g.nombre} (${P(g.pais)}) — ${g.titulo || g.url}`), el('span', { className: 'chip gris' }, hace(g.inicio)),
     el('a', { href: '/api/agenda/log?id=' + g.id, target: '_blank', textContent: 'registro' }),
-    ...(g.estado === 'grabando' ? [g.tipo === 'podcast' ? '' : boton(g.detenida ? 'Deteniendo…' : 'Detener y sacar citas', () => api('/api/agenda/detener', { id: g.id })), boton('Cancelar', () => confirm('¿Cancelar sin sacar citas?') && api('/api/agenda/cancelar', { id: g.id }))] : []))) : [el('span', { className: 'chip gris' }, 'ninguna todavía')]));
+    ...(g.estado === 'grabando' ? [g.tipo ? '' : boton(g.detenida ? 'Deteniendo…' : 'Detener y sacar citas', () => api('/api/agenda/detener', { id: g.id })), boton('Cancelar', () => confirm('¿Cancelar sin sacar citas?') && api('/api/agenda/cancelar', { id: g.id }))] : [])), ...momentosDe(g, boton)]) : [el('span', { className: 'chip gris' }, 'ninguna todavía')]));
   $('#agCanales').replaceChildren(el('h4', {}, 'Canales vigilados'), ...(a.canales.length ? a.canales.map(c => el('div', { className: 'fila' },
     el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, el('input', { type: 'checkbox', checked: c.activo, onchange: async e => { await api('/api/agenda/canal-activo', { id: c.id, si: e.target.checked }); cargarAgenda(); } }), 'activo'),
     el('b', {}, c.nombre), el('span', { className: 'chip ' + (c.tipo === 'podcast' ? 'med' : 'gris') }, c.tipo === 'podcast' ? `podcast, desde ${c.minDuracion} min` : 'en vivo'), el('span', { className: 'chip gris' }, P(c.pais)), el('span', { style: 'flex:1;opacity:.75' }, `${c.url} · ${c.ultimoEstado || 'sin revisar'} ${c.ultimoChequeo ? '(' + hace(c.ultimoChequeo) + ')' : ''}`),
@@ -896,6 +922,8 @@ const datosAgenda = () => ({ url: $('#agUrl').value.trim(), nombre: $('#agNombre
 $('#agVigilar').onclick = async () => { try { await api('/api/agenda/canal', datosAgenda()); $('#agUrl').value = ''; } catch (e) { alert(e.message); } cargarAgenda(); };
 $('#agGrabar').onclick = async ev => { ev.target.disabled = true; try { const g = await api('/api/agenda/grabar', datosAgenda()); alert(`Grabando: ${g.titulo || g.url}`); } catch (e) { alert(e.message); } ev.target.disabled = false; cargarAgenda(); };
 $('#agProgramar').onclick = async () => { try { if (!$('#agHora').value) throw new Error('elige fecha y hora'); await api('/api/agenda/programar', { ...datosAgenda(), hora: new Date($('#agHora').value).toISOString() }); } catch (e) { alert(e.message); } cargarAgenda(); };
+$('#agPais').addEventListener('change', () => { $('#moZona').value = $('#agPais').value; }); $('#moZona').value = $('#agPais').value;
+$('#moTraer').onclick = conBoton(() => api('/api/agenda/momento', { ...datosAgenda(), hora: $('#moHora').value, zona: $('#moZona').value, minutos: $('#moMin').value, tema: $('#moTema').value }));
 $('#agRevisar').onclick = async ev => { ev.target.disabled = true; try { await api('/api/agenda/revisar', {}); } catch (e) { alert(e.message); } ev.target.disabled = false; cargarAgenda(); };
 
 // ---------------------------------------------------------------- costos

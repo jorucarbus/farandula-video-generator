@@ -199,17 +199,36 @@ Lo aprendido (ya aplicado):
 - Medido: El Pabellón, 383 s mirados en 143 s de PC, 16 tomas, todas de la invitada. La Mansión VIP (pelea de 16 min): 7 frases, 5 momentos bien ubicados, 3 con escena que sirve, 2 descartadas por no mostrar a nadie con claridad, 1 con marca centrada.
 - Límites: no encuentra sucesos que no se dicen en voz alta (un llanto, un empujón). La cámara puede mostrar a otra persona mientras se oye la frase: revisar la captura. No marca objetos. En realitys no arma tomas base de quien habla (muchas cámaras); solo escenas.
 
-## Propuesta SIN HACER — realitys 24/7 por bloques (espera aprobación)
-Hoy un directo 24/7 se graba una sola vez. Propuesta, apagada por defecto y por canal:
-- Bloques seguidos de 1 h; la grabación no se corta entre bloques. Cada bloque: Whisper, prefiltro local, Gemini solo con lo jugoso, citas a Telegram.
-- Bloque sin citas: se borra al terminar. Con citas: quedan solo los minutos alrededor (±5 min). Tope de disco configurable (30 GB); al llegar, borra lo más viejo sin usar y avisa.
-- Horario opcional (por ejemplo, 18:00 a 06:00), que baja todo a la mitad.
+## Etapa 10 — traer un momento pasado de un directo (2026-12-07)
+- Solo directos que siguen al aire: YouTube guarda unos 4 días y medio en trozos de 5 s. `envivo/rebobinar.js` + `herramientas/rebobinar.py`; en el gestor, «Buscar un momento pasado» (hora de México o de Ecuador).
+- Con la hora (hasta 120 min): baja ese tramo en 1080p y sigue como un en vivo normal. Con un tema (ventana de hasta 12 h): baja solo el audio, Whisper local con VAD, y propone hasta 5 momentos (palabras + significado con bge-m3 + qwen3:8b como juez); ella elige cuál bajar, con 2 min de margen. Otra búsqueda en la misma ventana reusa la transcripción.
+- Video y audio se piden desde el MISMO trozo (`sq:N`): calculado aparte quedaba 5 s corrido. Medido: 4 ms de diferencia.
+- Va de a uno, no ocupa cupo de grabación ni impide grabar el mismo directo. El guion recibe la fecha y no dice «hoy» ni «acaba de».
+- Medido: 9 h de transcripción buscadas en 48 s y la pelea Bellakath–Gaxiola salió primera; 30 min de audio de punta a punta en 106 s; 3 min de video (58 MB) con Whisper en 32 s.
+- NO verificado: lanzado desde el gestor real, citas de Gemini y aviso de Telegram de un momento.
 
-| Por día de 24 h | Estimado | De dónde sale |
+## Etapa 11 — ficha del reality (2026-12-07), gratis
+- `envivo/ficha.js`, `scripts/ficha-reality.js`, datos en `data-motor/realitys/<id>.json`. Elenco, nombres mal oídos, hechos con fecha y fuentes. Se actualiza una vez al día hasta la fecha `hasta`.
+- El modelo local solo clasifica titulares de Google News; el texto del hecho es un titular literal. Confirmado = dos medios, sin pregunta ni suposición y sin versiones contrarias. Legal, salud y pareja solo los confirma la dueña, y lo que ella marca manda. La fecha es la del titular, no la del suceso.
+- Uso: corrige nombres en la transcripción, le da el elenco a Gemini y al buscador de momentos, y el narrador recibe solo lo confirmado de quienes salen en el clip.
+- Medido: 100 titulares en 40 s; de 26 hechos, 3 confirmados. La eliminación de Gaxiola quedó «sin confirmar» porque otros titulares dicen que abandonó: se confirma con un clic.
+- Límite: clasifica mal algunos (un concierto cancelado como «legal»). Las carpetas sugeridas están anotadas, no conectadas.
+
+## Escotes — PRUEBA, falta que la dueña elija sticker o difuminado
+- `herramientas/escote.py <video> medir|sticker|blur <salida> <sticker.png>`: ubica la zona desde el rostro y la sigue por la tela. No está conectado a los videos.
+- Medido en 9 tomas reales: 5 cubiertas y 4 rechazadas (varias personas, sin rostro, rostro perdido); de las 5, 4 bien y 1 se despegó cuando la persona giró de espaldas. ~3 s para medir y ~12 s para cubrir.
+- Decidir solo por color de piel no sirve (ropa con transparencias y ajustada da 0): la opción por carpeta debe cubrir todas las tomas de esa persona.
+
+## Propuesta SIN HACER — realitys 24/7 (espera aprobación)
+Con la etapa 10 ya no hace falta grabar video 24 h. Propuesta nueva, apagada por defecto y por canal: cada 2 a 4 h baja solo el audio del bloque, Whisper, prefiltro local, Gemini con lo jugoso, y video únicamente de las citas (±5 min).
+
+| Por día de 24 h | Grabar video en bloques | Audio + video de lo bueno |
 |---|---|---|
-| Internet | ~24 GB | 2,2 Mbit/s medidos |
-| Disco que queda | ~2 a 4 GB | 12 a 24 citas con 10 min cada una |
-| GPU | ~2 h 10 min | Whisper 58 min + prefiltro 72 min |
-| Gemini | ~$0,05 (tope ~$0,17 sin prefiltro) | $0,014 por 2 h de podcast |
+| Internet | ~24 GB | ~3 a 5 GB |
+| Disco de paso | hasta 30 GB | ~0,6 GB |
+| Disco que queda | ~2 a 4 GB | ~2 a 4 GB |
+| GPU | ~2 h 10 min | ~1 h 45 min (Whisper 34 + prefiltro 72) |
+| Gemini | ~$0,05 | ~$0,05 |
+| Si la PC se apaga | se pierde ese rato | se recupera hasta 4 días después |
 
-Al mes: $1,50 a $5 de Gemini. La GPU se turna con los renders: un video puede esperar unos minutos. Sin medir: el prefiltro con un reality real y grabar días seguidos.
+Recomendada: la segunda. Riesgo: depende de que YouTube siga guardando el directo; si el canal lo corta, se pierde lo no bajado. Al mes, $1,50 a $5 de Gemini. Sin medir: el prefiltro con un reality real y varios días seguidos.

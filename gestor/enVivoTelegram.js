@@ -32,6 +32,7 @@ function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {} }) {
   const mapa = () => { const st = estado(); st.tg = st.tg || {}; return st.tg; };
 
   async function avisar(g) {
+    if (g.tipo === 'busqueda') return enviar('sendMessage', { text: `🔎 ${g.nombre}: ${g.estado !== 'listo' ? 'falló la búsqueda de' : g.momentos.length ? `encontré ${g.momentos.length} momento(s) sobre` : 'no encontré nada sobre'} «${g.tema}». ${g.estado === 'listo' && g.momentos.length ? 'Elige cuál bajar en el gestor, pestaña En vivos.' : ''}`.trim() });
     const dir = path.join(DIR, g.carpeta);
     let c = null; try { c = JSON.parse(fs.readFileSync(path.join(dir, 'citas.json'), 'utf8')); } catch { /* sin citas */ }
     const quien = `${g.nombre}${g.titulo ? ' — ' + g.titulo : ''}`, pais = g.pais === 'mexico' ? 'México' : 'Ecuador', pod = g.tipo === 'podcast', que = pod ? 'podcast' : 'en vivo', f = pod ? { ...((c && c.fuente) || {}), tipo: 'podcast' } : {};

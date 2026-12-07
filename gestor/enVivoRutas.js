@@ -5,6 +5,7 @@ const path = require('path');
 const NC = require('../envivo/noticiaCita');
 const POD = require('../envivo/podcast');
 const VOC = require('../envivo/voces');
+const FICHA = require('../envivo/ficha');
 const { lanzarOculto } = require('../herramientas/lanzar-oculto');
 
 const PRINCIPAL = { ecuador: 'Embajadores del Chisme', mexico: 'Chismex Picante' };
@@ -67,15 +68,33 @@ module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, o
       // Podcast: quién habla SIEMPRE lo confirma la dueña; ni el programa ni la sugerencia del análisis valen por defecto.
       const podcast = NC.esPodcast(fuente), quien = String(persona || (podcast ? '' : fuente.nombre) || '').slice(0, 60).trim();
       if (podcast && !quien) throw new Error('falta confirmar quién dice esta cita: escucha el recorte y escribe quién habla');
+      const reality = podcast ? null : FICHA.para(fuente, DM), texto = NC.textoFuente(tr, cita, podcast ? { persona: quien, ventana: 80 } : {});
       const nombre = `gestor-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`, tmpP = path.join(DM, 'tmp'); fs.mkdirSync(tmpP, { recursive: true });
       const fPedido = path.join(tmpP, `pedido-${nombre}.json`), carpeta = 'auto';
-      fs.writeFileSync(fPedido, JSON.stringify({ fuentes: [{ tipo: 'texto', contenido: NC.textoFuente(tr, cita, podcast ? { persona: quien, ventana: 80 } : {}) }], instruccion: String(instruccion || '').slice(0, 400), web: false, canal: ficha.nombre, carpeta, gemelo: Boolean(hermano), revisarGuion: revisarGuion !== false, revisarCarpetas: revisarCarpetas !== false,
-        cita: { envivo: path.basename(dEV), id: cita.id, persona: quien, instruccion: NC.instruccionCita(cita, quien, fuente, undefined, VOC.turnos(VOC.deCita(tr.palabras, cita))), ...(podcast ? { podcast: fuente.nombre, grafias: VOC.grafiasDe(dEV, fuente.nombre), momento: NC.momentoDe(cita, fuente) } : {}), texto: cita.texto, duracion: cita.duracion } }));
+      fs.writeFileSync(fPedido, JSON.stringify({ fuentes: [{ tipo: 'texto', contenido: texto + FICHA.contexto(reality, `${quien} ${cita.texto} ${texto}`, { hasta: fuente.momento ? String(fuente.fecha) : '' }) }], instruccion: String(instruccion || '').slice(0, 400), web: false, canal: ficha.nombre, carpeta, gemelo: Boolean(hermano), revisarGuion: revisarGuion !== false, revisarCarpetas: revisarCarpetas !== false,
+        cita: { envivo: path.basename(dEV), id: cita.id, persona: quien, instruccion: NC.instruccionCita(cita, quien, fuente, undefined, VOC.turnos(VOC.deCita(tr.palabras, cita))), ...(podcast ? { podcast: fuente.nombre, grafias: VOC.grafiasDe(dEV, fuente.nombre), momento: NC.momentoDe(cita, fuente) } : reality ? { grafias: FICHA.grafias(reality) } : {}), texto: cita.texto, duracion: cita.duracion } }));
       const v = armarVideo({ nombre, fPedido, canalesDe: [ficha].concat(hermano ? [hermano] : []), carpeta, gemelo: Boolean(hermano), revG: revisarGuion !== false, revC: revisarCarpetas !== false });
       const t = encolar(`Video de ${podcast ? 'podcast' : 'en vivo'}: ${ficha.nombre}${hermano ? ' + gemelo' : ''} · ${quien || path.basename(dEV)} · ${cita.id} (${Math.round(cita.duracion)} s)`, v.fases[0].pasos, { fases: v.fases, nombres: v.nombres, carpetaElegida: carpeta, canales: v.canales });
       ok(res, { id: t.id, nombres: v.nombres, canales: v.canales });
     } catch (e) { mal(res, e); }
   });
+
+  // ---- fichas de realitys
+  const conFicha = fn => (req, res) => { try { const b = req.body || {}, f = FICHA.leerTodas(DM).find(x => x.id === b.id); if (!f) throw new Error('reality desconocido'); fn(f, b); FICHA.guardar(f, DM); ok(res, { ok: true }); } catch (e) { mal(res, e); } };
+  app.get('/api/realitys', (req, res) => ok(res, FICHA.leerTodas(DM).map(({ vistos, ...f }) => ({ ...f, vigente: FICHA.activa(f), grafias: FICHA.grafias(f) }))));
+  app.post('/api/reality/hecho', conFicha((f, b) => { FICHA.marcar(f, String(b.hecho), b.estado); }));
+  app.post('/api/reality/activo', conFicha((f, b) => { f.activo = Boolean(b.si); }));
+  app.post('/api/reality/grafias', conFicha((f, b) => { f.elenco.forEach(p => { p.oido = {}; }); f.oido = VOC.leerGrafias(b.grafias); }));
+  // Una vez al día por reality activo; si falla (Ollama apagado, sin red) se reintenta a la hora. `ya` = botón «Actualizar ahora».
+  let intento = 0;
+  const actualizarFichas = (ya = false) => {
+    const t = Date.now(); if (t - intento < (ya ? 120e3 : 3600e3)) return false;
+    if (!FICHA.leerTodas(DM).some(f => FICHA.activa(f) && (ya || !f.actualizado || t - Date.parse(f.actualizado) > 22 * 3600e3))) return false;
+    intento = t; fs.mkdirSync(path.join(DIR, 'logs'), { recursive: true }); const fd = fs.openSync(path.join(DIR, 'logs', 'fichas.log'), 'a'), raiz = path.join(__dirname, '..');
+    try { lanzarOculto(process.execPath, ['-r', 'dotenv/config', path.join(raiz, 'scripts', 'ficha-reality.js')], { cwd: raiz, salida: fd, env: { ...process.env, DATA_MOTOR_DIR: DM } }); } finally { fs.closeSync(fd); } return true;
+  };
+  app.post('/api/reality/actualizar', (req, res) => { try { if (!actualizarFichas(true)) throw new Error('no hay un reality activo o ya se está actualizando'); ok(res, { ok: true }); } catch (e) { mal(res, e); } });
+  if (!process.env.SIN_AGENDA) setInterval(() => { try { actualizarFichas(); } catch { /* se reintenta */ } }, 600e3).unref();
 
   // ---- agenda (etapa 4)
   if (agenda) {
@@ -99,6 +118,7 @@ module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, o
     app.post('/api/agenda/programar', conAgenda(b => agenda.programar(b)));
     app.post('/api/agenda/programa-quitar', conAgenda(b => agenda.quitarProgramado(String(b.id))));
     app.post('/api/agenda/grabar', conAgenda(b => agenda.grabarAhora(b)));
+    app.post('/api/agenda/momento', conAgenda(b => agenda.momento(b)));
     app.post('/api/agenda/detener', conAgenda(b => agenda.detener(String(b.id))));
     app.post('/api/agenda/cancelar', conAgenda(b => agenda.cancelar(String(b.id))));
     app.post('/api/agenda/revisar', conAgenda(() => agenda.tick()));

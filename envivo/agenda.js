@@ -5,12 +5,14 @@
 // (un en vivo dura horas y no debe frenar los renders). Va desprendido: si el gestor se reinicia, sigue y se vuelve a seguir por su pid.
 //  - PODCASTS (episodios ya publicados): cola aparte, de a uno, que no ocupa los cupos de los directos. Entran a mano o de un canal tipo
 //    'podcast': cada hora se mira /videos y se toman solo los episodios nuevos desde que se agregó, de al menos `minDuracion` minutos.
+//  - MOMENTOS pasados de un directo que sigue al aire (envivo/rebobinar.js): de a uno, aparte; tipo 'momento' (trae el video) o 'busqueda' (por tema).
 // Al terminar avisa (alTerminar) para que Telegram mande las citas. Estado en data-motor/en-vivos/agenda.json.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
 const POD = require('./podcast');
+const REB = require('./rebobinar');
 
 const slug = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'en-vivo';
 const nuevoId = () => crypto.randomBytes(4).toString('hex');
@@ -30,14 +32,14 @@ function crearAgenda({ DM, infoDe, lanzar, vivo, detener, alTerminar = async () 
   try { st = { ...st, ...JSON.parse(fs.readFileSync(F, 'utf8')) }; } catch { /* primera vez */ }
   const guardar = () => { fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(F + '.tmp', JSON.stringify(st, null, 1)); fs.renameSync(F + '.tmp', F); };
   const activas = () => st.grabaciones.filter(g => g.estado === 'grabando');
-  const directos = () => activas().filter(g => g.tipo !== 'podcast'), podcastActivo = () => activas().find(g => g.tipo === 'podcast');
+  const pasado = g => g.tipo === 'momento' || g.tipo === 'busqueda', directos = () => activas().filter(g => g.tipo !== 'podcast' && !pasado(g)), podcastActivo = () => activas().find(g => g.tipo === 'podcast');
   // Nunca se recorta de la lista una grabación en curso (se perdería su pid).
   const recortarLista = () => { const sobran = st.grabaciones.length - 60; if (sobran > 0) { let n = sobran; st.grabaciones = st.grabaciones.filter(g => g.estado === 'grabando' || n-- <= 0); } };
   const analizado = id => { try { return fs.readdirSync(DIR).some(d => d.endsWith('-' + id) && fs.existsSync(path.join(DIR, d, 'citas.json'))); } catch { return false; } };
   let ocupado = false;
 
   function iniciar({ url, nombre, pais: p, info, origen }) {
-    if (activas().some(g => g.videoId === info.id)) return null;
+    if (activas().some(g => g.videoId === info.id && !pasado(g))) return null;
     if (directos().length >= maxSimultaneas) { log(`Agenda: ya hay ${maxSimultaneas} grabaciones; ${nombre} espera`); return null; }
     const id = nuevoId(), carpeta = path.join(DIR, `${new Date(ahora()).toLocaleDateString('sv')}-${slug(nombre)}-${info.id}`);
     fs.mkdirSync(path.join(DIR, 'logs'), { recursive: true });
@@ -142,14 +144,15 @@ function crearAgenda({ DM, infoDe, lanzar, vivo, detener, alTerminar = async () 
       if (vivo(g.pid)) continue;
       const dir = path.join(DIR, g.carpeta), hay = f => fs.existsSync(path.join(dir, f));
       g.fin = new Date(ahora()).toISOString();
-      g.estado = hay('citas.json') ? 'listo' : hay('transcripcion.json') ? 'sin citas' : 'falló';
+      if (g.tipo === 'busqueda') { try { g.momentos = JSON.parse(fs.readFileSync(path.join(dir, 'momentos.json'), 'utf8')).momentos; } catch { /* falló */ } }
+      g.estado = g.tipo === 'busqueda' ? (g.momentos ? 'listo' : 'falló') : hay('citas.json') ? 'listo' : hay('transcripcion.json') ? 'sin citas' : 'falló';
       try { fs.unlinkSync(g.parar); } catch { /* no estaba */ }
       if (g.tipo === 'podcast' && g.estado !== 'listo') { // sin citas.json no terminó: sigue donde quedó, hasta 3 intentos, y solo avisa el último
         g.estado = 'falló'; g.intentos = (g.intentos || 0) + 1;
         if (g.intentos < 3) { st.cola.push({ id: nuevoId(), videoId: g.videoId, url: g.url, titulo: g.titulo, nombre: g.nombre, invitado: g.invitado || '', pais: g.pais, origen: g.origen, carpeta: g.carpeta, intentos: g.intentos, estado: `reintento ${g.intentos + 1} de 3`, noAntes: ahora() + 10 * 60000 }); guardar(); continue; }
       } else
       // falló sin que nadie la detuviera (red, yt-dlp…): se reintenta en la próxima revisión, hasta 3 veces
-      if (g.estado === 'falló' && !g.detenida) { st.fallos = st.fallos || {}; st.fallos[g.videoId] = (st.fallos[g.videoId] || 0) + 1; if (st.fallos[g.videoId] < 3) delete st.vistos[g.videoId]; }
+      if (g.estado === 'falló' && !g.detenida && !pasado(g)) { st.fallos = st.fallos || {}; st.fallos[g.videoId] = (st.fallos[g.videoId] || 0) + 1; if (st.fallos[g.videoId] < 3) delete st.vistos[g.videoId]; }
       guardar();
       log(`Agenda: terminó ${g.nombre} (${g.estado})`);
       try { await alTerminar(g); } catch (e) { log('Agenda: aviso fallido: ' + e.message); }
@@ -197,7 +200,21 @@ function crearAgenda({ DM, infoDe, lanzar, vivo, detener, alTerminar = async () 
     programar({ url, nombre, pais: p, hora, ventanaMin }) { const u = validarUrl(url), h = Date.parse(hora); if (!h) throw new Error('hora inválida'); if (h < ahora() - 3600e3) throw new Error('esa hora ya pasó'); const x = { id: nuevoId(), url: u, nombre: String(nombre || '').trim().slice(0, 60) || 'en vivo', pais: pais(p), hora: new Date(h).toISOString(), ventanaMin: Math.min(360, Math.max(10, Number(ventanaMin) || 90)), estado: 'pendiente' }; st.programados.push(x); guardar(); return x; },
     quitarProgramado(id) { st.programados = st.programados.filter(p => p.id !== id); guardar(); },
     async grabarAhora({ url, nombre, pais: p }) { const u = validarUrl(url), info = await infoDe(urlEnVivo(u)); const g = iniciar({ url: info.enVivo ? `https://www.youtube.com/watch?v=${info.id}` : u, nombre: String(nombre || info.canal || 'en vivo').slice(0, 60), pais: p, info, origen: 'a mano' }); if (!g) throw new Error(activas().some(x => x.videoId === info.id) ? 'ya se está grabando' : 'hay demasiadas grabaciones a la vez'); return g; },
-    detener(id) { const g = st.grabaciones.find(x => x.id === id && x.estado === 'grabando' && x.tipo !== 'podcast'); if (!g) throw new Error('esa grabación no está en curso'); fs.writeFileSync(g.parar, new Date(ahora()).toISOString()); g.detenida = true; guardar(); return g; },
+    // hora: «2026-12-05T03:40» en la hora de `zona`; con tema solo busca en el audio, sin tema trae el video.
+    async momento({ url, nombre, pais: p, hora, zona, minutos, tema }) {
+      const u = validarUrl(url), q = String(tema || '').replace(/\s+/g, ' ').replace(/^-+/, '').trim().slice(0, 200), z = pais(zona || p);
+      const m = REB.instante(hora, z, minutos, { ahora: ahora(), max: q ? REB.MAX_AUDIO : REB.MAX_VIDEO });
+      const libre = () => { if (activas().some(pasado)) throw new Error('ya se está trayendo otro momento: espera a que termine'); };
+      libre(); const info = await infoDe(urlEnVivo(u)); libre();
+      if (!info.enVivo) throw new Error('ese directo ya no está al aire: usa el video publicado');
+      const n = String(nombre || info.canal || 'en vivo').trim().slice(0, 60), carpeta = `${hora.slice(0, 10)}-${slug(n)}-${info.id}-${q ? 'busqueda-' : ''}${hora.slice(11).replace(':', '')}-${m.minutos}m${z === 'mexico' ? 'mx' : 'ec'}`;
+      fs.mkdirSync(path.join(DIR, 'logs'), { recursive: true });
+      const g = { id: nuevoId(), tipo: q ? 'busqueda' : 'momento', url: `https://www.youtube.com/watch?v=${info.id}`, videoId: info.id, titulo: q ? `buscar «${q}»` : info.titulo || '', nombre: n, pais: pais(p), zona: z, hora, minutos: m.minutos, ...(q ? { tema: q } : {}), origen: 'momento pasado', carpeta,
+        log: path.join(DIR, 'logs', `${carpeta}.log`), parar: path.join(DIR, 'logs', 'momento.parar'), inicio: new Date(ahora()).toISOString(), estado: 'grabando' };
+      g.pid = lanzar([g.url, '--nombre', n, '--pais', g.pais, '--carpeta', path.join(DIR, carpeta), '--momento', m.iso, '--minutos', String(m.minutos), ...(q ? ['--buscar', q] : ['--recortes', '5'])], g.log);
+      st.grabaciones.push(g); recortarLista(); guardar(); return g;
+    },
+    detener(id) { const g = st.grabaciones.find(x => x.id === id && x.estado === 'grabando' && x.tipo !== 'podcast' && !pasado(x)); if (!g) throw new Error('esa grabación no está en curso'); fs.writeFileSync(g.parar, new Date(ahora()).toISOString()); g.detenida = true; guardar(); return g; },
     cancelar(id) { const g = st.grabaciones.find(x => x.id === id && x.estado === 'grabando'); if (!g) throw new Error('esa grabación no está en curso'); detener(g.pid); g.estado = 'cancelada'; g.fin = new Date(ahora()).toISOString(); guardar(); return g; },
   };
 }

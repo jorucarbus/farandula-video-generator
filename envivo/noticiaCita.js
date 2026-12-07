@@ -71,7 +71,7 @@ function textoFuente(tr, cita, { ventana = 600, maxCaracteres = 19000, persona =
       `Lo que está entre « » ${dialogo ? `es un diálogo${persona ? ` donde lo principal lo dice ${persona}` : ''}` : `lo dijo ${persona || 'una de las personas del episodio'}`} y es la frase destacada que se mostrará en el video.\n\n${txt}`;
   }
   const fecha = (tr.creado || f.fecha || '').slice(0, 10);
-  return `Transcripción automática (puede tener errores de oído en nombres) del en vivo de ${f.nombre || 'la persona'}${f.titulo ? ` titulado "${f.titulo}"` : ''}${fecha ? `, ${fecha}` : ''}. Lo que está entre « » es la frase destacada que se mostrará en el video.\n\n${txt}`;
+  return `Transcripción automática (puede tener errores de oído en nombres) del en vivo de ${f.nombre || 'la persona'}${f.titulo ? ` titulado "${f.titulo}"` : ''}${fecha ? `, ${fecha}` : ''}. ${f.momento ? `Pasó el ${fechaLarga(f.momento)}: no digas "hoy", "anoche", "acaba de" ni "en este momento". ` : ''}Lo que está entre « » es la frase destacada que se mostrará en el video.\n\n${txt}`;
 }
 
 // Lo que se le pide al guionista (va junto a las indicaciones del canal). ts = turnos de la cita si las voces están separadas.
@@ -218,6 +218,7 @@ function datosCita(dirEnVivo, idCita) {
   if (!cita) throw new Error(`no existe la cita ${idCita} en ${path.basename(dirEnVivo)}`);
   const tr = JSON.parse(fs.readFileSync(path.join(dirEnVivo, 'transcripcion.json'), 'utf8')), f = tr.fuente || c.fuente || {};
   if (esPodcast(f)) { VOC.preparar(tr, dirEnVivo); cita.texto = VOC.corregirGrafias(cita.texto, VOC.grafiasDe(dirEnVivo, f.nombre)); }
+  else { const F = require('./ficha'), G = F.grafias(F.para(f)); tr.palabras = VOC.grafiasEnPalabras(tr.palabras, G); cita.texto = VOC.corregirGrafias(cita.texto, G); }
   const v = require('./podcast').videoDeCita(dirEnVivo, idCita); // grabación completa o tramo; base = segundo del episodio en que empieza el archivo
   return { cita, tr, fuente: f, video: v ? v.ruta : null, base: v ? v.base : 0 };
 }

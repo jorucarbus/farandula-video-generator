@@ -139,11 +139,11 @@ function limpiarMomento(m, fuente) {
 const llamarGemini = (prompt, texto) => { const g = require('../gemini'); return g.llamarJSON(prompt, texto, g.TAREAS.citasEnVivo || g.TAREAS.citas); };
 
 // transcripcion: { duracion, palabras: [{w,s,e}] } (salida de whisper_palabras.py)
-async function extraerCitas(transcripcion, { max = 10, nombre = '', pais = '', minSeg = 2.5, maxSeg = 75, literalMin = 0.7, podcast = null,
+async function extraerCitas(transcripcion, { max = 10, nombre = '', pais = '', minSeg = 2.5, maxSeg = 75, literalMin = 0.7, podcast = null, elenco = '',
   llamar = llamarGemini, log = () => {} } = {}) {
   const palabras = (transcripcion.palabras || []).filter(p => p.w && Number.isFinite(p.s));
   if (palabras.length < 20) return { citas: [], descartadas: [], aviso: 'la transcripción casi no tiene voz' };
-  const contexto = podcast ? [`Podcast: ${nombre}`, podcast.titulo && `Episodio: ${podcast.titulo}`, podcast.invitado && `Invitado: ${podcast.invitado}`, podcast.publicado && `Publicado: ${podcast.publicado}`, pais && `País: ${pais}`, podcast.descripcion && `Descripción: ${podcast.descripcion.slice(0, 1200)}`].filter(Boolean).join('\n') : [nombre && `En vivo de: ${nombre}`, pais && `País: ${pais}`].filter(Boolean).join('. ');
+  const contexto = podcast ? [`Podcast: ${nombre}`, podcast.titulo && `Episodio: ${podcast.titulo}`, podcast.invitado && `Invitado: ${podcast.invitado}`, podcast.publicado && `Publicado: ${podcast.publicado}`, pais && `País: ${pais}`, podcast.descripcion && `Descripción: ${podcast.descripcion.slice(0, 1200)}`].filter(Boolean).join('\n') : [nombre && `En vivo de: ${nombre}`, pais && `País: ${pais}`, elenco].filter(Boolean).join('. ');
   const propuestas = [];
   for (const v of ventanas(palabras)) {
     const texto = (contexto ? contexto + '\n\n' : '') + textoConMarcas(bloquesDeTexto(v));
