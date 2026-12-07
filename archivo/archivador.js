@@ -44,14 +44,16 @@ function candidatosEnVivos(DM) {
   let ds = []; try { ds = fs.readdirSync(dir); } catch { return out; }
   for (const d of ds) {
     const c = path.join(dir, d); if (!fs.existsSync(path.join(c, 'usado.json'))) continue;
-    const video = fs.readdirSync(c).find(f => /^video\.(mkv|mp4|webm|ts)$/i.test(f)); if (!video) continue;
+    const videos = require('../envivo/podcast').videosDe(c); if (!videos.length) continue;
     const clave = 'envivo:' + d; if (reg[clave] && reg[clave].borradoLocal) continue;
     const t = leerJ(path.join(c, 'transcripcion.json')) || {}, f = t.fuente || {};
+    // podcast sin grabación completa: va el tramo de la cita usada, y los demás tramos como adjuntos (el disco también los verifica)
+    const usada = (require('../envivo/podcast').videoDeCita(c, (leerJ(path.join(c, 'usado.json')) || {}).cita) || {}).ruta, video = usada || videos[0], otros = videos.filter(v => v !== video);
     const carpeta = POR_PAIS[slug(f.pais)] || POR_PAIS.ecuador;
-    out.push({ clave, tipo: 'envivo', ruta: path.join(c, video), carpeta, titulo: `En vivo ${f.nombre || d}${f.titulo ? ' — ' + f.titulo : ''}`.slice(0, 200),
-      tam: fs.statSync(path.join(c, video)).size, motivoNo: null,
-      adjuntos: ['transcripcion.json', 'citas.json'].map(x => path.join(c, x)).filter(x => fs.existsSync(x)),
-      borrables: [path.join(c, video), path.join(c, 'audio.wav')].filter(x => fs.existsSync(x)), papelera: [],
+    out.push({ clave, tipo: 'envivo', ruta: video, carpeta, titulo: `${f.tipo === 'podcast' ? 'Podcast' : 'En vivo'} ${f.nombre || d}${f.titulo ? ' — ' + f.titulo : ''}`.slice(0, 200),
+      tam: videos.reduce((s, v) => s + fs.statSync(v).size, 0), motivoNo: null,
+      adjuntos: [...['transcripcion.json', 'citas.json', 'tramos.json'].map(x => path.join(c, x)).filter(x => fs.existsSync(x)), ...otros],
+      borrables: [...videos, path.join(c, 'audio.wav')].filter(x => fs.existsSync(x)), papelera: [],
       meta: { url: f.url || null, pais: f.pais || null } });
   }
   return out;

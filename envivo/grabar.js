@@ -11,8 +11,8 @@ const FFMPEG = process.env.FFMPEG_GRABAR || 'ffmpeg'; // el del PATH (8.x): el d
 const EXT_VIDEO = ['.mkv', '.mp4', '.webm', '.ts'];
 
 // Argumentos de yt-dlp. destBase: ruta sin extensión (yt-dlp pone la suya).
-function argsYtDlp(url, destBase, { enVivo = false, desdeInicio = false, hastaMinutos = null, ffmpeg = FFMPEG } = {}) {
-  const a = ['--no-playlist', '--no-progress', '--newline', '-f', 'bv*+ba/b', '--merge-output-format', 'mkv',
+function argsYtDlp(url, destBase, { enVivo = false, desdeInicio = false, hastaMinutos = null, ffmpeg = FFMPEG, formato = 'bv*+ba/b' } = {}) {
+  const a = ['--no-playlist', '--no-progress', '--newline', '-f', formato, '--merge-output-format', 'mkv',
     '-o', `${destBase}.%(ext)s`, '--write-info-json', '--no-write-comments'];
   if (/[\\/]/.test(ffmpeg)) a.push('--ffmpeg-location', ffmpeg); // solo con ruta completa; si no, yt-dlp usa el del PATH
   if (enVivo) {
@@ -30,11 +30,13 @@ function argsYtDlp(url, destBase, { enVivo = false, desdeInicio = false, hastaMi
 // Datos sin descargar: si es en vivo, título, canal, duración.
 function infoDe(url, { bin = YTDLP } = {}) {
   return new Promise((resolve, reject) => {
-    execFile(bin, ['-J', '--no-playlist', '--no-warnings', url], { maxBuffer: 64 * 1024 * 1024, timeout: 120000 }, (err, out, stderr) => {
+    execFile(bin, ['-J', '--no-playlist', '--no-warnings', '--extractor-args', 'youtube:lang=es', url], { maxBuffer: 64 * 1024 * 1024, timeout: 120000 }, (err, out, stderr) => {
       if (err) return reject(new Error('yt-dlp: ' + String(stderr || err.message).slice(-300)));
       try {
         const j = JSON.parse(out);
-        resolve({ id: j.id, titulo: j.title, canal: j.channel || j.uploader, enVivo: j.is_live === true || j.live_status === 'is_live',
+        const t = j.release_timestamp || j.timestamp, ud = String(j.upload_date || '');
+        resolve({ publicado: t ? new Date(t * 1000).toLocaleDateString('sv') : /^\d{8}$/.test(ud) ? ud.replace(/(....)(..)(..)/, '$1-$2-$3') : null, descripcion: String(j.description || '').slice(0, 3000),
+          id: j.id, titulo: j.title, canal: j.channel || j.uploader, enVivo: j.is_live === true || j.live_status === 'is_live',
           estado: j.live_status || null, duracion: j.duration || null, altura: j.height || null, fps: j.fps || null });
       } catch (e) { reject(e); }
     });
@@ -63,12 +65,12 @@ function detenerArbol(pid) {
 }
 
 // parar(): se consulta cada 5 s; si devuelve true se corta la grabación y se sigue con lo grabado (botón «Detener» de la agenda).
-function grabar(url, destBase, { enVivo = false, desdeInicio = false, hastaMinutos = null, log = () => {}, bin = YTDLP, parar = null } = {}) {
+function grabar(url, destBase, { enVivo = false, desdeInicio = false, hastaMinutos = null, log = () => {}, bin = YTDLP, parar = null, formato } = {}) {
   fs.mkdirSync(path.dirname(destBase), { recursive: true });
   const ya = archivoGrabado(destBase);
   if (ya && !ya.endsWith('.part')) { log(`  ya estaba grabado: ${path.basename(ya)}`); return Promise.resolve(ya); }
   return new Promise((resolve, reject) => {
-    const p = spawn(bin, argsYtDlp(url, destBase, { enVivo, desdeInicio, hastaMinutos }), { windowsHide: true });
+    const p = spawn(bin, argsYtDlp(url, destBase, { enVivo, desdeInicio, hastaMinutos, formato }), { windowsHide: true });
     let cola = '', cortado = false, ultimo = 0;
     const leer = d => {
       cola = (cola + d).slice(-4000);

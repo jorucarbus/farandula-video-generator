@@ -44,8 +44,9 @@ function resultadoDesdeEstado(t) {
   return '✔ Aprobado en el PC' + (t.tg && Object.keys(t.tg.ediciones || {}).length ? ' (sin la corrección que mandaste por Telegram)' : '');
 }
 
+// alMensaje(m): respuestas que no son a un guion (p. ej. quién habla en un podcast). Devuelve true si lo atendió.
 // alBoton(op, partes, q, responder): botones que no son del guion (p. ej. las tarjetas de citas de un en vivo). Devuelve true si lo atendió.
-function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => {}, estadoArchivo = null, llamar = null, log = () => {}, alBoton = null }) {
+function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => {}, estadoArchivo = null, llamar = null, log = () => {}, alBoton = null, alMensaje = null }) {
   const tg = llamar || llamadaReal(token), CHAT = String(chat);
   let offset = 0;
   if (estadoArchivo) { try { offset = JSON.parse(fs.readFileSync(estadoArchivo, 'utf8')).offset || 0; } catch { /* primera vez */ } }
@@ -106,6 +107,7 @@ function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => 
     const m = u.message; if (!m || String(m.chat && m.chat.id) !== CHAT) return;
     const r = m.reply_to_message;
     const t = r && trabajos.find(x => x.tg && x.tg.mensajes && x.tg.mensajes.some(y => y.msg === r.message_id));
+    if (!t && alMensaje && await alMensaje(m)) return;
     if (!r || !t) {
       if (/^\/(start|ayuda|pendientes)/.test(m.text || '')) {
         const pend = trabajos.filter(esperandoGuion);

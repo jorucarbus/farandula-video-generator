@@ -146,3 +146,17 @@ Lo aprendido (ya aplicado):
 - Al terminar: aviso por Telegram (`gestor/enVivoTelegram.js`) con resumen + tarjetas de las 5 mejores citas (con su recorte si pesa < 45 MB) y botones «🎬 Hacer noticia» (llama a `/api/envivo-noticia`; el guion llega luego al bot para aprobarlo) / «Descartar». Cada cita se pide una sola vez.
 - Panel «Agenda» en la pestaña En vivos: vigilar canal, grabar ahora, programar, grabaciones en curso con su registro.
 - Verificado: pruebas (7) con yt-dlp y procesos falsos; grabación real de un video de 5 min desde «Grabar ahora», que siguió viva al reiniciar el gestor. NO verificado: Telegram real (falta crear el bot), un directo real de horas, la PC suspendiéndose de verdad.
+
+## Etapa 5 — podcasts ya publicados (2026-12-07)
+- Pestaña «En vivos y podcasts» → «Analizar podcast»: uno o varios links de YouTube (`link | invitado` por línea), nombre, invitado, país. Cola aparte en la agenda (`st.cola`): de a uno, sin ocupar los 2 cupos de los directos. Si falla, retoma donde quedó (3 intentos, 10 min entre ellos).
+- Canal tipo `podcast`: cada hora mira `<canal>/videos` (no `/streams`: un podcast que solo se transmite en directo se vigila como en vivo). Solo episodios nuevos desde que se agregó y de al menos `minDuracion` (20 min). Estreno, directo en curso o recién terminado (`post_live`): espera. «Ver últimos episodios» deja elegir a mano. Un canal de podcast NO mantiene la PC despierta; un episodio en cola sí.
+- `envivo/podcast.js` + `en-vivo-citas.js --podcast`: baja solo el audio → Whisper → citas → en video solo el tramo de cada cita (10 s antes, 4 s después, hasta 1080p) en `tramos/` con `tramos.json`.
+  - El inicio de cada tramo se MIDE comparando su audio con el del episodio (también delata un doblaje automático). Parecido < 0,6 en dos intentos → se baja el video completo y se avisa (`avisoVideo`).
+  - Los tramos se piden por HLS: con los formatos directos YouTube frena a ffmpeg y se cuelga (> 15 min sin bajar nada; por HLS, 7 s).
+  - `videoDeCita()` da archivo + segundo del episodio en que empieza; lo usan `insertar-cita.js`, los recortes y el gestor. El archivador manda el tramo de la cita usada y los demás como adjuntos (el disco verifica ambos antes de borrar).
+- **Quién habla siempre lo confirma la dueña** (gestor o Telegram: «🎬 Lo dijo X» / «✍️ Otra persona»). El modelo solo sugiere: en la prueba real le atribuyó a Gina López una frase de la conductora («…de que Gina está con él por interés»). Si la frase nombra a quien supuestamente habla, no hay sugerencia. `/api/envivo-noticia` rechaza un podcast sin `persona`.
+- Textos: rótulo «PODCAST · nombre»; lectura y guion dicen en qué podcast y la fecha de publicación, nunca «hoy» ni «en vivo».
+- El quitador de bordes negros es más estricto en podcast: tomaba el fondo negro del estudio como borde y recortaba casi hasta la cabeza.
+- yt-dlp va con `youtube:lang=es`: sin eso los títulos llegan traducidos al inglés.
+- Medido (Gina López en «Quiero saber de ti», 1 h 57 min): Whisper 281 s; Gemini 3 llamadas, **$0,014 por episodio**; 10 tramos con desfase de 0,04 s (corregido; imagen a ≤ 1 cuadro del episodio); 137 MB en vez de ~1,4 GB.
+- NO verificado: guion real de un podcast (lectura + guion + voz), Telegram y archivado reales, un episodio nuevo detectado solo en un canal vigilado, el respaldo de video completo con un episodio real.

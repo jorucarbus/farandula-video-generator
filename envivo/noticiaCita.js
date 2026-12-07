@@ -12,8 +12,14 @@ const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ
 const VACIAS = new Set('que de la el los las y a en un una por con para no se lo su es al del mi me yo nos le si ya mas pero como muy todo esto eso ese esa'.split(' '));
 const contenido = t => new Set(norm(t).split(/\s+/).filter(w => w.length > 3 && !VACIAS.has(w)).map(w => w.slice(0, 5))); // raíz corta: «lloró» ~ «llorando»
 
+const MESES = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
+const fechaLarga = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${Number(m[3])} de ${MESES[m[2] - 1]} de ${m[1]}` : ''; };
+const esPodcast = f => Boolean(f && f.tipo === 'podcast');
+// Rótulo sobre el clip: el podcast lleva el nombre del programa; el en vivo, quién habla.
+const rotuloDe = (f, persona) => (esPodcast(f) ? `PODCAST · ${f.nombre || ''}` : `EN VIVO · ${persona || (f || {}).nombre || ''}`).replace(/ · $/, '');
+
 // Texto para la lectura: cabecera + transcripción alrededor de la cita (la cita va marcada entre « »).
-function textoFuente(tr, cita, { ventana = 600, maxCaracteres = 19000 } = {}) {
+function textoFuente(tr, cita, { ventana = 600, maxCaracteres = 19000, persona = '' } = {}) {
   const f = tr.fuente || {}, pal = tr.palabras || [];
   const dentro = p => p.s >= cita.t0 - 0.05 && p.e <= cita.t1 + 0.05;
   let a = cita.t0 - ventana, b = cita.t1 + ventana, txt;
@@ -29,14 +35,20 @@ function textoFuente(tr, cita, { ventana = 600, maxCaracteres = 19000 } = {}) {
     if (txt.length <= maxCaracteres || ventana < 30) break;
     ventana = Math.floor(ventana * 0.75); a = cita.t0 - ventana; b = cita.t1 + ventana;
   }
+  if (esPodcast(f)) {
+    const cuando = fechaLarga(f.publicado);
+    return `Transcripción automática (puede tener errores de oído en nombres) del podcast "${f.nombre}"${f.titulo ? `, episodio "${f.titulo}"` : ''}${cuando ? `, publicado el ${cuando}` : ''}. Es un episodio ya publicado: no es un en vivo ni ocurrió hoy. ` +
+      `Conversan varias personas y el texto NO separa quién habla: no atribuyas a nadie una frase si no es evidente. Lo que está entre « » lo dijo ${persona || 'una de las personas del episodio'} y es la frase destacada que se mostrará en el video.\n\n${txt}`;
+  }
   const fecha = (tr.creado || f.fecha || '').slice(0, 10);
   return `Transcripción automática (puede tener errores de oído en nombres) del en vivo de ${f.nombre || 'la persona'}${f.titulo ? ` titulado "${f.titulo}"` : ''}${fecha ? `, ${fecha}` : ''}. Lo que está entre « » es la frase destacada que se mostrará en el video.\n\n${txt}`;
 }
 
 // Lo que se le pide al guionista (va junto a las indicaciones del canal).
-function instruccionCita(cita, persona) {
+function instruccionCita(cita, persona, f = null) {
   const t = String(cita.texto || '').replace(/\s+/g, ' ').trim(), corto = t.length > 260 ? t.slice(0, 257) + '…' : t;
-  return `En el video se insertará un clip donde ${persona || 'la persona'} dice textualmente en su en vivo: «${corto}». ` +
+  return `En el video se insertará un clip donde ${persona || 'la persona'} dice textualmente ${esPodcast(f) ? `en el podcast ${f.nombre}` : 'en su en vivo'}: «${corto}». ` +
+    (esPodcast(f) ? `Di que lo contó en el podcast ${f.nombre}${fechaLarga(f.publicado) ? `, en un episodio publicado el ${fechaLarga(f.publicado)}, y menciona esa fecha` : ''}. No digas que fue hoy, ayer, recién ni en un en vivo. ` : '') +
     'Escribe UNA frase que presente ese clip y termine en dos puntos (:), justo antes de que suene; NO escribas ni parafrasees la cita en el guion. ' +
     'Después de los dos puntos sigue la historia retomando lo que acaba de decir. Usa los dos puntos solo en esa frase.';
 }
@@ -136,22 +148,24 @@ function argsEmpalme({ narrado, grabacion, tc, desde, dura, ass, fontsdir, salid
 }
 
 // Bordes negros de la grabación (p. ej. un video vertical dentro de un en vivo horizontal): 'crop=w:h:x:y' o null si no hay.
-function recorteDeBordes(salidaCropdetect, ancho, alto) {
+// maximo: si lo que queda ocupa más que esa parte del cuadro no se recorta. En podcast es 0,7 (y límite de negro más estricto): el fondo
+// negro de un estudio no es un borde, y recortarlo le cortaba la cabeza a quien habla.
+function recorteDeBordes(salidaCropdetect, ancho, alto, maximo = 0.92) {
   const m = [...String(salidaCropdetect).matchAll(/crop=(\d+):(\d+):(\d+):(\d+)/g)].pop();
   if (!m) return null;
   const [w, h, x, y] = m.slice(1).map(Number);
-  if (w < 64 || h < 64 || (ancho && alto && w * h > 0.92 * ancho * alto)) return null; // casi todo el cuadro: no vale la pena
+  if (w < 64 || h < 64 || (ancho && alto && w * h > maximo * ancho * alto)) return null; // casi todo el cuadro: no vale la pena
   return `crop=${w}:${h}:${x}:${y}`;
 }
-const argsCropdetect = (grabacion, desde, dura) => ['-hide_banner', '-ss', String(desde), '-t', String(Math.min(dura, 6)), '-i', grabacion, '-vf', 'cropdetect=limit=24:round=2:reset=0', '-an', '-f', 'null', '-'];
+const argsCropdetect = (grabacion, desde, dura, limite = 24) => ['-hide_banner', '-ss', String(desde), '-t', String(Math.min(dura, 6)), '-i', grabacion, '-vf', `cropdetect=limit=${limite}:round=2:reset=0`, '-an', '-f', 'null', '-'];
 
 // Datos de la cita para el pedido del video (lo que viaja en el guion como g.cita).
 function datosCita(dirEnVivo, idCita) {
   const c = JSON.parse(fs.readFileSync(path.join(dirEnVivo, 'citas.json'), 'utf8')), cita = (c.citas || []).find(x => x.id === idCita);
   if (!cita) throw new Error(`no existe la cita ${idCita} en ${path.basename(dirEnVivo)}`);
   const tr = JSON.parse(fs.readFileSync(path.join(dirEnVivo, 'transcripcion.json'), 'utf8')), f = tr.fuente || c.fuente || {};
-  const video = fs.readdirSync(dirEnVivo).find(x => /^video\.(mkv|mp4|webm|ts)$/i.test(x));
-  return { cita, tr, fuente: f, video: video ? path.join(dirEnVivo, video) : null };
+  const v = require('./podcast').videoDeCita(dirEnVivo, idCita); // grabación completa o tramo; base = segundo del episodio en que empieza el archivo
+  return { cita, tr, fuente: f, video: v ? v.ruta : null, base: v ? v.base : 0 };
 }
 
-module.exports = { marcarCita, quitarMarca, MARCA, textoFuente, instruccionCita, puntoDeInsercion, asegurarDosPuntos, tiempoDeCorte, bloquesCita, assCita, argsEmpalme, recorteDeBordes, argsCropdetect, margenSubtitulos, datosCita };
+module.exports = { fechaLarga, esPodcast, rotuloDe, marcarCita, quitarMarca, MARCA, textoFuente, instruccionCita, puntoDeInsercion, asegurarDosPuntos, tiempoDeCorte, bloquesCita, assCita, argsEmpalme, recorteDeBordes, argsCropdetect, margenSubtitulos, datosCita };

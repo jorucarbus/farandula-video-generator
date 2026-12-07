@@ -56,6 +56,7 @@ test('recorteDeBordes toma el último crop y descarta casi todo el cuadro', () =
   assert.equal(NC.recorteDeBordes('x crop=1000:1080:400:0\ny crop=1028:1080:446:0', 1920, 1080), 'crop=1028:1080:446:0');
   assert.equal(NC.recorteDeBordes('crop=1920:1072:0:4', 1920, 1080), null);
   assert.equal(NC.recorteDeBordes('nada', 1920, 1080), null);
+  assert.equal(NC.recorteDeBordes('crop=1818:958:102:122', 1920, 1080, 0.7), null, 'estudio oscuro de un podcast');
 });
 
 test('argsEmpalme: tres tramos en orden y cita con su audio al nivel pedido', () => {

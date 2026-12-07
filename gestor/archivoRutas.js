@@ -24,7 +24,7 @@ module.exports = function rutasArchivo(app, { DM, encolar, node, ok, mal }) {
 
   const enVivosSinUsar = () => {
     const dir = path.join(DM, 'en-vivos'); let ds = []; try { ds = fs.readdirSync(dir); } catch { return []; }
-    return ds.filter(d => !fs.existsSync(path.join(dir, d, 'usado.json')) && fs.readdirSync(path.join(dir, d)).some(f => /^video\.(mkv|mp4|webm|ts)$/i.test(f)));
+    return ds.filter(d => !fs.existsSync(path.join(dir, d, 'usado.json')) && fs.statSync(path.join(dir, d)).isDirectory() && require('../envivo/podcast').videosDe(path.join(dir, d)).length);
   };
 
   app.get('/api/archivo', async (req, res) => {

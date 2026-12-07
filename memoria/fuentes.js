@@ -15,7 +15,7 @@ function deEnVivos(dirEnVivos) {
   for (const d of ds) {
     const c = leerJ(path.join(dirEnVivos, d, 'citas.json')); if (!c || !c.citas) continue;
     const usado = leerJ(path.join(dirEnVivos, d, 'usado.json')), f = c.fuente || {};
-    const fecha = (String(c.creado || '').slice(0, 10)) || d.slice(0, 10);
+    const fecha = (f.tipo === 'podcast' && f.publicado) || (String(c.creado || '').slice(0, 10)) || d.slice(0, 10);
     for (const x of c.citas) {
       const confirmada = usado && usado.cita === x.id && usado.persona;
       const nombre = confirmada ? usado.persona : (x.personas && x.personas[0]);

@@ -92,18 +92,40 @@ REGLAS:
 6. Máximo {MAX} citas, ordenadas de mejor a peor. Si no hay nada aprovechable, responde [].
 Responde SOLO un array JSON: [{"cita": "...", "aprox": "12:34", "tema": "...", "motivo": "...", "personas": ["..."], "puntaje": 8}]`;
 
+// Podcast: conversan varias personas y Whisper no las separa. El modelo propone quién habla; confirmarHabla decide si se le cree.
+const PROMPT_PODCAST = PROMPT.replace('transcripción automática de un en vivo', 'transcripción automática de un episodio de podcast ya publicado,\ndonde conversan conductor(es) e invitado(s) SIN separar quién habla')
+  .replace('6. Máximo', `6. "rol": quién dice la cita: "invitado", "conductor" o "no_claro". Dedúcelo del diálogo (quién pregunta y quién responde
+   sobre su propia vida). "quien": su nombre propio SOLO si lo sabes por los datos del episodio o por el diálogo; si no, "".
+   Ante cualquier duda pon "no_claro": atribuirle a alguien una frase ajena es el peor error.
+   Ojo: si la frase habla de la persona en tercera persona o la trata de "tú" ("dicen que Gina está con él"), la dice OTRO.
+   La cita debe ser de UNA sola persona: no mezcles la pregunta de uno con la respuesta de otro.
+7. Máximo`).replace('"puntaje": 8}]', '"rol": "invitado", "quien": "...", "puntaje": 8}]');
+
+const plano = t => ' ' + String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ]+/g, ' ').trim() + ' ';
+// { rol, nombre, seguro }: es una SUGERENCIA (el modelo solo lee texto y se equivoca); al pedir la noticia siempre se confirma quién habla. El nombre solo vale si aparece en el invitado que escribió la dueña, en el título o en la descripción (nunca
+// uno inventado u oído a medias). Si es invitado sin nombre y la dueña puso el invitado, es ese.
+function confirmarHabla(p, { invitado = '', titulo = '', descripcion = '' } = {}, texto = '') {
+  const rol = ['invitado', 'conductor'].includes(p.rol) ? p.rol : 'no_claro'; let nombre = String(p.quien || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (nombre && !plano(`${invitado} | ${titulo} | ${descripcion}`).includes(plano(nombre))) nombre = '';
+  if (rol === 'invitado' && invitado && !/,|&| y /i.test(invitado)) nombre = invitado;
+  // Si la frase nombra a quien supuestamente habla («de que Gina está con él por interés»), casi siempre la dice otra persona.
+  const seNombra = nombre && plano(nombre).trim().split(' ').some(w => w.length >= 4 && plano(texto).includes(` ${w} `));
+  if (seNombra) return { rol: 'no_claro', nombre: '', seguro: false };
+  return { rol, nombre, seguro: Boolean(rol !== 'no_claro' && nombre) };
+}
+
 const llamarGemini = (prompt, texto) => { const g = require('../gemini'); return g.llamarJSON(prompt, texto, g.TAREAS.citasEnVivo || g.TAREAS.citas); };
 
 // transcripcion: { duracion, palabras: [{w,s,e}] } (salida de whisper_palabras.py)
-async function extraerCitas(transcripcion, { max = 10, nombre = '', pais = '', minSeg = 2.5, maxSeg = 75, literalMin = 0.7,
+async function extraerCitas(transcripcion, { max = 10, nombre = '', pais = '', minSeg = 2.5, maxSeg = 75, literalMin = 0.7, podcast = null,
   llamar = llamarGemini, log = () => {} } = {}) {
   const palabras = (transcripcion.palabras || []).filter(p => p.w && Number.isFinite(p.s));
   if (palabras.length < 20) return { citas: [], descartadas: [], aviso: 'la transcripción casi no tiene voz' };
-  const contexto = [nombre && `En vivo de: ${nombre}`, pais && `País: ${pais}`].filter(Boolean).join('. ');
+  const contexto = podcast ? [`Podcast: ${nombre}`, podcast.titulo && `Episodio: ${podcast.titulo}`, podcast.invitado && `Invitado: ${podcast.invitado}`, podcast.publicado && `Publicado: ${podcast.publicado}`, pais && `País: ${pais}`, podcast.descripcion && `Descripción: ${podcast.descripcion.slice(0, 1200)}`].filter(Boolean).join('\n') : [nombre && `En vivo de: ${nombre}`, pais && `País: ${pais}`].filter(Boolean).join('. ');
   const propuestas = [];
   for (const v of ventanas(palabras)) {
     const texto = (contexto ? contexto + '\n\n' : '') + textoConMarcas(bloquesDeTexto(v));
-    const r = await llamar(PROMPT.replace('{MAX}', String(max)), texto);
+    const r = await llamar((podcast ? PROMPT_PODCAST : PROMPT).replace('{MAX}', String(max)), texto);
     if (Array.isArray(r)) propuestas.push(...r);
   }
   const citas = [], descartadas = [];
@@ -115,7 +137,7 @@ async function extraerCitas(transcripcion, { max = 10, nombre = '', pais = '', m
     if (citas.some(c => u.t0 < c.t1 && c.t0 < u.t1)) { descartadas.push({ cita: p.cita, motivo: 'se solapa con otra' }); continue; }
     citas.push({ texto: u.texto, t0: u.t0, t1: u.t1, duracion: +(u.t1 - u.t0).toFixed(2), libreAntes: u.libreAntes, libreDespues: u.libreDespues, tema: String(p.tema || '').trim(),
       motivo: String(p.motivo || '').trim(), personas: Array.isArray(p.personas) ? p.personas.filter(Boolean) : [],
-      puntaje: Number(p.puntaje) || 0, literal: u.literal, textoModelo: p.cita });
+      ...(podcast ? { habla: confirmarHabla(p, podcast, u.texto) } : {}), puntaje: Number(p.puntaje) || 0, literal: u.literal, textoModelo: p.cita });
   }
   citas.sort((a, b) => b.puntaje - a.puntaje || a.t0 - b.t0);
   const top = citas.slice(0, max).map((c, i) => ({ id: `cita-${String(i + 1).padStart(2, '0')}`, ...c }));
@@ -123,4 +145,4 @@ async function extraerCitas(transcripcion, { max = 10, nombre = '', pais = '', m
   return { citas: top, descartadas };
 }
 
-module.exports = { extraerCitas, ubicarCita, inicioReal, finReal, bloquesDeTexto, textoConMarcas, ventanas, mmss, aSegundos, PROMPT };
+module.exports = { extraerCitas, ubicarCita, inicioReal, finReal, bloquesDeTexto, textoConMarcas, ventanas, mmss, aSegundos, PROMPT, PROMPT_PODCAST, confirmarHabla };

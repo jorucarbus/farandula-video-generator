@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const NC = require('../envivo/noticiaCita');
+const POD = require('../envivo/podcast');
 
 const PRINCIPAL = { ecuador: 'Embajadores del Chisme', mexico: 'Chismex Picante' };
 const slug = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/g, '');
@@ -17,9 +18,9 @@ module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, o
       let ds = []; try { ds = fs.readdirSync(DIR); } catch { /* sin en vivos */ }
       const out = ds.filter(d => fs.existsSync(path.join(DIR, d, 'citas.json'))).sort().reverse().map(d => {
         const c = leerJ(path.join(DIR, d, 'citas.json')) || {}, f = c.fuente || {}, usado = leerJ(path.join(DIR, d, 'usado.json'));
-        const hayVideo = fs.readdirSync(path.join(DIR, d)).some(x => /^video\.(mkv|mp4|webm|ts)$/i.test(x));
-        return { carpeta: d, nombre: f.nombre || d, titulo: f.titulo || '', pais: f.pais || 'ecuador', url: f.url || '', calidad: c.calidad || null, hayVideo, usado: Boolean(usado), hechas: (usado && usado.cita) ? [usado.cita] : [],
-          citas: (c.citas || []).map(x => ({ id: x.id, texto: x.texto, duracion: x.duracion, tema: x.tema, motivo: x.motivo, personas: x.personas || [], recorte: fs.existsSync(path.join(DIR, d, 'recortes', x.id + '.mp4')) })) };
+        const hayVideo = POD.videosDe(path.join(DIR, d)).length > 0;
+        return { carpeta: d, tipo: f.tipo || 'envivo', publicado: f.publicado || null, invitado: f.invitado || '', avisoVideo: c.avisoVideo || null, nombre: f.nombre || d, titulo: f.titulo || '', pais: f.pais || 'ecuador', url: f.url || '', calidad: c.calidad || null, hayVideo, usado: Boolean(usado), hechas: (usado && usado.cita) ? [usado.cita] : [],
+          citas: (c.citas || []).map(x => ({ id: x.id, habla: x.habla || null, hayVideo: Boolean(POD.videoDeCita(path.join(DIR, d), x.id)), texto: x.texto, duracion: x.duracion, tema: x.tema, motivo: x.motivo, personas: x.personas || [], recorte: fs.existsSync(path.join(DIR, d, 'recortes', x.id + '.mp4')) })) };
       });
       ok(res, out);
     } catch (e) { mal(res, e); }
@@ -35,13 +36,15 @@ module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, o
       const pais = slug(req.body.pais || fuente.pais) === 'mexico' ? 'mexico' : 'ecuador';
       const ficha = canales.obtener(req.body.canal || PRINCIPAL[pais]); if (!ficha) throw new Error('canal desconocido');
       const hermano = gemelo ? canales.hermanoDe(ficha.nombre) : null; if (gemelo && !hermano) throw new Error(`"${ficha.nombre}" no tiene canal hermano en canales.json`);
-      const quien = String(persona || fuente.nombre || '').slice(0, 60).trim();
+      // Podcast: quién habla SIEMPRE lo confirma la dueña; ni el programa ni la sugerencia del análisis valen por defecto.
+      const podcast = NC.esPodcast(fuente), quien = String(persona || (podcast ? '' : fuente.nombre) || '').slice(0, 60).trim();
+      if (podcast && !quien) throw new Error('falta confirmar quién dice esta cita: escucha el recorte y escribe quién habla');
       const nombre = `gestor-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`, tmpP = path.join(DM, 'tmp'); fs.mkdirSync(tmpP, { recursive: true });
       const fPedido = path.join(tmpP, `pedido-${nombre}.json`), carpeta = 'auto';
-      fs.writeFileSync(fPedido, JSON.stringify({ fuentes: [{ tipo: 'texto', contenido: NC.textoFuente(tr, cita) }], instruccion: String(instruccion || '').slice(0, 400), web: false, canal: ficha.nombre, carpeta, gemelo: Boolean(hermano), revisarGuion: revisarGuion !== false, revisarCarpetas: revisarCarpetas !== false,
-        cita: { envivo: path.basename(dEV), id: cita.id, persona: quien, instruccion: NC.instruccionCita(cita, quien), texto: cita.texto, duracion: cita.duracion } }));
+      fs.writeFileSync(fPedido, JSON.stringify({ fuentes: [{ tipo: 'texto', contenido: NC.textoFuente(tr, cita, { persona: podcast ? quien : '' }) }], instruccion: String(instruccion || '').slice(0, 400), web: false, canal: ficha.nombre, carpeta, gemelo: Boolean(hermano), revisarGuion: revisarGuion !== false, revisarCarpetas: revisarCarpetas !== false,
+        cita: { envivo: path.basename(dEV), id: cita.id, persona: quien, instruccion: NC.instruccionCita(cita, quien, fuente), texto: cita.texto, duracion: cita.duracion } }));
       const v = armarVideo({ nombre, fPedido, canalesDe: [ficha].concat(hermano ? [hermano] : []), carpeta, gemelo: Boolean(hermano), revG: revisarGuion !== false, revC: revisarCarpetas !== false });
-      const t = encolar(`Video de en vivo: ${ficha.nombre}${hermano ? ' + gemelo' : ''} · ${quien || path.basename(dEV)} · ${cita.id} (${Math.round(cita.duracion)} s)`, v.fases[0].pasos, { fases: v.fases, nombres: v.nombres, carpetaElegida: carpeta, canales: v.canales });
+      const t = encolar(`Video de ${podcast ? 'podcast' : 'en vivo'}: ${ficha.nombre}${hermano ? ' + gemelo' : ''} · ${quien || path.basename(dEV)} · ${cita.id} (${Math.round(cita.duracion)} s)`, v.fases[0].pasos, { fases: v.fases, nombres: v.nombres, carpetaElegida: carpeta, canales: v.canales });
       ok(res, { id: t.id, nombres: v.nombres, canales: v.canales });
     } catch (e) { mal(res, e); }
   });
@@ -49,8 +52,20 @@ module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, o
   // ---- agenda (etapa 4)
   if (agenda) {
     const conAgenda = fn => async (req, res) => { try { const r = await fn(req.body || {}); if (despierto) despierto.poner(agenda.necesitaDespierta()); ok(res, r || { ok: true }); } catch (e) { mal(res, e); } };
-    app.get('/api/agenda', (req, res) => { const st = agenda.estado(); ok(res, { canales: st.canales, programados: st.programados.slice(-30).reverse(), grabaciones: st.grabaciones.slice(-20).reverse(), despierta: despierto ? despierto.activo() : false }); });
+    app.get('/api/agenda', (req, res) => { const st = agenda.estado(); ok(res, { canales: st.canales.map(({ conocidos, errores, ...c }) => c), cola: st.cola, programados: st.programados.slice(-30).reverse(), grabaciones: st.grabaciones.slice(-20).reverse(), despierta: despierto ? despierto.activo() : false }); });
     app.post('/api/agenda/canal', conAgenda(b => agenda.agregarCanal(b)));
+    app.post('/api/podcast/canal', conAgenda(async b => { const { conocidos, ...c } = await agenda.agregarCanalPodcast(b); return c; }));
+    app.get('/api/podcast/episodios', async (req, res) => { try { ok(res, await agenda.episodios(String(req.query.url || ''))); } catch (e) { mal(res, e); } });
+    app.post('/api/podcast/quitar', conAgenda(b => agenda.quitarDeCola(String(b.id))));
+    // links: texto («link» o «link | invitado» por línea) o episodios: [{ id, invitado, titulo }] elegidos de la lista del canal
+    app.post('/api/podcast/analizar', conAgenda(b => {
+      const eps = Array.isArray(b.episodios) ? b.episodios.map(e => { if (!/^[\w-]{11}$/.test(String(e && e.id))) throw new Error('episodio inválido'); return { id: e.id, invitado: e.invitado, titulo: String(e.titulo || '').slice(0, 200) }; }) : POD.leerLineas(b.links);
+      if (!eps.length) throw new Error('pon al menos un link');
+      if (b.invitado && eps.length === 1 && !eps[0].invitado) eps[0].invitado = b.invitado;
+      else if (b.invitado && eps.length > 1) throw new Error('con varios links, pon el invitado de cada uno en su línea: link | invitado');
+      const r = agenda.analizarPodcasts({ episodios: eps, nombre: b.nombre, pais: b.pais });
+      if (!process.env.SIN_AGENDA) agenda.tick().catch(() => {}); return r;
+    }));
     app.post('/api/agenda/canal-quitar', conAgenda(b => agenda.quitarCanal(String(b.id))));
     app.post('/api/agenda/canal-activo', conAgenda(b => agenda.activarCanal(String(b.id), b.si)));
     app.post('/api/agenda/programar', conAgenda(b => agenda.programar(b)));

@@ -20,9 +20,10 @@ function argsRecorte(video, salida, { desde, dura }) {
     '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', salida];
 }
 
-function recortar(video, salida, t0, t1, { ffmpeg = FFMPEG, ...op } = {}) {
+// base: segundo de la grabación original en que empieza `video` (los tramos de podcast no empiezan en 0).
+function recortar(video, salida, t0, t1, { ffmpeg = FFMPEG, base = 0, ...op } = {}) {
   const tr = tramo(t0, t1, op);
-  return new Promise((resolve, reject) => execFile(ffmpeg, argsRecorte(video, salida, tr), { timeout: 600000 },
+  return new Promise((resolve, reject) => execFile(ffmpeg, argsRecorte(video, salida, { ...tr, desde: +Math.max(0, tr.desde - base).toFixed(3) }), { timeout: 600000 },
     (err, _o, stderr) => (err || !fs.existsSync(salida)) ? reject(new Error('ffmpeg recorte: ' + String(stderr || (err && err.message)).slice(-300))) : resolve({ salida, ...tr })));
 }
 

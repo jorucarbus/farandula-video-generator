@@ -95,12 +95,20 @@
     <div id="cCostos"></div>
   </section>
   <section id="t-envivos" class="oculto">
-    <div class="msg">Citas sacadas de los en vivos grabados (<code>scripts/en-vivo-citas.js</code>). «Hacer noticia» arma el video alrededor de la cita: el narrador la presenta, entra el clip con su <b>audio original</b> y sigue la historia. Va al canal del país y a su gemelo; el guion se aprueba como siempre (aquí o en Telegram). Al aprobar, el guion muestra <b>[CITA]</b> donde entra el clip: si mueves la marca, entra donde la dejes.</div>
+    <div class="msg">Citas sacadas de en vivos grabados y de podcasts ya publicados. «Hacer noticia» arma el video alrededor de la cita: el narrador la presenta, entra el clip con su <b>audio original</b> y sigue la historia. Va al canal del país y a su gemelo; el guion se aprueba como siempre (aquí o en Telegram). Al aprobar, el guion muestra <b>[CITA]</b> donde entra el clip: si mueves la marca, entra donde la dejes.</div>
     <div class="panel" style="padding:10px;margin:8px 0">
       <h3 style="margin-top:0">Agenda <span id="agDespierta" class="chip gris"></span></h3>
       <div class="fila" style="flex-wrap:wrap;gap:6px"><input id="agUrl" type="text" placeholder="Link del canal de YouTube (https://www.youtube.com/@canal) o de un en vivo" style="flex:1;min-width:300px"><input id="agNombre" type="text" placeholder="Nombre (quién habla)" style="width:170px"><select id="agPais"><option value="ecuador">Ecuador</option><option value="mexico">México</option></select></div>
       <div class="fila" style="flex-wrap:wrap;gap:6px;margin-top:6px"><button class="b p" id="agVigilar" title="Revisa cada 4 min si empezó un directo y lo graba solo">Vigilar canal</button><button class="b" id="agGrabar">Grabar ahora</button><span style="width:16px"></span><input id="agHora" type="datetime-local"><button class="b" id="agProgramar" title="Desde 5 min antes hasta 90 min después revisa si empezó">Programar a esta hora</button><button class="b" id="agRevisar">Revisar ya</button></div>
       <div id="agGrab"></div><div id="agCanales"></div><div id="agProg"></div>
+    </div>
+    <div class="panel" style="padding:10px;margin:8px 0">
+      <h3 style="margin-top:0">Analizar podcast</h3>
+      <div class="msg">Episodios ya publicados en YouTube. Se analizan de a uno y no ocupan los cupos de los directos. Varios links: uno por línea, con su invitado así: <code>link | invitado</code>.</div>
+      <textarea id="pdLinks" rows="3" placeholder="https://www.youtube.com/watch?v=…" style="width:100%;box-sizing:border-box"></textarea>
+      <div class="fila" style="flex-wrap:wrap;gap:6px;margin-top:6px"><input id="pdNombre" type="text" placeholder="Nombre del podcast" style="width:200px"><input id="pdInvitado" type="text" placeholder="Invitado (opcional)" style="width:200px"><select id="pdPais"><option value="ecuador">Ecuador</option><option value="mexico">México</option></select><button class="b p" id="pdAnalizar">Analizar</button></div>
+      <div class="fila" style="flex-wrap:wrap;gap:6px;margin-top:12px"><input id="pdCanal" type="text" placeholder="Canal del podcast (https://www.youtube.com/@canal)" style="flex:1;min-width:280px"><label style="flex-direction:row;gap:6px;align-items:center">mínimo <input id="pdMin" type="number" min="1" max="600" value="20" style="width:64px"> min</label><button class="b p" id="pdVigilar" title="Cada hora busca episodios nuevos; no baja los anteriores">Vigilar episodios nuevos</button><button class="b" id="pdVer">Ver últimos episodios</button></div>
+      <div id="pdEpisodios"></div><div id="pdCola"></div>
     </div>
     <div id="evLista"></div>
   </section>
@@ -138,7 +146,7 @@ const api = async (url, cuerpo) => {
 const q = ruta => encodeURIComponent(ruta);
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch {} }, leerLS = k => { try { return localStorage.getItem(k); } catch { return null; } };
 
-const PESTANAS = [['biblioteca', 'Biblioteca'], ['descargar', 'Descargar (Selector)'], ['crear', 'Crear video'], ['videos', 'Videos listos'], ['redes', 'Redes (sesiones)'], ['papelera', 'Papelera'], ['trabajos', 'Trabajos'], ['caras', 'Caras'], ['envivos', 'En vivos'], ['archivo', 'Archivo (Telegram)'], ['costos', 'Costos']];
+const PESTANAS = [['biblioteca', 'Biblioteca'], ['descargar', 'Descargar (Selector)'], ['crear', 'Crear video'], ['videos', 'Videos listos'], ['redes', 'Redes (sesiones)'], ['papelera', 'Papelera'], ['trabajos', 'Trabajos'], ['caras', 'Caras'], ['envivos', 'En vivos y podcasts'], ['archivo', 'Archivo (Telegram)'], ['costos', 'Costos']];
 let estado = { resumen: null, actual: null, clips: [], sel: new Set(), filtro: 'todos', texto: '' };
 
 function pestana(id) {
@@ -797,22 +805,24 @@ $('#aApagar').onclick = async () => { try { await api('/api/archivo/disco', { ac
 // ---------------------------------------------------------------- en vivos → noticia alrededor de la cita
 async function cargarEnVivos() {
   let l; try { l = await api('/api/envivos'); } catch (e) { $('#evLista').replaceChildren(el('div', { className: 'msg' }, e.message)); return; }
-  if (!l.length) return $('#evLista').replaceChildren(el('div', { className: 'msg' }, 'Todavía no hay en vivos grabados.'));
+  if (!l.length) return $('#evLista').replaceChildren(el('div', { className: 'msg' }, 'Todavía no hay en vivos ni podcasts analizados.'));
   $('#evLista').replaceChildren(...l.map(v => {
-    const quien = el('input', { type: 'text', value: v.nombre, placeholder: 'Quién habla', style: 'width:200px' });
+    const pod = v.tipo === 'podcast', quien = el('input', { type: 'text', value: v.nombre, placeholder: 'Quién habla', style: 'width:200px' });
     const gem = el('input', { type: 'checkbox', checked: true });
     return el('div', { className: 'panel', style: 'margin:10px 0;padding:10px' },
-      el('div', { className: 'fila' }, el('b', {}, v.nombre), el('span', { className: 'chip gris' }, v.pais === 'mexico' ? 'México' : 'Ecuador'), v.calidad ? el('span', { className: 'chip gris' }, v.calidad.alto ? v.calidad.alto + 'p' : '') : '', v.usado ? el('span', { className: 'chip med' }, 'ya usado') : '', v.hayVideo ? '' : el('span', { className: 'chip no' }, 'grabación archivada'), el('span', { style: 'flex:1;opacity:.7' }, v.titulo)),
-      el('div', { className: 'fila' }, el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, 'Quién habla: ', quien), el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, gem, 'con gemelo')),
-      ...(v.citas.length ? v.citas.map(c => el('div', { style: 'display:grid;grid-template-columns:200px 1fr;gap:10px;padding:8px 0;border-top:1px solid #8883' },
+      el('div', { className: 'fila' }, el('span', { className: 'chip med' }, pod ? 'podcast' : 'en vivo'), el('b', {}, v.nombre), pod && v.publicado ? el('span', { className: 'chip gris' }, 'publicado ' + v.publicado) : '', el('span', { className: 'chip gris' }, v.pais === 'mexico' ? 'México' : 'Ecuador'), v.calidad ? el('span', { className: 'chip gris' }, v.calidad.alto ? v.calidad.alto + 'p' : '') : '', v.usado ? el('span', { className: 'chip med' }, 'ya usado') : '', v.hayVideo ? '' : el('span', { className: 'chip no' }, 'grabación archivada'), v.avisoVideo ? el('span', { className: 'chip gris' }, v.avisoVideo) : '', el('span', { style: 'flex:1;opacity:.7' }, v.titulo)),
+      el('div', { className: 'fila' }, pod ? '' : el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, 'Quién habla: ', quien), el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, gem, 'con gemelo')),
+      ...(v.citas.length ? v.citas.map(c => { const h = c.habla || {}, quienC = pod ? el('input', { type: 'text', value: '', placeholder: 'Quién habla (obligatorio)', style: 'width:200px' }) : quien; return el('div', { style: 'display:grid;grid-template-columns:200px 1fr;gap:10px;padding:8px 0;border-top:1px solid #8883' },
         c.recorte ? el('video', { src: `/api/envivo-recorte?d=${q(v.carpeta)}&id=${c.id}`, controls: true, preload: 'none', style: 'width:200px;max-height:200px;background:#000' }) : el('span', { className: 'chip gris' }, 'sin recorte'),
         el('div', {}, el('div', { className: 'fila' }, el('b', {}, c.id), el('span', { className: 'chip gris' }, Math.round(c.duracion) + ' s'), el('span', {}, c.tema)),
           el('div', { style: 'margin:4px 0' }, '«' + c.texto + '»'), el('div', { style: 'opacity:.7;font-size:12px' }, c.motivo),
-          el('button', { className: 'b p', disabled: !v.hayVideo, textContent: 'Hacer noticia', onclick: async ev => {
+          pod ? el('div', { className: 'fila' }, el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, 'Quién habla: ', quienC), h.nombre ? el('button', { className: 'b', textContent: `Sí, es ${h.nombre}`, title: 'Sugerencia del análisis: escucha el recorte antes de confirmar', onclick: () => { quienC.value = h.nombre; } }) : el('span', { className: 'chip gris' }, h.rol && h.rol !== 'no_claro' ? 'parece ' + h.rol : 'no está claro')) : '',
+          el('button', { className: 'b p', disabled: !c.hayVideo, textContent: 'Hacer noticia', onclick: async ev => {
+            if (pod && !quienC.value.trim()) { alert('Escucha el recorte y escribe quién habla.'); return quienC.focus(); }
             ev.target.disabled = true;
-            try { const r = await api('/api/envivo-noticia', { envivo: v.carpeta, cita: c.id, persona: quien.value, gemelo: gem.checked }); alert(`Video en cola (trabajo #${r.id}: ${r.canales.join(' + ')}). El guion te espera para aprobarlo en Crear video / Trabajos (y en Telegram si está activo).`); }
+            try { const r = await api('/api/envivo-noticia', { envivo: v.carpeta, cita: c.id, persona: quienC.value, gemelo: gem.checked }); alert(`Video en cola (trabajo #${r.id}: ${r.canales.join(' + ')}). El guion te espera para aprobarlo en Crear video / Trabajos (y en Telegram si está activo).`); }
             catch (e) { alert(e.message); ev.target.disabled = false; }
-          } })))) : [el('div', { className: 'chip gris' }, 'sin citas')]));
+          } }))); }) : [el('div', { className: 'chip gris' }, 'sin citas')]));
   }));
 }
 
@@ -823,20 +833,36 @@ async function cargarAgenda() {
   $('#agDespierta').className = 'chip ' + (a.despierta ? 'ok' : 'gris'); $('#agDespierta').textContent = a.despierta ? 'PC despierta (hay agenda)' : 'PC con su suspensión normal';
   const P = v => v === 'mexico' ? 'México' : 'Ecuador', boton = (t, f, cl = 'b') => el('button', { className: cl, textContent: t, onclick: async () => { try { await f(); } catch (e) { alert(e.message); } cargarAgenda(); } });
   const activas = a.grabaciones.filter(g => g.estado === 'grabando');
-  $('#agGrab').replaceChildren(el('h4', {}, 'Grabaciones'), ...(a.grabaciones.length ? a.grabaciones.slice(0, 8).map(g => el('div', { className: 'fila' },
-    el('span', { className: 'chip ' + ({ grabando: 'no', listo: 'ok', 'sin citas': 'med', 'falló': 'no', cancelada: 'gris' }[g.estado] || 'gris') }, g.estado === 'grabando' ? '● grabando' : g.estado),
+  $('#agGrab').replaceChildren(el('h4', {}, 'Grabaciones y análisis'), ...(a.grabaciones.length ? a.grabaciones.slice(0, 8).map(g => el('div', { className: 'fila' },
+    el('span', { className: 'chip ' + ({ grabando: 'no', listo: 'ok', 'sin citas': 'med', 'falló': 'no', cancelada: 'gris' }[g.estado] || 'gris') }, g.estado === 'grabando' ? (g.tipo === 'podcast' ? '● analizando' : '● grabando') : g.estado),
     el('span', { style: 'flex:1' }, `${g.nombre} (${P(g.pais)}) — ${g.titulo || g.url}`), el('span', { className: 'chip gris' }, hace(g.inicio)),
     el('a', { href: '/api/agenda/log?id=' + g.id, target: '_blank', textContent: 'registro' }),
-    ...(g.estado === 'grabando' ? [boton(g.detenida ? 'Deteniendo…' : 'Detener y sacar citas', () => api('/api/agenda/detener', { id: g.id })), boton('Cancelar', () => confirm('¿Cancelar sin sacar citas?') && api('/api/agenda/cancelar', { id: g.id }))] : []))) : [el('span', { className: 'chip gris' }, 'ninguna todavía')]));
+    ...(g.estado === 'grabando' ? [g.tipo === 'podcast' ? '' : boton(g.detenida ? 'Deteniendo…' : 'Detener y sacar citas', () => api('/api/agenda/detener', { id: g.id })), boton('Cancelar', () => confirm('¿Cancelar sin sacar citas?') && api('/api/agenda/cancelar', { id: g.id }))] : []))) : [el('span', { className: 'chip gris' }, 'ninguna todavía')]));
   $('#agCanales').replaceChildren(el('h4', {}, 'Canales vigilados'), ...(a.canales.length ? a.canales.map(c => el('div', { className: 'fila' },
     el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, el('input', { type: 'checkbox', checked: c.activo, onchange: async e => { await api('/api/agenda/canal-activo', { id: c.id, si: e.target.checked }); cargarAgenda(); } }), 'activo'),
-    el('b', {}, c.nombre), el('span', { className: 'chip gris' }, P(c.pais)), el('span', { style: 'flex:1;opacity:.75' }, `${c.url} · ${c.ultimoEstado || 'sin revisar'} ${c.ultimoChequeo ? '(' + hace(c.ultimoChequeo) + ')' : ''}`),
+    el('b', {}, c.nombre), el('span', { className: 'chip ' + (c.tipo === 'podcast' ? 'med' : 'gris') }, c.tipo === 'podcast' ? `podcast, desde ${c.minDuracion} min` : 'en vivo'), el('span', { className: 'chip gris' }, P(c.pais)), el('span', { style: 'flex:1;opacity:.75' }, `${c.url} · ${c.ultimoEstado || 'sin revisar'} ${c.ultimoChequeo ? '(' + hace(c.ultimoChequeo) + ')' : ''}`),
     boton('Quitar', () => confirm('¿Dejar de vigilar ' + c.nombre + '?') && api('/api/agenda/canal-quitar', { id: c.id })))) : [el('span', { className: 'chip gris' }, 'ninguno')]));
   $('#agProg').replaceChildren(el('h4', {}, 'Programados'), ...(a.programados.length ? a.programados.map(p => el('div', { className: 'fila' },
     el('span', { className: 'chip ' + (p.estado === 'pendiente' ? 'med' : 'gris') }, p.estado), el('b', {}, p.nombre), el('span', {}, new Date(p.hora).toLocaleString()), el('span', { style: 'flex:1;opacity:.75' }, `${P(p.pais)} · ${p.url}${p.ultimoEstado ? ' · ' + p.ultimoEstado : ''}`),
     boton('Quitar', () => api('/api/agenda/programa-quitar', { id: p.id })))) : [el('span', { className: 'chip gris' }, 'ninguno')]));
-  if (activas.length && !$('#t-envivos').classList.contains('oculto')) { clearTimeout(cargarAgenda.t); cargarAgenda.t = setTimeout(cargarAgenda, 15000); }
+  $('#pdCola').replaceChildren(...(a.cola.length ? [el('h4', {}, 'Podcasts en cola'), ...a.cola.map(x => el('div', { className: 'fila' }, el('span', { className: 'chip med' }, x.estado || 'en cola'), el('b', {}, x.nombre || 'Podcast'), el('span', { style: 'flex:1;opacity:.75' }, [x.titulo || x.url, x.invitado && 'invitado: ' + x.invitado].filter(Boolean).join(' · ')), boton('Quitar', () => api('/api/podcast/quitar', { id: x.id }))))] : []));
+  if ((activas.length || a.cola.length) && !$('#t-envivos').classList.contains('oculto')) { clearTimeout(cargarAgenda.t); cargarAgenda.t = setTimeout(cargarAgenda, 15000); }
 }
+// ---------------------------------------------------------------- podcasts ya publicados
+const datosPodcast = () => ({ nombre: $('#pdNombre').value.trim(), pais: $('#pdPais').value });
+const avisoPodcast = r => { if (r.omitidos.length) alert(`${r.encolados} en cola.\nNo entraron:\n${r.omitidos.join('\n')}`); };
+const conBoton = fn => async ev => { const b = ev.currentTarget; b.disabled = true; try { await fn(); } catch (e) { alert(e.message); } b.disabled = false; cargarAgenda(); };
+$('#pdAnalizar').onclick = conBoton(async () => { avisoPodcast(await api('/api/podcast/analizar', { ...datosPodcast(), links: $('#pdLinks').value, invitado: $('#pdInvitado').value.trim() })); $('#pdLinks').value = ''; $('#pdInvitado').value = ''; });
+$('#pdVigilar').onclick = conBoton(async () => { await api('/api/podcast/canal', { ...datosPodcast(), url: $('#pdCanal').value.trim(), minDuracion: $('#pdMin').value }); $('#pdCanal').value = ''; });
+$('#pdVer').onclick = conBoton(async () => {
+  const eps = await api('/api/podcast/episodios?url=' + q($('#pdCanal').value.trim())), filas = eps.map(e => {
+    const libre = e.publicado && !e.analizado && !e.enCola, ch = el('input', { type: 'checkbox', disabled: !libre }), inv = el('input', { type: 'text', placeholder: 'Invitado (opcional)', disabled: !libre, style: 'width:170px' });
+    return { e, ch, inv, nodo: el('div', { className: 'fila' }, ch, el('span', { className: 'chip gris' }, e.duracion ? Math.round(e.duracion / 60) + ' min' : '?'), e.fecha ? el('span', { className: 'chip gris' }, '~' + e.fecha) : '', el('span', { style: 'flex:1' }, e.titulo), libre ? inv : el('span', { className: 'chip med' }, e.analizado ? 'ya analizado' : e.enCola ? 'en cola' : 'aún no termina')) };
+  });
+  $('#pdEpisodios').replaceChildren(el('h4', {}, 'Últimos episodios'), ...filas.map(f => f.nodo), el('div', { className: 'fila' }, el('button', { className: 'b p', textContent: 'Analizar los elegidos', onclick: conBoton(async () => {
+    const episodios = filas.filter(f => f.ch.checked).map(f => ({ id: f.e.id, titulo: f.e.titulo, invitado: f.inv.value.trim() })); if (!episodios.length) throw new Error('elige al menos un episodio');
+    avisoPodcast(await api('/api/podcast/analizar', { ...datosPodcast(), episodios })); $('#pdEpisodios').replaceChildren(); }) }), el('button', { className: 'b', textContent: 'Cerrar', onclick: () => $('#pdEpisodios').replaceChildren() })));
+});
 const datosAgenda = () => ({ url: $('#agUrl').value.trim(), nombre: $('#agNombre').value.trim(), pais: $('#agPais').value });
 $('#agVigilar').onclick = async () => { try { await api('/api/agenda/canal', datosAgenda()); $('#agUrl').value = ''; } catch (e) { alert(e.message); } cargarAgenda(); };
 $('#agGrabar').onclick = async ev => { ev.target.disabled = true; try { const g = await api('/api/agenda/grabar', datosAgenda()); alert(`Grabando: ${g.titulo || g.url}`); } catch (e) { alert(e.message); } ev.target.disabled = false; cargarAgenda(); };
