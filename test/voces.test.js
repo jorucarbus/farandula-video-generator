@@ -67,3 +67,11 @@ test('separar: sin audio usa los tramos, deja fuera lo no analizado y no rompe s
   const v = await VOC.separar(dir, { ejecutar }); assert.equal(v.porPalabra, '..AAAA'); assert.deepEqual(v.voces[0].muestras, ['A-1.mp3']);
   await assert.rejects(VOC.separar(dir, { ejecutar: async () => { throw new Error('x'); } })); assert.equal(VOC.leer(dir).porPalabra, '..AAAA'); assert.equal(tr.palabras.length, 6);
 });
+
+test('nombres mal oídos: salen como los escribe la dueña en palabras, diálogo y guion', () => {
+  const G = VOC.leerGrafias('Kreizivoy = Crazy Boy, Creasy Boy, Craizyboy; Luisao = Luis Sao, Luisado');
+  assert.equal(VOC.corregirGrafias('Y CRAZY BOY, con luisado y #Crazyboy. Los luisados no', G), 'Y Kreizivoy, con Luisao y #Kreizivoy. Los luisados no');
+  const { dir, tr } = episodio('Yo soy Crazy Boy, dijo Luis Sao ayer', 'AAAABBBB', [voz('A'), voz('B')]); VOC.cambiarMemoria(dir, 'Pod', p => { p.grafias = G; });
+  VOC.preparar(tr, dir); assert.equal(tr.palabras.map(p => p.w).join(' '), 'Yo soy Kreizivoy, dijo Luisao ayer'); assert.ok(Math.abs(tr.palabras[2].e - 1.5) < 1e-6);
+  assert.deepEqual(VOC.turnos(tr.palabras).map(t => [t.desde, t.hasta]), [[0, 3], [4, 7]]);
+});

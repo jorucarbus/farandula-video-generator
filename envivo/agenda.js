@@ -43,10 +43,12 @@ function crearAgenda({ DM, infoDe, lanzar, vivo, detener, alTerminar = async () 
     fs.mkdirSync(path.join(DIR, 'logs'), { recursive: true });
     const g = { id, url, videoId: info.id, titulo: info.titulo || '', nombre, pais: pais(p), origen, enVivo: Boolean(info.enVivo), carpeta: path.basename(carpeta),
       log: path.join(DIR, 'logs', `${path.basename(carpeta)}.log`), parar: path.join(DIR, 'logs', `${id}.parar`), inicio: new Date(ahora()).toISOString(), estado: 'grabando' };
-    const args = [url, '--nombre', nombre, '--pais', g.pais, '--carpeta', carpeta, '--recortes', '5', '--parar-si', g.parar, ...(info.enVivo ? ['--desde-inicio', '--hasta-minutos', String(horasTope * 60)] : [])];
+    // Un directo que empezó hace más de horasTope (reality 24/7) se graba desde AHORA: desde el inicio bajaría horas de hace días.
+    g.desdeAhora = Boolean(info.enVivo && info.inicio && ahora() - info.inicio > horasTope * 3600e3);
+    const args = [url, '--nombre', nombre, '--pais', g.pais, '--carpeta', carpeta, '--recortes', '5', '--parar-si', g.parar, ...(info.enVivo ? [...(g.desdeAhora ? [] : ['--desde-inicio']), '--hasta-minutos', String(horasTope * 60)] : [])];
     g.pid = lanzar(args, g.log);
     st.grabaciones.push(g); st.vistos[info.id] = g.inicio; recortarLista(); guardar();
-    log(`Agenda: grabando ${nombre} — ${g.titulo} (${g.enVivo ? 'en vivo' : 'video'})`);
+    log(`Agenda: grabando ${nombre} — ${g.titulo} (${g.enVivo ? 'en vivo' + (g.desdeAhora ? ', desde ahora' : '') : 'video'})`);
     return g;
   }
 

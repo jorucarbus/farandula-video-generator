@@ -30,6 +30,30 @@ function ponerParticipantes(dir, { invitados, conductores }) {
   guardar(dir, v); cambiarMemoria(dir, f.nombre, p => { p.conductores = v.participantes.conductores; }); return v.participantes;
 }
 
+// ---- cómo se escribe cada nombre: { Kreizivoy: ['Crazy Boy', …] } por podcast (dato editable). Se corrige lo que oyó Whisper o escribió el modelo.
+const grafiasDe = (dir, podcast) => memoriaDe(dir, podcast).grafias || {};
+const leerGrafias = t => Object.fromEntries(String(t || '').split(/[;\n]/).map(l => l.split('=')).filter(x => x.length === 2 && x[0].trim() && x[1].trim()).map(([n, v]) => [n.trim().slice(0, 60), v.split(',').map(x => x.trim()).filter(x => clave(x).length >= 4).slice(0, 20)]));
+const CON_TILDE = { a: '[aáà]', e: '[eéè]', i: '[iíì]', o: '[oóò]', u: '[uúüù]' };
+function corregirGrafias(texto, grafias = {}) {
+  let t = String(texto || '');
+  for (const [n, vs] of Object.entries(grafias)) for (const v of [...vs].sort((a, b) => b.length - a.length)) {
+    const p = v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9ñ]+/).filter(Boolean).map(w => [...w].map(c => CON_TILDE[c] || c).join('')).join('[\\s-]*');
+    if (p) t = t.replace(new RegExp(`(?<![\\p{L}\\d])${p}(?![\\p{L}\\d])`, 'giu'), n);
+  }
+  return t;
+}
+// En las palabras con tiempo: «Crazy» + «Boy,» pasan a ser una sola, «Kreizivoy,», que dura lo de las dos.
+function grafiasEnPalabras(palabras, grafias = {}) {
+  const vs = Object.values(grafias).flat().map(clave); if (!vs.length) return palabras;
+  const out = [];
+  for (let i = 0; i < palabras.length; i++) {
+    let n = 3; for (; n > 0; n--) if (i + n <= palabras.length && vs.includes(clave(palabras.slice(i, i + n).map(p => p.w).join('')))) break;
+    if (!n) { out.push(palabras[i]); continue; }
+    const g = palabras.slice(i, i + n), u = g[n - 1]; out.push({ ...g[0], w: corregirGrafias(g.map(p => p.w).join(' '), grafias), e: u.e, ...(u.i != null ? { j: u.i } : {}) }); i += n - 1;
+  }
+  return out;
+}
+
 // ---- nombres de las voces
 const parecido = (a, b) => { let s = 0, x = 0, y = 0; for (let i = 0; i < a.length; i++) { s += a[i] * b[i]; x += a[i] * a[i]; y += b[i] * b[i]; } return s / Math.sqrt(x * y || 1); };
 // Propone nombre solo si la huella se parece mucho a una voz ya nombrada y bastante menos a las de otras personas.
@@ -114,12 +138,14 @@ function ponerVoces(tr, v) {
   const n = Object.fromEntries(v.voces.map(x => [x.id, x.nombre || '']));
   tr.palabras.forEach((p, i) => { const c = v.porPalabra[i]; if (c !== '.') { p.v = c; p.n = n[c] || ''; p.i = i; } }); return true;
 }
+// Deja la transcripción lista para usarse: voces (si están separadas) y nombres bien escritos.
+function preparar(tr, dir, v = leer(dir)) { const hay = ponerVoces(tr, v); if (tr && tr.palabras) tr.palabras = grafiasEnPalabras(tr.palabras, grafiasDe(dir, (tr.fuente || {}).nombre)); return hay; }
 const deCita = (palabras, c) => (palabras || []).filter(w => w.s >= c.t0 - 0.05 && w.e <= c.t1 + 0.05);
 // Turnos seguidos de la misma PERSONA: dos voces con el mismo nombre son una sola.
 const mismaVoz = (a, b) => a.v === b.v || Boolean(a.n && a.n === b.n);
 function turnos(palabras) {
   const o = [];
-  for (const p of palabras) { if (!p.v) continue; const u = o[o.length - 1]; if (u && mismaVoz(u, p)) { u.texto += ' ' + p.w; u.hasta = p.i; u.palabras++; } else o.push({ v: p.v, n: p.n, desde: p.i, hasta: p.i, palabras: 1, texto: p.w }); }
+  for (const p of palabras) { if (!p.v) continue; const u = o[o.length - 1]; if (u && mismaVoz(u, p)) { u.texto += ' ' + p.w; u.hasta = p.j ?? p.i; u.palabras++; } else o.push({ v: p.v, n: p.n, desde: p.i, hasta: p.j ?? p.i, palabras: 1, texto: p.w }); }
   return o;
 }
 const etiqueta = t => t.n || (t.v === '-' ? '¿?' : 'Voz ' + t.v);
@@ -131,8 +157,9 @@ function principal(ts) {
 const esDialogo = ts => new Set(ts.filter(t => t.v !== '-').map(etiqueta)).size > 1;
 // Agrega a cada cita su diálogo y quién la dice (la voz manda sobre lo que supuso el modelo leyendo el texto).
 function decorar(dir, citas, v = leer(dir)) {
+  const G = grafiasDe(dir, fuenteDe(dir).nombre); citas = citas.map(c => ({ ...c, texto: corregirGrafias(c.texto, G), tema: corregirGrafias(c.tema, G), motivo: corregirGrafias(c.motivo, G) }));
   if (!v || !v.porPalabra) return citas;
-  const tr = leerJ(path.join(dir, 'transcripcion.json')); if (!ponerVoces(tr, v)) return citas;
+  const tr = leerJ(path.join(dir, 'transcripcion.json')); if (!preparar(tr, dir, v)) return citas;
   return citas.map(c => {
     const ts = turnos(deCita(tr.palabras, c)); if (!ts.length) return c;
     const p = principal(ts);
@@ -141,7 +168,7 @@ function decorar(dir, citas, v = leer(dir)) {
 }
 const textoDialogo = ts => ts.map(t => `${etiqueta(t)}: ${t.texto}`).join('\n');
 
-module.exports = { separar, disponible, leer, ponerParticipantes, participantesDe, memoriaDe, cambiarMemoria, nombres, nombrar, reconocer, corregirParte, suavizar, ponerVoces, deCita, turnos, mismaVoz, etiqueta, principal, esDialogo, decorar, textoDialogo, fuenteDe };
+module.exports = { separar, disponible, leer, ponerParticipantes, participantesDe, memoriaDe, cambiarMemoria, nombres, nombrar, reconocer, corregirParte, suavizar, grafiasDe, leerGrafias, corregirGrafias, grafiasEnPalabras, preparar, ponerVoces, deCita, turnos, mismaVoz, etiqueta, principal, esDialogo, decorar, textoDialogo, fuenteDe };
 
 // node envivo/voces.js <carpeta del episodio>: separa las voces de un episodio ya analizado (sin Gemini).
 if (require.main === module) {

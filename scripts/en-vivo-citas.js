@@ -71,7 +71,7 @@ const log = (...a) => console.log(...a);
       if (!VOC.disponible()) log('Sin separación de voces (no está instalada).');
       else { log('Separando las voces (local)…'); try { await VOC.separar(carpeta, { audio: video ? null : (wav || await audio()), tr: trans, log }); } catch (e) { log('  no se pudieron separar las voces: ' + e.message); } }
     }
-    if (podcast) VOC.ponerVoces(trans, VOC.leer(carpeta));
+    if (podcast) VOC.preparar(trans, carpeta);
     log('Buscando citas (Gemini, solo texto)…');
     const x = await extraerCitas(trans, { max: Number(op('max', 10)), nombre, pais, log, podcast: podcast ? { invitado, titulo: info.titulo, descripcion: info.descripcion, publicado: info.publicado } : null });
     r = { fuente: trans.fuente, video: video ? path.basename(video) : null, calidad: cal, creado: new Date().toISOString(), ...x };

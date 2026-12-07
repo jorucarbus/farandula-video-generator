@@ -146,15 +146,17 @@ const log = (...a) => console.log(...a);
     if ((rev.cambios || []).length) { const rev2 = await require('../revisionGuion').revisar(script, base); script = rev2.guion; rev.cambios = [...rev.cambios, ...(rev2.cambios || [])]; log(`  segunda pasada de revisión: ${(rev2.cambios || []).length} cambio(s)`); }
     // 3c-bis) aviso de tiempo (SIN llamadas extra): cuánto durará la voz según la calibración. Si el guion sale largo, la lección está en largos.js (se pide menos desde el primer pase).
     { const DU = require('../edl/duracionEstimada'), est = DU.estimar(script); log(`Duración estimada de la voz: ${est.toFixed(0)} s (tope del video ${DU.LIMITE_VIDEO} s)${est > DU.LIMITE_VIDEO - DU.COLA ? ' ⚠ pasa el tope: el video respetará la narración completa' : ''}`); }
+    const bienEscrito = t => (citaPedido && citaPedido.grafias ? require('../envivo/voces').corregirGrafias(t, citaPedido.grafias) : t); // nombres propios como los escribe la dueña
+    script = bienEscrito(script);
     if (citaPedido && citaPedido.momento) { const m = require('../envivo/noticiaCita').asegurarMomento(script, citaPedido); if (m.cambiado) { script = m.script; log(`  Cita coyuntural: el guion no la ubicaba; se agregó «${citaPedido.momento}»`); } }
     if (citaPedido) { const ad = require('../envivo/noticiaCita').asegurarDosPuntos(script, { texto: citaPedido.texto || '' }); if (ad.cambiado) { script = ad.script; log(`  Cita: el guion no la presentaba con ':'; se agregó «así lo contó:» (${ad.motivo})`); } }
     const final = pauta.problemas(script, lectura.hechos, base, { maxPalabras, corto });
     // 3d) frases con rol y hechos para el director
     const { guionABeats } = require('../edl/guionABeats'), b = await guionABeats(script, cronica, { hechosDados: lectura.hechos });
     b.avisos.forEach(a => log('  puente:', a));
-    const desc = String(lectura.cronica.descripcion || ''), tags = desc.match(/#\S+/g) || [];
+    const desc = bienEscrito(String(lectura.cronica.descripcion || '')), tags = desc.match(/#\S+/g) || [];
     g = { hechos: b.hechos, beats: b.beats, script, origen: `automático: grafo + pauta de datos + revisión + puente (${b.origen})`, canal, objetivo: objetivo.id, palabras: contarPalabras(script),
-      personas: (lectura.acta.personas || []).map(nombre => ({ nombre, rol: 'persona mencionada en la noticia' })), titulo: lectura.cronica.titulo, descripcion: desc.replace(/#\S+/g, '').trim(), hashtags: require('../canales').sumarHashtags(tags, ficha), cambiosRevision: rev.cambios || [], ...(citaPedido ? { cita: citaPedido } : {}),
+      personas: (lectura.acta.personas || []).map(nombre => ({ nombre, rol: 'persona mencionada en la noticia' })), titulo: bienEscrito(lectura.cronica.titulo), descripcion: desc.replace(/#\S+/g, '').trim(), hashtags: require('../canales').sumarHashtags(tags, ficha), cambiosRevision: rev.cambios || [], ...(citaPedido ? { cita: citaPedido } : {}),
       control: { datosCubiertosPct: Math.round(final.cobertura.pct * 100), faltan: final.cobertura.faltan.map(f => f.texto), posiblesInventos: [...final.inventados.numeros, ...final.inventados.nombres] } };
     if (final.lista.length) log('  ATENCIÓN tras la revisión:', final.lista.join(' ; '));
     fs.writeFileSync(fGuion, JSON.stringify(g, null, 2));

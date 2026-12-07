@@ -37,7 +37,7 @@ function infoDe(url, { bin = YTDLP } = {}) {
         const t = j.release_timestamp || j.timestamp, ud = String(j.upload_date || '');
         resolve({ publicado: t ? new Date(t * 1000).toLocaleDateString('sv') : /^\d{8}$/.test(ud) ? ud.replace(/(....)(..)(..)/, '$1-$2-$3') : null, descripcion: String(j.description || '').slice(0, 3000),
           id: j.id, titulo: j.title, canal: j.channel || j.uploader, enVivo: j.is_live === true || j.live_status === 'is_live',
-          estado: j.live_status || null, duracion: j.duration || null, altura: j.height || null, fps: j.fps || null });
+          estado: j.live_status || null, inicio: j.release_timestamp ? j.release_timestamp * 1000 : null, duracion: j.duration || null, altura: j.height || null, fps: j.fps || null });
       } catch (e) { reject(e); }
     });
   });

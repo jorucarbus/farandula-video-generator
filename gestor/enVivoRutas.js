@@ -25,8 +25,8 @@ module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, o
         const dE = path.join(DIR, d), vz = NC.esPodcast(f) ? VOC.leer(dE) : null, est = leerJ(path.join(dE, 'voces.estado.json'));
         const hayVideo = POD.videosDe(path.join(DIR, d)).length > 0;
         return { carpeta: d, tipo: f.tipo || 'envivo', publicado: f.publicado || null, invitado: f.invitado || '', avisoVideo: c.avisoVideo || null, nombre: f.nombre || d, titulo: f.titulo || '', pais: f.pais || 'ecuador', url: f.url || '', calidad: c.calidad || null, hayVideo, usado: Boolean(usado), hechas: (usado && usado.cita) ? [usado.cita] : [],
-          ...(NC.esPodcast(f) ? { participantes: VOC.participantesDe(dE, f, vz), voces: ((vz && vz.voces) || []).map(({ huella, ...x }) => x), separadas: Boolean(vz && vz.porPalabra), separando: separando(est), errorVoces: (est && est.error) || '' } : {}),
-          citas: (vz ? VOC.decorar(dE, c.citas || [], vz) : c.citas || []).map(x => ({ id: x.id, dialogo: x.dialogo || null, esDialogo: Boolean(x.esDialogo), tiempo: x.tiempo || 'atemporal', habla: x.habla || null, hayVideo: Boolean(POD.videoDeCita(path.join(DIR, d), x.id)), texto: x.texto, duracion: x.duracion, tema: x.tema, motivo: x.motivo, personas: x.personas || [], recorte: fs.existsSync(path.join(DIR, d, 'recortes', x.id + '.mp4')) })) };
+          ...(NC.esPodcast(f) ? { participantes: VOC.participantesDe(dE, f, vz), grafias: VOC.grafiasDe(dE, f.nombre), voces: ((vz && vz.voces) || []).map(({ huella, ...x }) => x), separadas: Boolean(vz && vz.porPalabra), separando: separando(est), errorVoces: (est && est.error) || '' } : {}),
+          citas: (NC.esPodcast(f) ? VOC.decorar(dE, c.citas || [], vz) : c.citas || []).map(x => ({ id: x.id, dialogo: x.dialogo || null, esDialogo: Boolean(x.esDialogo), tiempo: x.tiempo || 'atemporal', habla: x.habla || null, hayVideo: Boolean(POD.videoDeCita(path.join(DIR, d), x.id)), texto: x.texto, duracion: x.duracion, tema: x.tema, motivo: x.motivo, personas: x.personas || [], recorte: fs.existsSync(path.join(DIR, d, 'recortes', x.id + '.mp4')) })) };
       });
       ok(res, out);
     } catch (e) { mal(res, e); }
@@ -40,7 +40,7 @@ module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, o
   app.get('/api/voces/muestra', (req, res) => { try { const f = String(req.query.f || ''); if (!/^[A-H]-\d\.mp3$/.test(f)) throw new Error('muestra inválida'); const r = path.join(podcastDe(req.query.d), 'voces', f); if (!fs.existsSync(r)) throw new Error('sin muestra'); res.sendFile(r); } catch (e) { mal(res, e, 404); } });
   app.get('/api/voces/podcast', (req, res) => ok(res, { conductores: VOC.memoriaDe(path.join(DIR, 'x'), String(req.query.nombre || '')).conductores }));
   app.post('/api/voces/conductores', conVoces(b => { if (!String(b.nombre || '').trim()) throw new Error('pon el nombre del podcast para recordar a sus conductores'); VOC.cambiarMemoria(path.join(DIR, 'x'), String(b.nombre).trim(), p => { p.conductores = VOC.nombres(b.conductores); }); }));
-  app.post('/api/voces/participantes', conVoces(b => VOC.ponerParticipantes(podcastDe(b.envivo), b)));
+  app.post('/api/voces/participantes', conVoces(b => { const c = podcastDe(b.envivo); if (b.grafias != null) VOC.cambiarMemoria(c, VOC.fuenteDe(c).nombre, p => { p.grafias = VOC.leerGrafias(b.grafias); }); return VOC.ponerParticipantes(c, b); }));
   app.post('/api/voces/nombrar', conVoces(b => { VOC.nombrar(podcastDe(b.envivo), String(b.voz), b.nombre); }));
   app.post('/api/voces/parte', conVoces(b => { VOC.corregirParte(podcastDe(b.envivo), b.desde, b.hasta, String(b.voz)); }));
   app.post('/api/voces/separar', conVoces(b => {
@@ -70,7 +70,7 @@ module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, o
       const nombre = `gestor-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`, tmpP = path.join(DM, 'tmp'); fs.mkdirSync(tmpP, { recursive: true });
       const fPedido = path.join(tmpP, `pedido-${nombre}.json`), carpeta = 'auto';
       fs.writeFileSync(fPedido, JSON.stringify({ fuentes: [{ tipo: 'texto', contenido: NC.textoFuente(tr, cita, { persona: podcast ? quien : '' }) }], instruccion: String(instruccion || '').slice(0, 400), web: false, canal: ficha.nombre, carpeta, gemelo: Boolean(hermano), revisarGuion: revisarGuion !== false, revisarCarpetas: revisarCarpetas !== false,
-        cita: { envivo: path.basename(dEV), id: cita.id, persona: quien, instruccion: NC.instruccionCita(cita, quien, fuente, undefined, VOC.turnos(VOC.deCita(tr.palabras, cita))), ...(podcast ? { podcast: fuente.nombre, momento: NC.momentoDe(cita, fuente) } : {}), texto: cita.texto, duracion: cita.duracion } }));
+        cita: { envivo: path.basename(dEV), id: cita.id, persona: quien, instruccion: NC.instruccionCita(cita, quien, fuente, undefined, VOC.turnos(VOC.deCita(tr.palabras, cita))), ...(podcast ? { podcast: fuente.nombre, grafias: VOC.grafiasDe(dEV, fuente.nombre), momento: NC.momentoDe(cita, fuente) } : {}), texto: cita.texto, duracion: cita.duracion } }));
       const v = armarVideo({ nombre, fPedido, canalesDe: [ficha].concat(hermano ? [hermano] : []), carpeta, gemelo: Boolean(hermano), revG: revisarGuion !== false, revC: revisarCarpetas !== false });
       const t = encolar(`Video de ${podcast ? 'podcast' : 'en vivo'}: ${ficha.nombre}${hermano ? ' + gemelo' : ''} · ${quien || path.basename(dEV)} · ${cita.id} (${Math.round(cita.duracion)} s)`, v.fases[0].pasos, { fases: v.fases, nombres: v.nombres, carpetaElegida: carpeta, canales: v.canales });
       ok(res, { id: t.id, nombres: v.nombres, canales: v.canales });

@@ -81,3 +81,12 @@ test('avisos de Telegram: tarjetas con botones, «Hacer noticia» una sola vez',
   assert.equal(await av.alBoton('a', ['a', '1', '1'], q, resp), false);
   assert.ok(tarjeta({ id: 'cita-03', texto: 'x'.repeat(2000), duracion: 3 }, 'k').texto.length < 900);
 });
+
+test('directo de días (reality 24/7): se graba desde ahora; uno reciente, desde el inicio', async () => {
+  const t0 = Date.parse('2026-12-06T15:00:00Z');
+  for (const [horas, desdeInicio] of [[700, false], [2, true]]) {
+    const m = montar({ info: { enVivo: true, id: 'r' + horas, titulo: 'Reality', inicio: t0 - horas * 3600e3 } });
+    m.ag.agregarCanal({ url: 'https://www.youtube.com/@r', nombre: 'R' }); await m.ag.tick();
+    assert.equal(m.lanzados[0].args.includes('--desde-inicio'), desdeInicio); assert.ok(m.lanzados[0].args.includes('--hasta-minutos'));
+  }
+});

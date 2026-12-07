@@ -171,3 +171,5 @@ Lo aprendido (ya aplicado):
 - Episodio ya analizado: «Separar voces» en el gestor o `node envivo/voces.js <carpeta>`; usa los tramos de las citas, sin Gemini.
 - Medido: 71 min de audio en 195 s; los 10 tramos de El Pabellón en 15 s. Límites: frases de menos de ~0,7 s, risas y voces encima fallan o quedan «¿?»; el cambio de voz puede caer una palabra antes o después.
 - NO verificado: un episodio completo con voces y Gemini de punta a punta, ni reconocer una voz en otro episodio real.
+- **Nombres mal oídos** (editable en el panel de participantes, por podcast): `Kreizivoy = Crazy Boy, Creasy Boy…; Luisao = Luis Sao, Luisado…`. Se corrige en las palabras antes de Gemini, en citas, subtítulos y lectura, y otra vez en guion, título, descripción y hashtags.
+- Directo que empezó hace más de 6 h (reality 24/7): la agenda lo graba desde AHORA, no desde el inicio.

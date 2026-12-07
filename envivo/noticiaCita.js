@@ -204,7 +204,7 @@ function datosCita(dirEnVivo, idCita) {
   const c = JSON.parse(fs.readFileSync(path.join(dirEnVivo, 'citas.json'), 'utf8')), cita = (c.citas || []).find(x => x.id === idCita);
   if (!cita) throw new Error(`no existe la cita ${idCita} en ${path.basename(dirEnVivo)}`);
   const tr = JSON.parse(fs.readFileSync(path.join(dirEnVivo, 'transcripcion.json'), 'utf8')), f = tr.fuente || c.fuente || {};
-  VOC.ponerVoces(tr, VOC.leer(dirEnVivo));
+  if (esPodcast(f)) { VOC.preparar(tr, dirEnVivo); cita.texto = VOC.corregirGrafias(cita.texto, VOC.grafiasDe(dirEnVivo, f.nombre)); }
   const v = require('./podcast').videoDeCita(dirEnVivo, idCita); // grabación completa o tramo; base = segundo del episodio en que empieza el archivo
   return { cita, tr, fuente: f, video: v ? v.ruta : null, base: v ? v.base : 0 };
 }
