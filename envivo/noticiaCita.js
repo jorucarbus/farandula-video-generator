@@ -23,11 +23,13 @@ const temporalidad = (cita, f, ahora = Date.now()) => (cita.tiempo === 'coyuntur
 const mesAnio = iso => fechaLarga(iso).replace(/^\d+ de /, '');
 const SIN_ACTUALIDAD = 'No inventes actualidad: nada de "hoy", "ayer", "recién", "acaba de decir", "última hora" ni "en vivo".';
 // Lo que ubica una cita coyuntural vieja: «cuando esperaba a su bebé» (del análisis) o «en noviembre de 2026». '' si no hace falta.
-const momentoDe = (cita, f, ahora) => (esPodcast(f) && temporalidad(cita, f, ahora) === 'ubicar' ? cita.momento || `en ${mesAnio(f.publicado)}` : '');
+// Solo sirve si habla de quien dice la cita: «cuando el influencer se hizo famoso» es de otra persona y ubicaría mal (entonces, mes y año).
+const propio = m => (m && !/^cuando (el|la|los|las|un|una|su|sus)\s/i.test(m) ? m : '');
+const momentoDe = (cita, f, ahora) => (esPodcast(f) && temporalidad(cita, f, ahora) === 'ubicar' ? propio(cita.momento) || `en ${mesAnio(f.publicado)}` : '');
 // El guionista suele ignorar la orden de ubicarla: si el guion no lo hace, se agrega junto al nombre del podcast (o como frase antes de la
 // que presenta la cita). Corre antes de la voz y de la aprobación, sin costo.
 function asegurarMomento(script, { momento, podcast }) {
-  const s = String(script || ''); if (!momento) return { script: s, cambiado: false };
+  const s = String(script || '').normalize('NFC'); podcast = podcast && podcast.normalize('NFC'); if (!momento) return { script: s, cambiado: false };
   const ubicada = new RegExp(`\\b(en (ese|aquel) (entonces|momento|tiempo)|por (entonces|esos días|esas fechas)|en (esa|aquella) época|cuando (recién|apenas|todavía|aún|acababa|estaba|esperaba|vivía|atravesaba|enfrentaba)|(${MESES.join('|')}) (de|del) \\d{4})(?![\\p{L}])`, 'iu');
   if (ubicada.test(s) || s.toLowerCase().includes(momento.toLowerCase())) return { script: s, cambiado: false };
   const i = podcast ? s.toLowerCase().indexOf(podcast.toLowerCase()) : -1;
@@ -36,7 +38,7 @@ function asegurarMomento(script, { momento, podcast }) {
   return { script: [...fr.slice(0, p).map(x => x.trim()), `Fue ${momento}.`, ...fr.slice(p).map(x => x.trim())].join(' '), cambiado: true };
 }
 const reglaTiempo = (cita, f, ahora) => (temporalidad(cita, f, ahora) === 'ubicar'
-  ? `Es una opinión de ese momento (${mesAnio(f.publicado)}): OBLIGATORIO ubicarla UNA vez, en la primera mitad, con una frase corta y natural que empiece con "cuando" o "en ese entonces" y use solo el contexto de la fuente (${cita.momento ? `por ejemplo «${cita.momento}»` : 'qué vivía entonces'}); si no hay contexto, di "en ${mesAnio(f.publicado)}". Cuenta la situación en pasado, no como algo que sigue ocurriendo. `
+  ? `Es una opinión de ese momento (${mesAnio(f.publicado)}): OBLIGATORIO ubicarla UNA vez, en la primera mitad, con una frase corta y natural que empiece con "cuando" o "en ese entonces" y use solo el contexto de la fuente (${propio(cita.momento) ? `por ejemplo «${cita.momento}»` : 'qué vivía entonces'}); si no hay contexto, di "en ${mesAnio(f.publicado)}". Cuenta la situación en pasado, no como algo que sigue ocurriendo. `
   : 'No menciones cuándo se dijo ni se publicó: sin fechas del episodio, sin "hace años" ni "en un episodio antiguo". ') + SIN_ACTUALIDAD;
 // Rótulo sobre el clip: el podcast lleva el nombre del programa; el en vivo, quién habla.
 const rotuloDe = (f, persona) => (esPodcast(f) ? `PODCAST · ${f.nombre || ''}` : `EN VIVO · ${persona || (f || {}).nombre || ''}`).replace(/ · $/, '');
@@ -118,6 +120,16 @@ const MARCA = '[CITA]';
 function marcarCita(script, cita) { const p = puntoDeInsercion(script, cita || {}); return String(script).slice(0, p.caracter).replace(/\s+$/, '') + ' ' + MARCA + ' ' + String(script).slice(p.caracter).replace(/^\s+/, ''); }
 const quitarMarca = t => String(t).replace(/\s*\[CITA\]\s*/gi, ' ').replace(/\s+/g, ' ').trim();
 
+// Cita en 5 partes (envivo/partesCita.js): se marcan [GANCHO], [CONTEXTO] y [REMATE] con su texto. Sin partes, la [CITA] de siempre.
+const guionMarcado = g => (!g.cita ? g.script : g.cita.partes ? require('./partesCita').marcar(g.script, g.cita.partes) : marcarCita(g.script, g.cita));
+// Texto que devuelve la dueña → { script sin marcas, cita con las posiciones nuevas (null si no hay cambio de lugar que anotar) }
+function leerGuionMarcado(crudo, cita) {
+  const PC = require('./partesCita'), script = PC.quitar(quitarMarca(crudo));
+  if (!cita) return { script: quitarMarca(crudo), cita: null };
+  if (cita.partes) { if (!/\[(GANCHO|CONTEXTO|REMATE)\b/i.test(crudo)) return { script, cita: null }; return { script, cita: { ...cita, partes: PC.leerMarcas(crudo, cita.partes) } }; }
+  const i = String(crudo).search(/\[CITA\]/i); return { script, cita: i >= 0 ? { ...cita, caracter: quitarMarca(String(crudo).slice(0, i)).length } : null };
+}
+
 // Segundo exacto del corte en la voz: en el silencio entre la última palabra antes y la primera después.
 function tiempoDeCorte(script, voz, palabrasAntes) {
   const al = alinearPalabras(script, voz.palabras || [], { duracion: voz.duracion });
@@ -169,22 +181,23 @@ function assCita(bloques, { rotulo = 'EN VIVO', dura = 10, fuente = 'Outfit', ma
     ...bloques.map(b => `Dialogue: 0,${tiempoASS(b.t0)},${tiempoASS(b.t1)},Sub,,0,0,0,,${b.nombre ? `{\\fs46\\c${b.color}}${limpiarASS(b.nombre.toUpperCase())}\\N{\\fs84}` : ''}${b.color ? `{\\c${b.color}}` : ''}${limpiarASS(b.texto.toUpperCase())}`)].join('\n') + '\n';
 }
 
-// Un solo ffmpeg: [narración hasta tc] + [cita del en vivo] + [narración desde tc]. ass/fontsdir son rutas RELATIVAS al cwd
-// (en Windows la ruta absoluta con «C:» rompe la sintaxis del filtro).
-function argsEmpalme({ narrado, grabacion, tc, desde, dura, ass, fontsdir, salida, recorte = null, nivel = -16, fps = 30 }) {
-  const v = `fps=${fps},scale=1080:1920,setsar=1,format=yuv420p`, a = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo';
-  const esc = p => p.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
-  const f = [
-    `[0:v]trim=0:${tc},setpts=PTS-STARTPTS,${v}[v1]`, `[0:a]atrim=0:${tc},asetpts=PTS-STARTPTS,${a},afade=t=out:st=${Math.max(0, tc - 0.04).toFixed(3)}:d=0.04[a1]`,
-    `[0:v]trim=start=${tc},setpts=PTS-STARTPTS,${v}[v2]`, `[0:a]atrim=start=${tc},asetpts=PTS-STARTPTS,${a},afade=t=in:d=0.04[a2]`,
-    `[1:v]setpts=PTS-STARTPTS${recorte ? ',' + recorte : ''},split[c1][c2]`,
-    `[c1]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:4,eq=brightness=-0.14[cf]`,
-    `[c2]scale=1080:1920:force_original_aspect_ratio=decrease[cv]`,
-    `[cf][cv]overlay=(W-w)/2:max(0\\,(H-h)/2-140),ass='${esc(ass)}':fontsdir='${esc(fontsdir)}',${v}[v3]`,
-    `[1:a]asetpts=PTS-STARTPTS,loudnorm=I=${Math.max(-30, Math.min(-12, nivel)).toFixed(1)}:TP=-1.5:LRA=11,${a},afade=t=in:d=0.05,afade=t=out:st=${Math.max(0, dura - 0.08).toFixed(3)}:d=0.08[a3]`,
-    '[v1][a1][v3][a3][v2][a2]concat=n=3:v=1:a=1[v][a]'];
-  return ['-y', '-v', 'error', '-i', narrado, '-ss', String(desde), '-t', String(dura), '-i', grabacion, '-filter_complex', f.join(';'),
-    '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', salida];
+// Varios clips (gancho, contexto, remate): narración cortada en cada `tc` y el clip en medio. clips: [{ grabacion, tc, desde, dura, ass, recorte, ganancia }] (ass y fontsdir RELATIVOS al cwd: en Windows «C:» rompe el filtro)
+// en orden; `fin` = dónde acaba la narración (el video termina con el último clip si entra justo ahí). componer(c, k) permite otro encuadre.
+function argsEmpalmeVarios({ narrado, clips, fin, fontsdir, salida, nivel = -16, fps = 30, componer = null }) {
+  const v = `fps=${fps},scale=1080:1920,setsar=1,format=yuv420p`, a = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo', esc = p => p.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
+  const f = [], orden = [], ent = []; let t = 0;
+  const voz = (x, y, n) => { const d = y - x; if (d < 0.015) return; f.push(`[0:v]trim=${x.toFixed(3)}:${y.toFixed(3)},setpts=PTS-STARTPTS,${v}[nv${n}]`, `[0:a]atrim=${x.toFixed(3)}:${y.toFixed(3)},asetpts=PTS-STARTPTS,${a}${d > 0.2 ? `,afade=t=in:d=0.04,afade=t=out:st=${(d - 0.04).toFixed(3)}:d=0.04` : ',volume=0'}[na${n}]`); orden.push(`[nv${n}][na${n}]`); };
+  clips.forEach((c, k) => {
+    voz(t, c.tc, k); t = c.tc; ent.push('-ss', String(c.desde), '-t', String(c.dura), '-i', c.grabacion);
+    const base = componer && componer(c, k);
+    f.push(...(base || [`[${k + 1}:v]setpts=PTS-STARTPTS${c.recorte ? ',' + c.recorte : ''},split[p${k}][q${k}]`, `[p${k}]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:4,eq=brightness=-0.14[f${k}]`, `[q${k}]scale=1080:1920:force_original_aspect_ratio=decrease[e${k}]`, `[f${k}][e${k}]overlay=(W-w)/2:max(0\\,(H-h)/2-140)[b${k}]`]),
+      `[b${k}]ass='${esc(c.ass)}':fontsdir='${esc(fontsdir)}',${v}[cv${k}]`,
+      `[${k + 1}:a]asetpts=PTS-STARTPTS,volume=${(c.ganancia || 0).toFixed(1)}dB,alimiter=limit=0.84:level=false,${a},apad,atrim=0:${c.dura},afade=t=in:d=0.05,afade=t=out:st=${Math.max(0, c.dura - 0.08).toFixed(3)}:d=0.08[ca${k}]`);
+    orden.push(`[cv${k}][ca${k}]`);
+  });
+  voz(t, fin, 'z');
+  f.push(`${orden.join('')}concat=n=${orden.length}:v=1:a=1[v][a]`);
+  return ['-y', '-v', 'error', '-i', narrado, ...ent, '-filter_complex', f.join(';'), '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', salida];
 }
 
 // Bordes negros de la grabación (p. ej. un video vertical dentro de un en vivo horizontal): 'crop=w:h:x:y' o null si no hay.
@@ -209,4 +222,4 @@ function datosCita(dirEnVivo, idCita) {
   return { cita, tr, fuente: f, video: v ? v.ruta : null, base: v ? v.base : 0 };
 }
 
-module.exports = { momentoDe, asegurarMomento, temporalidad, fechaLarga, esPodcast, rotuloDe, marcarCita, quitarMarca, MARCA, textoFuente, instruccionCita, puntoDeInsercion, asegurarDosPuntos, tiempoDeCorte, bloquesCita, pintarVoces, assCita, argsEmpalme, recorteDeBordes, argsCropdetect, margenSubtitulos, datosCita };
+module.exports = { guionMarcado, leerGuionMarcado, argsEmpalmeVarios, reglaTiempo, momentoDe, asegurarMomento, temporalidad, fechaLarga, esPodcast, rotuloDe, marcarCita, quitarMarca, MARCA, textoFuente, instruccionCita, puntoDeInsercion, asegurarDosPuntos, tiempoDeCorte, bloquesCita, pintarVoces, assCita, recorteDeBordes, argsCropdetect, margenSubtitulos, datosCita };

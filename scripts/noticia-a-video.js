@@ -92,6 +92,21 @@ const log = (...a) => console.log(...a);
   const dir = path.join(DM, 'noticias', nombre), fGuion = path.join(dir, 'guion.json'), fPal = path.join(dir, 'palabras.json');
   const cronica = typeof lectura.cronica === 'string' ? lectura.cronica : lectura.cronica.cronica;
 
+  // Noticia con cita en 5 partes (gancho → narrador → contexto → narrador → remate). Los trozos se proponen una vez por noticia; el gemelo abre con el otro gancho si lo hay.
+  if (citaPedido && !bandera('--cita-simple') && !lectura.partesCita) {
+    try {
+      const PC = require('../envivo/partesCita'), NC = require('../envivo/noticiaCita'), dE = path.join(DM, 'en-vivos', path.basename(citaPedido.envivo)), { cita, tr, fuente } = NC.datosCita(dE, citaPedido.id);
+      const r = await PC.proponer(tr.palabras, cita, { podcast: NC.esPodcast(fuente), persona: citaPedido.persona });
+      (r ? r.avisos : []).forEach(a => log('  partes de la cita:', a));
+      if (r && r.contexto && !PC.videoDeParte(dE, r.contexto)) { log('  bajando el video del contexto…'); let v = null; try { v = await PC.bajarParte(dE, `${citaPedido.id}-contexto`, r.contexto, tr, { log }); } catch (e) { log('  ' + e.message); } if (!v) { log('  no se pudo bajar el contexto: el video sale sin él'); r.contexto = null; } }
+      lectura.partesCita = r && r.ganchos.length ? { ganchos: r.ganchos, contexto: r.contexto, remate: r.remate } : { no: 'sin un gancho que no cambie el sentido' };
+    } catch (e) { log('Partes de la cita: ' + String(e.message).slice(0, 120)); lectura.partesCita = { no: 'falló la propuesta' }; }
+    fs.writeFileSync(path.join(dir, 'lectura.json'), JSON.stringify(lectura, null, 1));
+    if (lectura.partesCita.no) log(`Cita sin estructura de 5 partes (${lectura.partesCita.no}): va entera tras la frase que la presenta`);
+  }
+  const pc = citaPedido && lectura.partesCita && !lectura.partesCita.no ? lectura.partesCita : null, partes = pc && { gancho: (desde && pc.ganchos[1]) || pc.ganchos[0], contexto: pc.contexto, remate: pc.remate };
+  if (partes) { const PC = require('../envivo/partesCita'), NC = require('../envivo/noticiaCita'), { cita, fuente } = NC.datosCita(path.join(DM, 'en-vivos', path.basename(citaPedido.envivo)), citaPedido.id); citaPedido.partes = partes; citaPedido.instruccion = PC.instruccion(partes, citaPedido.persona, fuente, NC.esPodcast(fuente) ? NC.reglaTiempo(cita, fuente) : ''); log(`GANCHO (${partes.gancho.duracion} s): «${partes.gancho.texto}»\nCONTEXTO: ${partes.contexto ? `(${partes.contexto.duracion} s) «${partes.contexto.texto}»` : 'no hay'}\nREMATE (${partes.remate.duracion} s): «${partes.remate.texto}»`); }
+
   // ---- 3) guion con el motor "grafo" + revisión + frases con rol y hechos
   let g = fs.existsSync(fGuion) && !rehacer ? JSON.parse(fs.readFileSync(fGuion, 'utf8')) : null;
   if (!g) {
@@ -124,11 +139,17 @@ const log = (...a) => console.log(...a);
       objUsado = { ...largos.NORMAL, min: 158, max: 172, minAceptable: 152 }; dos = false;
       log(`Pocos datos (${palabrasDatos} palabras): guion de ${objUsado.min}-${objUsado.max} palabras, de un solo pase, para no rellenar`);
     }
-    const corto = objUsado.id === 'corto'; // los canales cortos eligen los datos más fuertes en vez de cubrirlos todos
+    if (partes) { const n = Math.min(objUsado.max, require('../envivo/partesCita').palabrasNarrador(partes, palabrasDatos)); objUsado = { id: 'cita', min: n - 12, max: n, minAceptable: n - 25, segundos: `unos ${Math.round(n / 2.65)} segundos` }; dos = false; log(`Con los clips de la cita, la narración va de ${n - 12} a ${n} palabras`); }
+    const corto = objUsado.id !== 'normal'; // (también con la cita en partes) los canales cortos eligen los datos más fuertes en vez de cubrirlos todos
     const maxPalabras = Math.round(objUsado.max * 1.15); // por encima de esto el guion es demasiado largo
     const escribir = async nota => {
-      const material = pauta.bloqueMaterial(cronica, lectura.hechos, nota, { corto });
-      const instrGuion = [instruccionUsuario, ficha && ficha.sesgo, citaPedido && citaPedido.instruccion].filter(Boolean).join(' ');
+      // lo de los clips va en el material: el campo de indicaciones se corta a 400 caracteres y se perdía la mitad
+      const material = pauta.bloqueMaterial(cronica, lectura.hechos, nota, { corto }) + (citaPedido && citaPedido.instruccion ? `
+
+=== CÓMO ENTRAN LOS CLIPS ORIGINALES (OBLIGATORIO, manda sobre la estructura; no es contenido) ===
+${citaPedido.instruccion}
+=== FIN ===` : '');
+      const instrGuion = [instruccionUsuario, ficha && ficha.sesgo].filter(Boolean).join(' ');
       return dos ? gemini.escribirGuionEnDosTiempos(material, null, null, [], evitar, 'grafo', instrGuion) : gemini.escribirGuion(material, null, null, [], evitar, 'grafo', instrGuion, objUsado);
     };
     let script = await escribir(''), prob = pauta.problemas(script, lectura.hechos, base, { maxPalabras, corto });
@@ -149,7 +170,9 @@ const log = (...a) => console.log(...a);
     const bienEscrito = t => (citaPedido && citaPedido.grafias ? require('../envivo/voces').corregirGrafias(t, citaPedido.grafias) : t); // nombres propios como los escribe la dueña
     script = bienEscrito(script);
     if (citaPedido && citaPedido.momento) { const m = require('../envivo/noticiaCita').asegurarMomento(script, citaPedido); if (m.cambiado) { script = m.script; log(`  Cita coyuntural: el guion no la ubicaba; se agregó «${citaPedido.momento}»`); } }
-    if (citaPedido) { const ad = require('../envivo/noticiaCita').asegurarDosPuntos(script, { texto: citaPedido.texto || '' }); if (ad.cambiado) { script = ad.script; log(`  Cita: el guion no la presentaba con ':'; se agregó «así lo contó:» (${ad.motivo})`); } }
+    if (partes) { const { tr, cita } = require('../envivo/noticiaCita').datosCita(path.join(DM, 'en-vivos', path.basename(citaPedido.envivo)), citaPedido.id), q = require('../envivo/partesCita').quitarEco(script, tr.palabras.filter(p => p.s > cita.t0 - 180 && p.e < cita.t1 + 180).map(p => p.w).join(' ')); script = q.script; q.fuera.forEach(t => log(`  Frase quitada (copiaba la transcripción): «${t}»`)); }
+    if (partes) { const ac = require('../envivo/partesCita').asegurarCierre(script); if (ac.cambiado) { script = ac.script; log('  Cierre ajustado: la última frase deja servido el remate'); } }
+    else if (citaPedido) { const ad = require('../envivo/noticiaCita').asegurarDosPuntos(script, { texto: citaPedido.texto || '' }); if (ad.cambiado) { script = ad.script; log(`  Cita: el guion no la presentaba con ':'; se agregó «así lo contó:» (${ad.motivo})`); } }
     const final = pauta.problemas(script, lectura.hechos, base, { maxPalabras, corto });
     // 3d) frases con rol y hechos para el director
     const { guionABeats } = require('../edl/guionABeats'), b = await guionABeats(script, cronica, { hechosDados: lectura.hechos });
@@ -213,7 +236,7 @@ const log = (...a) => console.log(...a);
   try { fs.writeFileSync(path.join(DM, 'noticias', nombre, 'render.json'), JSON.stringify({ carpeta, canal, ...(desdeEfectivo ? { desde: desdeEfectivo } : {}), actualizado: new Date().toISOString() }, null, 1)); } catch { /* opcional: sin esto el re-render detecta la carpeta solo */ }
   // ---- 5) director + ensamblador + render (motor sin muñeco). Mínimo de 60 s solo si el canal NO es corto.
   const salida = arg('--salida', path.join(DM, 'renders', `${nombre}.mp4`));
-  const minimo = objetivo.id === 'corto' ? ['--minimo', '0'] : [];
+  const minimo = objetivo.id === 'corto' || (g.cita && g.cita.partes) ? ['--minimo', '0'] : []; // con la cita en partes el video termina en el remate: sin cola de relleno
   // Índice del artista (primera vez: baja, etiqueta con Gemini y mide SOLO los clips sin etiqueta; después no hace nada). Va ANTES de medir: una carpeta nueva todavía no tiene lista de clips.
   spawnSync(process.execPath, [path.join(__dirname, 'biblioteca-indexar-nuevos.js'), carpeta], { stdio: 'inherit', cwd: RAIZ });
   if (fs.existsSync(path.join(DM, 'biblioteca', carpeta + '.clips.json'))) { // si el índice no se pudo armar (sin Drive), se sigue sin medir en vez de caerse

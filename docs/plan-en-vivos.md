@@ -173,3 +173,13 @@ Lo aprendido (ya aplicado):
 - NO verificado: un episodio completo con voces y Gemini de punta a punta, ni reconocer una voz en otro episodio real.
 - **Nombres mal oídos** (editable en el panel de participantes, por podcast): `Kreizivoy = Crazy Boy, Creasy Boy…; Luisao = Luis Sao, Luisado…`. Se corrige en las palabras antes de Gemini, en citas, subtítulos y lectura, y otra vez en guion, título, descripción y hashtags.
 - Directo que empezó hace más de 6 h (reality 24/7): la agenda lo graba desde AHORA, no desde el inicio.
+
+## Etapa 7 — noticia con cita en 5 partes (2026-12-07, forma por defecto)
+- GANCHO (clip, tras el cuadro de portada) → narrador → CONTEXTO (clip) → narrador → REMATE (la parte fuerte completa; el video termina ahí). `envivo/partesCita.js`; `--cita-simple` en `noticia-a-video.js` vuelve a la cita única.
+- Una llamada barata a Gemini propone los trozos literales (~$0,0007 por noticia); los tiempos son de Whisper. El gancho (1,8-5,5 s) se corrige o se descarta si deja fuera un «no», «dice que», una condición, una pregunta, o si después se desmiente o era broma. Solo lo dice quien dice la cita. Sin gancho honesto: formato de una `[CITA]`.
+- Contexto de 4-13 s, dicho sobre todo por la misma persona y sin quedar a medias; si no hay, el video sale sin él. Si cae fuera de los tramos bajados, se baja aparte y se ubica con Whisper.
+- Narración de 85 a 165 palabras según los clips y los datos. La lectura de un podcast usa ±80 s alrededor de la cita (antes ±10 min: metía otros temas del episodio). La instrucción de los clips va en el material: en el campo de indicaciones se cortaba a 400 caracteres.
+- Se quita del guion la frase que copia la transcripción; la última termina en «:». Un «momento» que habla de otra persona («cuando el influencer se hizo famoso») ya no ubica la cita: se usa mes y año.
+- Al aprobar (PC y Telegram): `[GANCHO: «…»]`, `[CONTEXTO: «…»]`, `[REMATE: «…»]`; se mueven, y borrar gancho o contexto los quita. El gemelo abre con el segundo gancho si existe.
+- Medido con la cita-05 de El Pabellón (voz de prueba de Windows): clips a −17,4 LUFS, narrador a −18,4; 60,6 s en total (después se subió el mínimo de palabras).
+- NO verificado: con ElevenLabs, aprobación real por Telegram, gemelo, y la bajada real de un contexto fuera de los tramos.

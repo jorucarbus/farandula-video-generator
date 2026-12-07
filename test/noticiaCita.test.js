@@ -59,11 +59,13 @@ test('recorteDeBordes toma el último crop y descarta casi todo el cuadro', () =
   assert.equal(NC.recorteDeBordes('crop=1818:958:102:122', 1920, 1080, 0.7), null, 'estudio oscuro de un podcast');
 });
 
-test('argsEmpalme: tres tramos en orden y cita con su audio al nivel pedido', () => {
-  const a = NC.argsEmpalme({ narrado: 'n.mp4', grabacion: 'g.mkv', tc: 12.5, desde: 100, dura: 7, ass: 'cita.ass', fontsdir: '../../assets/fuentes', salida: 's.mp4', recorte: 'crop=10:10:0:0', nivel: -24.5 });
-  const f = a[a.indexOf('-filter_complex') + 1];
-  assert.match(f, /\[v1\]\[a1\]\[v3\]\[a3\]\[v2\]\[a2\]concat=n=3/); assert.match(f, /trim=0:12.5/); assert.match(f, /loudnorm=I=-24.5/); assert.match(f, /crop=10:10:0:0,split/);
+test('argsEmpalmeVarios: un clip en medio, o gancho al abrir y remate al cerrar sin cola', () => {
+  const c = { grabacion: 'g.mkv', desde: 100, dura: 7, ass: 'c.ass', ganancia: -3 }, f = a => a[a.indexOf('-filter_complex') + 1], base = { narrado: 'n.mp4', fontsdir: 'x', salida: 's.mp4' };
+  const a = NC.argsEmpalmeVarios({ ...base, fin: 60, clips: [{ ...c, tc: 12.5, recorte: 'crop=10:10:0:0' }] });
+  assert.match(f(a), /\[nv0\]\[na0\]\[cv0\]\[ca0\]\[nvz\]\[naz\]concat=n=3/); assert.match(f(a), /crop=10:10:0:0,split/); assert.match(f(a), /volume=-3.0dB/);
   assert.deepEqual(a.slice(a.indexOf('-ss'), a.indexOf('-ss') + 4), ['-ss', '100', '-t', '7']);
+  const b = f(NC.argsEmpalmeVarios({ ...base, fin: 40, clips: [{ ...c, tc: 1 / 30 }, { ...c, tc: 20 }, { ...c, tc: 40 }] }));
+  assert.match(b, /\[nv0\]\[na0\]\[cv0\]\[ca0\]\[nv1\]\[na1\]\[cv1\]\[ca1\]\[nv2\]\[na2\]\[cv2\]\[ca2\]concat=n=6/);
 });
 
 test('instruccionCita pide dos puntos y no repetir la cita', () => {
