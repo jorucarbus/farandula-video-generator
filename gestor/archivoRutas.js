@@ -2,7 +2,7 @@
 // archivado como trabajo (scripts/archivar.js). El disco se enciende solo (como el Selector) salvo que se apague a propósito.
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { lanzarOculto } = require('../herramientas/lanzar-oculto');
 const A = require('../archivo/archivador');
 
 const DISCO_DIR = path.join(__dirname, '..', 'disco-farandula');
@@ -17,8 +17,8 @@ module.exports = function rutasArchivo(app, { DM, encolar, node, ok, mal }) {
     if (!fs.existsSync(path.join(DISCO_DATOS, '.venv', 'Scripts', 'python.exe'))) return 'falta ' + DISCO_DATOS + '\\.venv';
     if (!forzar && Date.now() - ultimoArranque < 60e3) return 'arrancando';
     ultimoArranque = Date.now();
-    const h = spawn('cmd.exe', ['/c', path.join(DISCO_DIR, 'servidor.bat'), path.join(DISCO_DATOS, 'servidor.log')], { detached: true, windowsHide: true, stdio: 'ignore', env: { ...process.env, DISCO_DATOS } });
-    h.unref(); console.log('Disco de Telegram encendido por el gestor (pid', h.pid + ')');
+    const h = lanzarOculto('cmd.exe', ['/c', path.join(DISCO_DIR, 'servidor.bat'), path.join(DISCO_DATOS, 'servidor.log')], { env: { ...process.env, DISCO_DATOS } });
+    console.log('Disco de Telegram encendido por el gestor (pid', h.pid + ')');
     return 'arrancando';
   }
 

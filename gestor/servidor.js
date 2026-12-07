@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
+const { lanzarOculto } = require('../herramientas/lanzar-oculto');
 const G = require('./biblioteca');
 const clipsDrive = require('../edl/clipsDrive');
 const respaldo = require('../edl/respaldoIndice');
@@ -197,7 +198,7 @@ let botTG = null; // lo crea iniciarServicio si hay TELEGRAM_BOT_TOKEN y TELEGRA
 const pedirPropio = async (ruta, cuerpo) => { const r = await fetch(`http://127.0.0.1:${PUERTO}${ruta}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; };
 const avisosEV = require('./enVivoTelegram').crearAvisos({ DM: G.DM, estado: () => agendaEV.estado(), guardar: () => agendaEV.guardar(), enviar: (m, c) => { if (!botTG) throw new Error('bot de Telegram inactivo'); return botTG.enviar(m, c); }, accion: pedirPropio, log: (...a) => anotar(...a) });
 const agendaEV = require('../envivo/agenda').crearAgenda({ DM: G.DM, infoDe: u => require('../envivo/grabar').infoDe(u), log: (...a) => { anotar(...a); console.log(...a); },
-  lanzar: (args, logF) => { const fd = fs.openSync(logF, 'a'); const h = spawn(process.execPath, ['-r', 'dotenv/config', path.join(RAIZ, 'scripts', 'en-vivo-citas.js'), ...args], { cwd: RAIZ, detached: true, windowsHide: true, stdio: ['ignore', fd, fd], env: { ...process.env, COSTO_TRABAJO: '', COSTO_ETIQUETA: 'envivo:' + path.basename(args[args.indexOf('--carpeta') + 1] || '') } }); h.unref(); fs.closeSync(fd); return h.pid; },
+  lanzar: (args, logF) => { const fd = fs.openSync(logF, 'a'); const h = lanzarOculto(process.execPath, ['-r', 'dotenv/config', path.join(RAIZ, 'scripts', 'en-vivo-citas.js'), ...args], { cwd: RAIZ, salida: fd, env: { ...process.env, COSTO_TRABAJO: '', COSTO_ETIQUETA: 'envivo:' + path.basename(args[args.indexOf('--carpeta') + 1] || '') } }); fs.closeSync(fd); return h.pid; },
   vivo: pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } },
   detener: pid => require('../envivo/grabar').detenerArbol(pid),
   alTerminar: g => (botTG ? avisosEV.avisar(g) : Promise.resolve()) });
@@ -585,8 +586,8 @@ async function encenderSelector(forzar = false) {
   if (!forzar && Date.now() - selUltimoArranque < 45e3) return { selector: 'arrancando' };
   selUltimoArranque = Date.now();
   const env = { ...process.env, SELECTOR_NAVEGADOR: 'firefox', SELECTOR_PERFIL_FIREFOX: SEL_PERFIL };
-  const hijo = spawn('cmd.exe', ['/c', path.join(__dirname, 'lanzar-selector.bat'), SEL_DIR, path.join(G.DM, 'selector.log')], { detached: true, windowsHide: true, stdio: 'ignore', env });
-  hijo.unref(); console.log('Selector encendido por el gestor (pid', hijo.pid + ')');
+  const hijo = lanzarOculto('cmd.exe', ['/c', path.join(__dirname, 'lanzar-selector.bat'), SEL_DIR, path.join(G.DM, 'selector.log')], { env });
+  console.log('Selector encendido por el gestor (pid', hijo.pid + ')');
   return { selector: 'arrancando' };
 }
 app.get('/api/servicios', async (req, res) => ok(res, { gestor: 'encendido', selector: await selectorVivo() ? 'encendido' : 'apagado' }));

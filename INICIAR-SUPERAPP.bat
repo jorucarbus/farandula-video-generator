@@ -28,11 +28,8 @@ if not exist "%PERFIL%\user.js" copy /y "%~dp0gestor\firefox\user.js" "%PERFIL%\
 set "SELECTOR_NAVEGADOR=firefox"
 set "SELECTOR_PERFIL_FIREFOX=%PERFIL%"
 
-if exist "%SELECTOR_DIR%\selector_tiktok.py" (
-  start "Selector de videos" /min "%~dp0gestor\lanzar-selector.bat" "%SELECTOR_DIR%" "%~dp0data-motor\selector.log"
-) else (
-  echo No encuentro el Selector en %SELECTOR_DIR% - solo se abre el gestor.
-)
+rem El Selector lo enciende el gestor, sin ventana (a los 5 s de arrancar; cada 30 s si se cayo).
+if not exist "%SELECTOR_DIR%\selector_tiktok.py" echo No encuentro el Selector en %SELECTOR_DIR% - solo se abre el gestor.
 rem La salida del gestor queda en data-motor\gestor\consola.log (si se cae, ahi y en servidor.log esta el motivo).
 if exist "data-motor\gestor\detener.flag" del "data-motor\gestor\detener.flag"
 rem El gestor corre dentro de mantener-gestor.bat: si se cierra solo, se vuelve a abrir (y queda anotado en consola.log).
@@ -43,7 +40,7 @@ for /l %%i in (1,1,15) do (
 )
 echo Aviso: el gestor no respondio en el puerto 3100; revisa data-motor\gestor\consola.log
 :gestorlisto
-for /l %%i in (1,1,15) do (
+for /l %%i in (1,1,40) do (
   powershell -NoProfile -Command "try{(New-Object Net.Sockets.TcpClient('127.0.0.1',8765)).Close();exit 0}catch{exit 1}" >nul 2>nul && goto :listo
   timeout /t 1 /nobreak >nul
 )
