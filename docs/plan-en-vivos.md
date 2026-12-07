@@ -182,7 +182,7 @@ Lo aprendido (ya aplicado):
 - Se quita del guion la frase que copia la transcripción; la última termina en «:». Un «momento» que habla de otra persona («cuando el influencer se hizo famoso») ya no ubica la cita: se usa mes y año.
 - Al aprobar (PC y Telegram): `[GANCHO: «…»]`, `[CONTEXTO: «…»]`, `[REMATE: «…»]`; se mueven, y borrar gancho o contexto los quita. El gemelo abre con el segundo gancho si existe.
 - Medido con la cita-05 de El Pabellón (voz de prueba de Windows): clips a −17,4 LUFS, narrador a −18,4; 60,6 s en total (después se subió el mínimo de palabras).
-- NO verificado: con ElevenLabs, aprobación real por Telegram, gemelo, y la bajada real de un contexto fuera de los tramos.
+- Verificada la bajada real de un contexto fuera de los tramos (cita-05). NO verificado: con ElevenLabs, aprobación real por Telegram, gemelo.
 
 ## Etapa 8 — encuadre vertical de los clips (2026-12-07), local y gratis
 - `herramientas/encuadre.py` (cortes de plano + rostros con BlazeFace por ventanas, para ver rostros chicos) + `envivo/encuadre.js`. Por plano: una persona (o dos que caben juntas) a pantalla completa; dos separadas en pantalla partida; varias, sin rostro seguro o alguien que se sale del recorte, a lo ancho como antes. El encuadre no se mueve dentro de un plano. `insertar-cita.js --sin-encuadre 1` lo apaga. Caché en `data-motor/encuadres/`.
@@ -190,3 +190,26 @@ Lo aprendido (ya aplicado):
 - Medido: 4 a 10 s por clip. Mirado en El Pabellón, «Quiero saber de ti» y una pantalla partida armada a propósito (no hay material real con dos personas en un mismo plano).
 - Límite: tras una transición animada puede quedar un instante del plano siguiente con el encuadre anterior.
 - `herramientas/python.js` busca el Python que tiene mediapipe: el `python` del PATH pasó a ser 3.15 sin librerías y la detección de rostros de los videos nuevos fallaba sin avisar.
+
+## Etapa 9 — qué se ve mientras habla el narrador (2026-12-07), local y gratis
+- Orden por frase: carpeta de la persona nombrada, carpeta de quien dice la cita, «Del episodio». Solo carpetas aprobadas; un nombre suelto llega sin marcar. Si quien dice la cita no tiene carpeta segura, la principal es «Del episodio».
+- «Del episodio» (`envivo/episodio.js`) es una carpeta más de la biblioteca (`_episodio-<en vivo>-<cita>`): hasta 20 tomas verticales de 3 s, sin los segundos que ya suenan como clip. Solo planos de quien dice la cita: agrupa las cámaras por sus colores y deja las que salen mientras suena su voz; si no es claro, no hay tomas. No aparece en la biblioteca general y se borra sola a los 30 días.
+- En la distribución cada frase con «Del episodio» muestra su captura; clic para cambiarla (`distribucion.json` → `clips`). Cambia la primera toma de la frase; el resto de una frase larga se completa solo.
+- En vivo: si la frase cuenta algo que se oyó en el directo, va esa escena. Se busca en la transcripción (3 palabras de contenido juntas, o 2 muy raras, sin otro momento parecido) y se exige un rostro visible y estable. Círculo, recuadro o flecha roja solo con UNA persona, grande y de frente; sigue al rostro.
+- Medido: El Pabellón, 383 s mirados en 143 s de PC, 16 tomas, todas de la invitada. La Mansión VIP (pelea de 16 min): 7 frases, 5 momentos bien ubicados, 3 con escena que sirve, 2 descartadas por no mostrar a nadie con claridad, 1 con marca centrada.
+- Límites: no encuentra sucesos que no se dicen en voz alta (un llanto, un empujón). La cámara puede mostrar a otra persona mientras se oye la frase: revisar la captura. No marca objetos. En realitys no arma tomas base de quien habla (muchas cámaras); solo escenas.
+
+## Propuesta SIN HACER — realitys 24/7 por bloques (espera aprobación)
+Hoy un directo 24/7 se graba una sola vez. Propuesta, apagada por defecto y por canal:
+- Bloques seguidos de 1 h; la grabación no se corta entre bloques. Cada bloque: Whisper, prefiltro local, Gemini solo con lo jugoso, citas a Telegram.
+- Bloque sin citas: se borra al terminar. Con citas: quedan solo los minutos alrededor (±5 min). Tope de disco configurable (30 GB); al llegar, borra lo más viejo sin usar y avisa.
+- Horario opcional (por ejemplo, 18:00 a 06:00), que baja todo a la mitad.
+
+| Por día de 24 h | Estimado | De dónde sale |
+|---|---|---|
+| Internet | ~24 GB | 2,2 Mbit/s medidos |
+| Disco que queda | ~2 a 4 GB | 12 a 24 citas con 10 min cada una |
+| GPU | ~2 h 10 min | Whisper 58 min + prefiltro 72 min |
+| Gemini | ~$0,05 (tope ~$0,17 sin prefiltro) | $0,014 por 2 h de podcast |
+
+Al mes: $1,50 a $5 de Gemini. La GPU se turna con los renders: un video puede esperar unos minutos. Sin medir: el prefiltro con un reality real y grabar días seguidos.

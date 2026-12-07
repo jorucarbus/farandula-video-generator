@@ -54,7 +54,7 @@ while True:
                 d = lambda r: float(cv2.absdiff(g[r], antg[r]).mean()) if g[r].size else 0.0
                 boca = d(q(.6, 1)) - d(q(.1, .5))
             lista.append({'cx': round((x + w / 2) / W, 4), 'cy': round((y + h / 2) / H, 4), 'w': round(w / W, 4), 'h': round(h / H, 4), 'p': round(float(s), 2), 'boca': round(boca, 2)})
-        muestras.append({'f': n, 'nitidez': round(float(cv2.Laplacian(g, cv2.CV_64F).var()), 1), 'luz': round(float(g.mean()), 1), 'caras': lista})
+        muestras.append({'f': n, 'nitidez': round(float(cv2.Laplacian(g, cv2.CV_64F).var()), 1), 'luz': round(float(g.mean()), 1), 'firma': cv2.resize(rgb, (8, 4), interpolation=cv2.INTER_AREA).flatten().tolist(), 'caras': lista})
     if n % CADA == max(0, CADA - 2): antg = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     n += 1
 p.wait()

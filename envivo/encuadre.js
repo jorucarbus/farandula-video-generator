@@ -44,7 +44,7 @@ function filtros(c, k, { fps = 30 } = {}) {
     const e = `[s${k}_${i}]trim=start_frame=${p.a}${i < n - 1 ? `:end_frame=${p.b}` : ''},setpts=PTS-STARTPTS`, o = `[t${k}_${i}]`, id = `${k}_${i}`, listo = 'setsar=1,format=yuv420p';
     if (p.modo === 'uno') f.push(`${e},${crop(p.cajas[0])},scale=1080:1920:flags=lanczos,${listo}${o}`);
     else if (p.modo === 'dos') f.push(`${e},split[u${id}][w${id}]`, `[u${id}]${crop(p.cajas[0])},scale=1080:960:flags=lanczos[x${id}]`, `[w${id}]${crop(p.cajas[1])},scale=1080:960:flags=lanczos[y${id}]`, `[x${id}][y${id}]vstack,drawbox=0:956:1080:8:white:fill,${listo}${o}`);
-    else f.push(`${e},split[u${id}][w${id}]`, `[u${id}]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:4,eq=brightness=-0.14[x${id}]`, `[w${id}]scale=1080:1920:force_original_aspect_ratio=decrease[y${id}]`, `[x${id}][y${id}]overlay=(W-w)/2:max(0\\,(H-h)/2-140),${listo}${o}`);
+    else f.push(`${e}${p.foco ? ',' + crop(p.foco) : ''},split[u${id}][w${id}]`, `[u${id}]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:4,eq=brightness=-0.14[x${id}]`, `[w${id}]scale=1080:1920:force_original_aspect_ratio=decrease[y${id}]`, `[x${id}][y${id}]overlay=(W-w)/2:max(0\\,(H-h)/2-140),${listo}${o}`);
   });
   f.push(n > 1 ? `${planos.map((_, i) => `[t${k}_${i}]`).join('')}concat=n=${n}:v=1:a=0[b${k}]` : `[t${k}_0]null[b${k}]`);
   return f;
@@ -58,15 +58,18 @@ function margen(planos, siAncho) {
 }
 
 // Mira el trozo (con caché: no repite trabajo). null si no se pudo: el clip va a lo ancho como siempre.
-function mirar(video, desde, dura, { recorte = '', cache = path.join(__dirname, '..', 'data-motor', 'encuadres') } = {}) {
+function mirar(video, desde, dura, { recorte = '', cada = 5, cache = path.join(__dirname, '..', 'data-motor', 'encuadres') } = {}) {
   try {
-    const st = fs.statSync(video), f = path.join(cache, crypto.createHash('sha1').update([path.resolve(video), st.size, desde, dura, recorte, 1].join('|')).digest('hex').slice(0, 16) + '.json');
+    const st = fs.statSync(video), f = path.join(cache, crypto.createHash('sha1').update([path.resolve(video), st.size, desde, dura, recorte, cada, 2].join('|')).digest('hex').slice(0, 16) + '.json');
     if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
-    const { cmd, pre } = require('../herramientas/python').pyRostros(), r = spawnSync(cmd, [...pre, path.join(__dirname, '..', 'herramientas', 'encuadre.py'), video, String(desde), String(dura), recorte || ''], { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true, timeout: 600000 });
+    const { cmd, pre } = require('../herramientas/python').pyRostros(), r = spawnSync(cmd, [...pre, path.join(__dirname, '..', 'herramientas', 'encuadre.py'), video, String(desde), String(dura), recorte || ''], { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true, timeout: 600000, env: { ...process.env, ENCUADRE_CADA: String(cada) } });
     const d = JSON.parse(r.stdout); if (!d.n) return null;
     fs.mkdirSync(cache, { recursive: true }); fs.writeFileSync(f, JSON.stringify(d)); return d;
   } catch { return null; }
 }
+
+// Colores del plano en una cuadrícula chica: dos planos de la misma cámara salen casi iguales.
+const firmaDe = (d, p) => { const m = d.muestras.filter(x => x.f >= p.a && x.f < p.b && x.firma).map(x => x.firma); return m.length ? m[0].map((_, i) => med(m.map(f => f[i]))) : null; };
 
 // Capturas clave: los mejores trozos de hasta `max` s (dentro de un solo plano) para usar como toma, con su cuadro más nítido.
 // Se descartan los oscuros, borrosos frente al resto, sin rostro seguro (salvo sinRostro) y los pegados a un corte o transición.
@@ -85,4 +88,4 @@ function trozos(d, { max = 2.9, min = 1.2, sinRostro = false } = {}) {
   return out;
 }
 
-module.exports = { trozos, mirar, planear, filtros, margen, personasDePlano };
+module.exports = { firmaDe, trozos, mirar, planear, filtros, margen, personasDePlano };

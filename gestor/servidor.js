@@ -403,9 +403,15 @@ app.get('/compilado-archivo', (req, res) => {
 
 // Carpetas: propuesta sin IA (alias, nombres de la noticia, nombres del guion). Lo dudoso llega SIN marcar. Se puede cambiar la principal y sumar cualquier carpeta que se pasó por alto.
 async function todasLasCarpetas(refrescar = false) { const mapa = await carpetasDrive(refrescar).catch(() => ({})); return [...new Set([...G.carpetasBiblioteca(), ...Object.keys(mapa)])].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' })); }
+// «Del episodio»: trozos del mismo podcast o en vivo de la cita (envivo/episodio.js). Solo existe para las noticias de esa cita.
+const EP = require('../envivo/episodio');
+function episodioDe(g) { if (!g || !g.cita || !g.cita.envivo) return null; const carpeta = EP.carpetaDe(g.cita.envivo, g.cita.id), d = EP.datos(carpeta); return d && { carpeta, rotulo: d.rotulo, tomas: d.tomas, escenas: d.escenas || {} }; }
+const episodiosDe = t => t.nombres.map(n => episodioDe(leerJ(path.join(dirNoticia(n), 'guion.json')))).filter(Boolean).map(e => e.carpeta);
+app.get('/api/episodio-captura', (req, res) => { const f = EP.captura(String(req.query.carpeta || ''), String(req.query.jpg || '')); if (!f) return res.status(404).end(); res.sendFile(path.resolve(f)); });
 function propuestaDe(t, n, todas) {
   const g = leerJ(path.join(dirNoticia(n), 'guion.json')) || {}, lectura = leerJ(path.join(dirNoticia(n), 'lectura.json')) || {};
-  const p = require('../edl/propuestaCarpetas').proponer({ guion: g, lectura, carpetas: todas, alias: require('../edl/aliasPersonas').cargar().alias, cotejar: require('../famosos').cotejar });
+  const PR = require('../edl/propuestaCarpetas'), alias = require('../edl/aliasPersonas').cargar().alias, ep = episodioDe(g); let p = PR.proponer({ guion: g, lectura, carpetas: todas, alias, cotejar: require('../famosos').cotejar });
+  if (g.cita) p = PR.conCita(p, { persona: g.cita.persona, episodio: ep && ep.carpeta, principal: !ep || ep.tomas.filter(x => !x.escena).length >= EP.MIN_PRINCIPAL, rotulo: ep && ep.rotulo, carpetas: todas, alias });
   const usadas = t.corregir ? leerJ(path.join(dirNoticia(n), 'carpetas.json')) : null; // corrección: parte de las carpetas que usó el video
   if (usadas && usadas.protagonista && usadas.protagonista.carpeta) {
     const ya = [usadas.protagonista, ...(usadas.otras || [])].map(o => o.carpeta);
@@ -423,7 +429,7 @@ function propuestaDe(t, n, todas) {
 app.get('/api/carpetas-pendiente', async (req, res) => {
   try {
     const t = pendiente(req.query.id, 'carpetas'), todas = await todasLasCarpetas(req.query.refrescar === '1'), locales = new Set(G.carpetasBiblioteca());
-    ok(res, { id: t.id, titulo: t.titulo, todas: todas.map(c => ({ nombre: c, local: locales.has(c) })), videos: t.nombres.map(n => propuestaDe(t, n, todas)) });
+    ok(res, { id: t.id, titulo: t.titulo, todas: [...todas, ...new Set(episodiosDe(t))].map(c => ({ nombre: c, local: locales.has(c) })), videos: t.nombres.map(n => propuestaDe(t, n, todas)) });
   } catch (e) { mal(res, e); }
 });
 // carpetas: { nombre: { protagonista: 'Carpeta', otras: ['Carpeta', …] } }
@@ -435,7 +441,8 @@ app.post('/api/aprobar-carpetas', async (req, res) => {
     for (const n of t.nombres) {
       const c = pedido[n]; if (!c || !c.protagonista) throw new Error(`falta la carpeta principal de ${n}`);
       const otras = [...new Set((Array.isArray(c.otras) ? c.otras : []).filter(x => x !== c.protagonista))];
-      for (const x of [c.protagonista, ...otras]) if (!carpetaValida(x) || !todas.has(x)) throw new Error(`la carpeta "${x}" no existe en Drive ni en la biblioteca`);
+      const eps = episodiosDe(t);
+      for (const x of [c.protagonista, ...otras]) if (!carpetaValida(x) || !(todas.has(x) || eps.includes(x))) throw new Error(`la carpeta "${x}" no existe en Drive ni en la biblioteca`);
       const p = propuestaDe(t, n, [...todas]).propuesta, nombresDe = k => [p.protagonista, ...p.otras].filter(Boolean).filter(o => o.carpeta === k).flatMap(o => o.nombres || []);
       escribir.push([path.join(dirNoticia(n), 'carpetas.json'), { protagonista: { carpeta: c.protagonista, nombres: nombresDe(c.protagonista) }, otras: otras.map(k => ({ carpeta: k, nombres: nombresDe(k) })), aprobado: new Date().toISOString() }]);
     }
@@ -453,31 +460,36 @@ async function distribucionDe(t, n) {
   t.propuestaDistribucion = t.propuestaDistribucion || {}; if (t.propuestaDistribucion[n]) return t.propuestaDistribucion[n];
   const g = leerJ(path.join(dirNoticia(n), 'guion.json')) || { beats: [] }, ap = leerJ(path.join(dirNoticia(n), 'carpetas.json')) || {}, CO = require('../edl/clipsDeOtros');
   const prot = ap.protagonista || {}, todas = [prot, ...(ap.otras || [])].filter(x => x && x.carpeta).map(x => ({ carpeta: x.carpeta, nombres: x.nombres || [], nombre: nombreDeCarpeta(x.carpeta, x.nombres) }));
-  const frases = (g.beats || []).map((b, i) => ({ i, frase: b.frase, carpeta: prot.carpeta }));
+  // «Del episodio» no es una persona: no entra al reparto de Gemini. Cada frase trae ya su toma propuesta (solo se usa si la frase va con el episodio).
+  const ep = episodioDe(g), conEp = ep && todas.some(x => x.carpeta === ep.carpeta), libres = conEp ? ep.tomas.filter(x => !x.escena) : [], episodio = conEp ? { carpeta: ep.carpeta, tomas: ep.tomas.map(x => ({ id: x.id, dice: x.dice, escena: x.escena || null, img: `/api/episodio-captura?carpeta=${encodeURIComponent(ep.carpeta)}&jpg=${x.jpg}` })) } : null;
+  const frases = (g.beats || []).map((b, i) => { const esc = conEp && ep.escenas[EP.claveFrase(b.frase)]; return { i, frase: b.frase, carpeta: esc ? ep.carpeta : prot.carpeta, ...(conEp ? { clip: esc || (libres.length ? libres[i % libres.length].id : null), suceso: Boolean(esc) } : {}) }; });
   let origen = 'todas con la principal';
   const previa = t.corregir ? leerJ(path.join(dirNoticia(n), 'distribucion.json')) : null, validas = new Set(todas.map(x => x.carpeta));
   if (previa && previa.frases && frases.every(f => validas.has(previa.frases[f.i]))) { // corrección sin cambios de texto ni de carpetas: el reparto que usó el video
-    for (const f of frases) f.carpeta = previa.frases[f.i];
-    return (t.propuestaDistribucion[n] = { nombre: n, canal: g.canal, titulo: g.titulo, protagonista: prot.carpeta, carpetas: todas.map(x => ({ carpeta: x.carpeta, nombre: x.nombre })), frases, origen: 'la que usó el video' });
+    for (const f of frases) { f.carpeta = previa.frases[f.i]; if (conEp && (previa.clips || {})[f.i]) f.clip = previa.clips[f.i]; }
+    return (t.propuestaDistribucion[n] = { episodio, nombre: n, canal: g.canal, titulo: g.titulo, protagonista: prot.carpeta, carpetas: todas.map(x => ({ carpeta: x.carpeta, nombre: x.nombre })), frases, origen: 'la que usó el video' });
   }
-  if (todas.length >= 2) {
-    let mapa = null; try { mapa = await CO.elegirCarpetas(g.beats, todas.map(x => ({ nombre: x.nombre, carpeta: x.carpeta, colectivo: false }))); origen = 'Gemini'; } catch { mapa = null; }
-    if (!mapa || !mapa.size) { mapa = new Map(); origen = 'por los nombres de cada frase'; for (const o of todas.slice(1)) { const alias = [o.nombre, ...o.nombres]; for (const a of alias) for (const i of CO.frasesQueLaNombran(g.beats, a, { min: 3 })) if (!mapa.has(i)) mapa.set(i, o.carpeta); } }
-    for (const f of frases) if (mapa.has(f.i)) f.carpeta = mapa.get(f.i);
+  const personas = todas.filter(x => !EP.es(x.carpeta));
+  if (personas.length >= 2 || (personas.length && EP.es(prot.carpeta))) {
+    let mapa = null; try { if (personas.length >= 2) mapa = await CO.elegirCarpetas(g.beats, personas.map(x => ({ nombre: x.nombre, carpeta: x.carpeta, colectivo: false }))); origen = 'Gemini'; } catch { mapa = null; }
+    if (mapa && EP.es(prot.carpeta)) for (const [i, c] of mapa) { const o = personas.find(x => x.carpeta === c); if (!o || ![o.nombre, ...o.nombres].some(a => CO.frasesQueLaNombran(g.beats, a, { min: 3 }).includes(i))) mapa.delete(i); } // con el episodio de principal, otra carpeta solo en las frases que nombran a esa persona
+    if (!mapa || !mapa.size) { mapa = new Map(); origen = 'por los nombres de cada frase'; for (const o of personas.filter(x => x.carpeta !== prot.carpeta)) { const alias = [o.nombre, ...o.nombres]; for (const a of alias) for (const i of CO.frasesQueLaNombran(g.beats, a, { min: 3 })) if (!mapa.has(i)) mapa.set(i, o.carpeta); } }
+    for (const f of frases) if (mapa.has(f.i) && !f.suceso) f.carpeta = mapa.get(f.i);
   }
-  return (t.propuestaDistribucion[n] = { nombre: n, canal: g.canal, titulo: g.titulo, protagonista: prot.carpeta, carpetas: todas.map(x => ({ carpeta: x.carpeta, nombre: x.nombre })), frases, origen });
+  return (t.propuestaDistribucion[n] = { episodio, nombre: n, canal: g.canal, titulo: g.titulo, protagonista: prot.carpeta, carpetas: todas.map(x => ({ carpeta: x.carpeta, nombre: x.nombre })), frases, origen });
 }
 app.get('/api/distribucion-pendiente', async (req, res) => {
   try { const t = pendiente(req.query.id, 'distribucion'); ok(res, { id: t.id, titulo: t.titulo, videos: await Promise.all(t.nombres.map(n => distribucionDe(t, n))) }); } catch (e) { mal(res, e); }
 });
+// clips (opcional): { nombre: { "0": id de la toma del episodio } }
 // distribucion: { nombre: { "0": "Carpeta", "1": "Carpeta", … } } (índice de frase, desde 0)
 app.post('/api/aprobar-distribucion', async (req, res) => {
   try {
     const t = pendiente(req.body.id, 'distribucion'), pedido = req.body.distribucion || {}, escribir = [];
     for (const n of t.nombres) {
-      const base = await distribucionDe(t, n), validas = new Set(base.carpetas.map(c => c.carpeta)), dado = pedido[n] || {}, frases = {};
-      for (const f of base.frases) { const c = dado[String(f.i)] !== undefined ? dado[String(f.i)] : f.carpeta; if (!validas.has(c)) throw new Error(`la frase ${f.i + 1} de ${n} apunta a una carpeta que no está aprobada: "${c}"`); frases[f.i] = c; }
-      escribir.push([path.join(dirNoticia(n), 'distribucion.json'), { frases, aprobado: new Date().toISOString() }]);
+      const base = await distribucionDe(t, n), validas = new Set(base.carpetas.map(c => c.carpeta)), dado = pedido[n] || {}, frases = {}, clips = {}, pedidos = (req.body.clips || {})[n] || {}, ids = new Set(((base.episodio || {}).tomas || []).map(x => x.id));
+      for (const f of base.frases) { const c = dado[String(f.i)] !== undefined ? dado[String(f.i)] : f.carpeta; if (!validas.has(c)) throw new Error(`la frase ${f.i + 1} de ${n} apunta a una carpeta que no está aprobada: "${c}"`); frases[f.i] = c; const k = pedidos[String(f.i)] || f.clip; if (base.episodio && c === base.episodio.carpeta && ids.has(k)) clips[f.i] = k; }
+      escribir.push([path.join(dirNoticia(n), 'distribucion.json'), { frases, ...(Object.keys(clips).length ? { clips } : {}), aprobado: new Date().toISOString() }]);
     }
     for (const [f, d] of escribir) fs.writeFileSync(f, JSON.stringify(d, null, 1));
     t.log += '\n✔ Distribución por guion aprobada\n'; seguir(t); ok(res, { id: t.id });

@@ -204,6 +204,15 @@ ${citaPedido.instruccion}
       } else g.tituloPropio = true;
     } catch (e) { log('Gemelo: sin título propio (' + String(e.message).slice(0, 80) + ')'); }
   }
+  // Trozos del propio episodio para ilustrar al narrador (local, gratis; una vez por cita)
+  let episodio = null;
+  if (g.cita) {
+    try {
+      const dE = path.join(DM, 'en-vivos', path.basename(g.cita.envivo)), { cita, tr, fuente } = require('../envivo/noticiaCita').datosCita(dE, g.cita.id), ps = g.cita.partes ? [g.cita.partes.gancho, g.cita.partes.contexto, g.cita.partes.remate].filter(Boolean) : [cita];
+      log('Tomas del episodio (en la PC, gratis)…'); episodio = require('../envivo/episodio').preparar(dE, g.cita.id, { cita, palabras: tr.palabras, fuente, partes: ps, beats: g.beats, personas: [g.cita.persona, fuente.nombre, ...(lectura.acta.personas || [])].filter(Boolean), log });
+      if (episodio) log(`  ${episodio.tomas} toma(s)${episodio.escenas ? ` y ${episodio.escenas} escena(s)` : ''} en «Del episodio»${episodio.reutilizada ? ' (ya estaban)' : ''}`); else log('  sin tomas seguras de quien habla: no se ofrece «Del episodio»');
+    } catch (e) { log('  sin tomas del episodio: ' + String(e.message).slice(0, 120)); }
+  }
   if (bandera('--hasta-guion')) { log('\nSe detiene en el guion (--hasta-guion). Revísalo/edítalo y vuelve a correr sin la bandera para seguir.\n\n' + g.script); return; }
 
   // ---- 4) voz + tiempos por palabra (ElevenLabs) — se paga una vez por guion
@@ -214,7 +223,8 @@ ${citaPedido.instruccion}
   if (!carpeta || carpeta === 'auto') { // detección automática: la persona de la noticia que tiene carpeta en Drive (la más mencionada)
     const A = require('../edl/carpetaAuto'); let nombres;
     try { nombres = Object.keys(await require('../drive').obtenerCarpetasFamosos()); } catch (e) { throw new Error('No pude leer las carpetas de Drive para detectar al artista (' + String(e.message).slice(0, 80) + '). Elige la carpeta a mano.'); }
-    const r = A.elegir(lectura, nombres, { alias: require('../edl/aliasPersonas').cargar().alias });
+    const al = require('../edl/aliasPersonas').cargar().alias; let r = A.elegir(lectura, nombres, { alias: al });
+    if (episodio) { const PR = require('../edl/propuestaCarpetas'), q = PR.conCita(PR.proponer({ guion: g, lectura, carpetas: nombres, alias: al }), { persona: g.cita.persona, episodio: episodio.tomas >= 4 ? episodio.carpeta : null, carpetas: nombres, alias: al }).protagonista; if (q) r = { carpeta: q.carpeta, persona: g.cita.persona || 'la cita', confianza: q.motivo, menciones: 1, otras: [] }; }
     if (!r) throw new Error(`No encontré en Drive una carpeta para ninguna de las personas de la noticia (${(lectura.acta.personas || []).join(', ') || 'ninguna'}). Elige la carpeta a mano; la lectura y el guion ya hechos se reutilizan.`);
     carpeta = r.carpeta; log(`CARPETA automática: ${carpeta} (por "${r.persona}", coincidencia ${r.confianza}, ${r.menciones} menciones${r.otras.length ? '; otras posibles: ' + r.otras.map(o => o.carpeta).join(', ') : ''})`);
   }
@@ -243,7 +253,7 @@ ${citaPedido.instruccion}
     try { const py = require('../herramientas/python').pyRostros(), p = require('child_process').spawnSync(py.cmd, [...py.pre, path.join(__dirname, 'rostros-clips.py'), carpeta], { stdio: 'inherit', cwd: RAIZ }); if (p.status !== 0) log('(rostros locales no disponibles: se usan los del modelo)'); } catch { log('(sin python: se usan los rostros del modelo)'); }
     try { correr('calidad-clips.js', [carpeta]); } catch (e) { log('(no se pudo medir la calidad: ' + e.message + ')'); } // mide los clips nuevos (gratis, reanuda: no repite los ya medidos)
   }
-  correr('video-narrativo.js', ['--guion', fGuion, '--palabras', fPal, '--audio', audio, '--carpeta', carpeta, '--canal', canal, '--sin-muneco', '--salida', salida, ...minimo, ...(excluirPortada.length ? ['--portada-excluir', excluirPortada.join(',')] : []), ...(aprobadas ? ['--carpetas-aprobadas', fAprob] : []), ...(fs.existsSync(path.join(dir, 'distribucion.json')) ? ['--distribucion', path.join(dir, 'distribucion.json')] : []), ...(ficha && ficha.tonoMusica !== 'auto' && !extra.includes('--tono') ? ['--tono', ficha.tonoMusica] : []), ...extra]);
+  correr('video-narrativo.js', ['--guion', fGuion, '--palabras', fPal, '--audio', audio, '--carpeta', carpeta, '--canal', canal, ...(require('../envivo/episodio').es(carpeta) && g.cita && g.cita.persona ? ['--protagonista', g.cita.persona] : []), '--sin-muneco', '--salida', salida, ...minimo, ...(excluirPortada.length ? ['--portada-excluir', excluirPortada.join(',')] : []), ...(aprobadas ? ['--carpetas-aprobadas', fAprob] : []), ...(fs.existsSync(path.join(dir, 'distribucion.json')) ? ['--distribucion', path.join(dir, 'distribucion.json')] : []), ...(ficha && ficha.tonoMusica !== 'auto' && !extra.includes('--tono') ? ['--tono', ficha.tonoMusica] : []), ...extra]);
   if (g.cita) correr('insertar-cita.js', ['--guion', fGuion, '--palabras', fPal, '--video', salida]); // la cita del en vivo con su audio original, tras la frase que la presenta
   // ---- 6) juez: una mirada barata (1 llamada, 1 imagen) a lo que se ve mal. Nunca rompe el flujo; --sin-juez lo salta.
   if (!bandera('--sin-juez') && !process.env.SIN_JUEZ) {

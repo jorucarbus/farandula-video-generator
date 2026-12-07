@@ -25,4 +25,16 @@ function proponer({ guion, lectura, carpetas, alias = {}, cotejar }) {
   return out;
 }
 
-module.exports = { proponer };
+// Noticia con una cita de podcast o en vivo. Orden de las tomas bajo el narrador: de quien se habla en la frase → de quien dice la cita → del propio episodio.
+// La principal es la carpeta de quien dice la cita, solo si es segura; si no tiene, el episodio. Lo dudoso queda sin marcar.
+function conCita(p, { persona, episodio, principal: puede = true, rotulo = 'Del episodio', carpetas, alias = {} }) {
+  const todas = [p.protagonista, ...p.otras].filter(Boolean), n = CO.norm(persona || ''), al = alias[n];
+  const suya = persona && (todas.find(o => o.segura && (o.nombres || []).some(x => CO.norm(x) === n)) || (al && carpetas.includes(al.carpeta) && { carpeta: al.carpeta, nombres: [persona], segura: true }));
+  const ep = episodio && { carpeta: episodio, nombres: [rotulo], motivo: 'trozos del mismo video, sin costo', segura: true };
+  if (!suya && !ep) return p;
+  if (!suya && !puede) return { ...p, otras: [...p.otras, ep] }; // solo escenas sueltas: no alcanza para ser la principal
+  const principal = suya ? { ...suya, motivo: 'dice la cita' } : { ...ep, motivo: 'quien dice la cita no tiene carpeta segura' };
+  return { ...p, protagonista: principal, otras: [...todas.filter(o => o.carpeta !== principal.carpeta), ...(suya && ep ? [ep] : [])] };
+}
+
+module.exports = { proponer, conCita };

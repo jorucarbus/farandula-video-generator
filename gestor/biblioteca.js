@@ -31,7 +31,7 @@ function rutaPermitida(ruta, raices = [BIB, path.join(SELECTOR_DIR, 'Descargas')
 
 function carpetasBiblioteca() {
   if (!fs.existsSync(BIB)) return [];
-  return fs.readdirSync(BIB).filter(f => f.endsWith('.clips.json')).map(f => f.replace(/\.clips\.json$/, '')).sort();
+  return fs.readdirSync(BIB).filter(f => f.endsWith('.clips.json') && !f.startsWith('_episodio-')).map(f => f.replace(/\.clips\.json$/, '')).sort();
 }
 
 // Descargas del Selector: cada carpeta @usuario (TikTok), Instagram/@usuario, X/@usuario.

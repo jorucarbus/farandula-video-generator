@@ -68,7 +68,8 @@ function sinNegro(ruta, ss) {
     // Rostros medidos en local: corrigen la posición/tamaño/momento que había adivinado el modelo (de ahí salían los círculos "aleatorios"). --sin-rostros-locales los salta.
     const rRos = path.join(RAIZ, `${carpeta}.rostros.json`);
     if (!process.argv.includes('--sin-rostros-locales') && fs.existsSync(rRos)) { rostrosSerie = JSON.parse(fs.readFileSync(rRos, 'utf8')); const ap = require('../edl/rostrosLocales').aplicar(etiquetas, rostrosSerie); etiquetas = ap.etiquetas; console.log(`ROSTROS LOCALES: ${ap.corregidos} clips corregidos, ${ap.sinCara} sin cara detectada`); }
-    const r = await elegirClips(g.beats, etiquetas, { protagonista }); elecciones = r.elecciones; await hidratar([...elecciones.values()].map(c => c.id));
+    const r = require('../envivo/episodio').es(carpeta) ? { elecciones: new Map(), avisos: [] } : await elegirClips(g.beats, etiquetas, { protagonista }); // las tomas del episodio son todas de la misma persona hablando: no hay nada que preguntar
+     elecciones = r.elecciones; await hidratar([...elecciones.values()].map(c => c.id));
     console.log(`CLIPS REALES de ${carpeta}: ${Object.keys(etiquetas).length} etiquetados, ${elecciones.size} frases con clip ${r.avisos.join(' || ')}`);
     for (const [i, c] of elecciones) { const t = etiquetas[c.id]; cfgClips[c.id] = infoClip(c.id); console.log(`  [${c.nivel || 'exacta'}] frase ${i + 1} ← ${t.fecha} "${t.descripcion.slice(0, 80)}" | ${c.motivo}`); }
   } else console.log('sin clips reales (falta etiquetar la carpeta o --sin-clips)');
@@ -79,8 +80,9 @@ function sinNegro(ruta, ss) {
     try {
       const CO = require('../edl/clipsDeOtros'), leerJ = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
       let mapaDrive = {}; try { mapaDrive = process.env.RESPALDO_DRIVE === '0' ? {} : await require('../drive').obtenerCarpetasFamosos(); } catch { /* sin Drive: solo carpetas locales */ }
-      const locales = fs.readdirSync(RAIZ).filter(f => f.endsWith('.etiquetas.json')).map(f => f.replace(/\.etiquetas\.json$/, ''));
-      const cargar = c => { let et = leerJ(path.join(RAIZ, `${c}.etiquetas.json`), {}); const cal = leerJ(path.join(RAIZ, `${c}.calidad.json`), null); if (cal && Object.keys(et).length) et = require('../edl/calidadClip').filtrarAptos(et, cal).etiquetas; const duraciones = {}; for (const x of leerJ(path.join(RAIZ, `${c}.clips.json`), [])) if (x && x.duracion) duraciones[x.id] = x.duracion; return { etiquetas: et, duraciones, calidad: cal || {} }; };
+      const EP = require('../envivo/episodio'), aprobEp = new Set(((leerJ(arg('--carpetas-aprobadas', ''), {}) || {}).otras || []).map(o => o.carpeta));
+      const locales = fs.readdirSync(RAIZ).filter(f => f.endsWith('.etiquetas.json')).map(f => f.replace(/\.etiquetas\.json$/, '')).filter(c => !EP.es(c) || aprobEp.has(c)); // «Del episodio» solo si se aprobó: su nombre no es una persona
+      const cargar = c => { let et = Object.fromEntries(Object.entries(leerJ(path.join(RAIZ, `${c}.etiquetas.json`), {})).filter(([, t]) => !t.escena)); const cal = leerJ(path.join(RAIZ, `${c}.calidad.json`), null); if (cal && Object.keys(et).length) et = require('../edl/calidadClip').filtrarAptos(et, cal).etiquetas; const duraciones = {}; for (const x of leerJ(path.join(RAIZ, `${c}.clips.json`), [])) if (x && x.duracion) duraciones[x.id] = x.duracion; return { etiquetas: et, duraciones, calidad: cal || {} }; };
       const indexar = async c => { require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'biblioteca-indexar-nuevos.js'), c], { stdio: 'inherit' }); };
       // además de las personas que listó la lectura, las que el guion nombra y tienen carpeta (p. ej. Kike Jav → Kike_Jav_Cuy)
       // Carpetas APROBADAS a mano (pestaña Crear video): solo esas, nada de adivinar ni de buscar en internet. Cada una conserva los nombres con que el guion nombra a la persona.
@@ -101,7 +103,9 @@ function sinNegro(ruta, ss) {
         const r = await AL.resolver(p.nombre, { carpetas: todasC, reg, excluir: excl, contexto: (g.hechos || []).slice(0, 3).map(h => h.texto).join(' ') });
         if (r.carpeta && r.carpeta !== carpeta) { resueltas.push({ nombre: p.nombre, carpeta: r.carpeta, alias: [p.nombre] }); console.log(`OTROS: "${p.nombre}" es ${r.carpeta} (${r.origen})`); }
       }
-      const manual = distrib && distrib.frases ? new Map(Object.entries(distrib.frases).map(([i, c]) => [Number(i), c]).filter(([i, c]) => Number.isInteger(i) && c)) : null;
+      // escena del en vivo: va solo en su frase; si la frase dura más, sigue con la carpeta principal
+      const deEscena = i => { const c = distrib.frases[i], id = (distrib.clips || {})[i]; return EP.es(c) && id && Boolean((leerJ(path.join(RAIZ, `${c}.etiquetas.json`), {})[id] || {}).escena); };
+      const manual = distrib && distrib.frases ? new Map(Object.entries(distrib.frases).map(([i, c]) => [Number(i), c]).filter(([i, c]) => Number.isInteger(i) && c && !deEscena(i))) : null;
       const otros = await CO.planificar({ manual, rotar: HT, asignar: process.argv.includes('--sin-gemini-otros') ? null : CO.elegirCarpetas, tiempos: V.map(v => ({ t0: v.t0, t1: v.t1 + 0.4 })), beats: g.beats, personas: aprob ? personasAprob : [...(g.personas || []).filter(p => !resueltas.some(r => r.nombre === p.nombre)), ...extra, ...aprendidos, ...resueltas], protagonista: [carpeta, protagonista], existentes: elecciones, carpetasLocales: locales, carpetasDrive: Object.keys(mapaDrive), cargar, indexar, log: m => console.log('OTROS: ' + m) });
       carpetasDePersonas = (aprob ? personasAprob : [...extra, ...aprendidos, ...resueltas]).filter(p => p && p.carpeta).map(p => ({ carpeta: p.carpeta, alias: [...new Set([p.nombre, ...(p.alias || [])])] }));
       const porCarpeta = new Map(); for (const [id, c] of otros.carpetaDe) { if (!porCarpeta.has(c)) porCarpeta.set(c, []); porCarpeta.get(c).push(id); }
@@ -119,6 +123,12 @@ function sinNegro(ruta, ss) {
       }
       for (const [i, c] of otros.carpetaPorFrase) { const ids = (otros.pools.get(c) || []).filter(id => cfgClips[id]); if (ids.length) porBeatMontaje.set(i, { clave: c, ids }); }
       for (const [i, c] of otros.elecciones) { elecciones.set(i, c); console.log(`  [otra persona] frase ${i + 1} ← ${c.persona}: ${c.motivo}`); }
+      // tomas del episodio elegidas a mano (o propuestas) en la distribución
+      for (const [k, id] of Object.entries((distrib && distrib.clips) || {})) {
+        const i = Number(k), c = distrib.frases[k], x = EP.es(c) && g.beats[i] && leerJ(path.join(RAIZ, `${c}.clips.json`), []).find(q => q.id === id); if (!x || !fs.existsSync(x.ruta)) continue;
+        const t = leerJ(path.join(RAIZ, `${c}.etiquetas.json`), {})[id], ros = leerJ(path.join(RAIZ, `${c}.rostros.json`), {})[id]; cfgClips[id] = { ruta: x.ruta, ancho: 1080, alto: 1920, rostro: t.rostro, duracion: t.duracion, caras: ros ? ros.cuadros : null };
+        elecciones.set(i, { id, ss: 0, motivo: t.descripcion, nivel: 'exacta', persona: 'el episodio', carpeta: c, senalar: Boolean(t.marca) }); console.log(`  [episodio] frase ${i + 1} ← ${id} «${(t.dice || '').slice(0, 60)}»`);
+      }
       otros.avisos.forEach(a => console.log('OTROS:', a)); await AL.sincronizar({});
     } catch (e) { console.log('sin clips de otras personas:', String(e.message).slice(0, 140)); }
   }
@@ -168,6 +178,8 @@ function sinNegro(ruta, ss) {
       }
     } catch (e) { console.log('sin fotos de personas:', e.message.slice(0, 140)); }
   }
+  // marca roja sobre la persona de la escena (una sola, grande y de frente: lo decidió envivo/episodio.js); sigue al rostro
+  for (const e of dir.escenas) { const c = elecciones.get(e.beat - 1); if (e.principal === 'clip' && c && c.carpeta && c.carpeta.startsWith('_episodio-')) { if (c.senalar) e.clip.marca = { tipo: 'circulo', ancla: g.beats[e.beat - 1].frase.split(/\s+/)[0], segura: true }; else delete e.clip.marca; } }
   const errores = validarDireccion(dir.escenas, g.beats, g.hechos, elecciones); if (errores.length) throw new Error('dirección inválida: ' + errores.join('; '));
   // El plan final (con lo que cambió el revisor) queda junto al guion: sirve para comparar después qué secuencias visuales funcionan (ver edl/exitos.js).
   try { fs.writeFileSync(path.join(path.dirname(arg('--guion', path.join(DM, 'guion-reina.json'))), 'plan.json'), JSON.stringify({ escenas: dir.escenas.map(({ beat, principal, extras }) => ({ beat, principal, extras: (extras || []).map(x => x.tipo) })), origen: dir.origen, revisor: revisionPlan ? { aplicados: revisionPlan.aplicados, descartados: revisionPlan.descartados } : null, fecha: new Date().toISOString() }, null, 1)); } catch { /* opcional */ }
@@ -176,7 +188,7 @@ function sinNegro(ruta, ss) {
   // tiempo real que le toca a la protagonista (el resto es de otras carpetas) → cuántas tomas hacen falta → solo las de mejor calidad
   const calProt = (() => { try { return JSON.parse(fs.readFileSync(path.join(RAIZ, `${carpeta}.calidad.json`), 'utf8')); } catch { return {}; } })();
   const tProt = V.reduce((s, v, k) => s + (porBeatMontaje.has(k) ? 0 : Math.max(0, v.t1 + 0.4 - v.t0)), 0), necesariasProt = Math.min(40, Math.max(16, Math.ceil(tProt / 2.6) + 3));
-  const cand = etiquetas ? HT.rotar(carpeta, require('../edl/repartoTomas').ordenarPorCalidad(candidatosRelleno(Object.values(etiquetas).filter(t => t.rostro && rutaDe[t.id])), calProt, { necesarias: necesariasProt })) : []; // las que no se han usado en videos anteriores, primero
+  const cand = etiquetas ? HT.rotar(carpeta, require('../edl/repartoTomas').ordenarPorCalidad(candidatosRelleno(Object.values(etiquetas).filter(t => t.rostro && !t.escena && rutaDe[t.id])), calProt, { necesarias: necesariasProt })) : []; // las que no se han usado en videos anteriores, primero
   if (etiquetas) for (const id of Object.keys(etiquetas)) if (rutaDe[id]) rutaAClip.set(rutaDe[id], { carpeta, id }); await hidratar(cand.slice(0, necesariasProt)); // se bajan solo las que hacen falta
   const lista = cand.filter(id => fs.existsSync(rutaDe[id])); // relleno con criterio: tomas donde sale ella (≤ 2 personas, rostro visible)
   const montaje = etiquetas && !process.argv.includes('--sin-montaje') ? { ids: lista, porBeat: porBeatMontaje, info: id => cfgClips[id] && !rutaDe[id] ? { ...cfgClips[id] } : ({ ruta: rutaDe[id], rostro: etiquetas[id].rostro, duracion: etiquetas[id].duracion, ...dimensiones(rutaDe[id]), caras: rostrosSerie[id] ? rostrosSerie[id].cuadros : null }) } : null;
