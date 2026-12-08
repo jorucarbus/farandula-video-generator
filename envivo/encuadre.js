@@ -24,7 +24,7 @@ function planear(d) {
     if (R <= 0.7) q = { a, b, modo: 'ancho', cajas: [] }; // ya es vertical: llena la pantalla sin recortar
     else if (P.length) {
       const x0 = Math.min(...P.map(p => p.x0)), x1 = Math.max(...P.map(p => p.x1));
-      if (x1 - x0 <= W * (P.length === 1 ? 0.92 : 0.86) && P.length <= 3) { const x = limitar((P.length === 1 ? P[0].cx : (x0 + x1) / 2) - W / 2, 0, 1 - W), xx = limitar(x, Math.max(0, x1 - W + 0.01), Math.max(0, x0 - 0.01)); q = { a, b, modo: 'uno', cajas: [{ x: limitar(xx, 0, 1 - W), y: 0, w: W, h: 1 }], cara: { y0: Math.min(...P.map(p => p.cy - p.h * 0.8)), y1: Math.max(...P.map(p => p.cy + p.h * 0.55)) } }; }
+      if (x1 - x0 <= W * (P.length === 1 ? 0.92 : 0.86) && P.length <= 3) { const x = limitar((P.length === 1 ? P[0].cx : (x0 + x1) / 2) - W / 2, 0, 1 - W), xx = limitar(x, Math.max(0, x1 - W + 0.01), Math.max(0, x0 - 0.01)); q = { a, b, modo: 'uno', cajas: [{ x: limitar(xx, 0, 1 - W), y: 0, w: W, h: 1 }], cara: { x: limitar((x0 + x1) / 2 - limitar(xx, 0, 1 - W), 0, W) / W, y0: Math.min(...P.map(p => p.cy - p.h * 0.8)), y1: Math.max(...P.map(p => p.cy + p.h * 0.55)) } }; }
       else if (P.length === 2) {
         const sep = P[1].cx - P[0].cx, h = Math.min(1, (sep * 0.96) * R * 8 / 9), w = h * 9 / 8 / R; // medias pantallas de 1080x960 que no se pisan
         if (h >= Math.max(...P.map(p => p.h)) * 2.2 && P.every(p => p.x1 - p.x0 <= w * 0.9)) q = { a, b, modo: 'dos', cajas: P.map(p => ({ x: limitar(p.cx - w / 2, 0, 1 - w), y: limitar(p.cy - h * 0.42, 0, 1 - h), w, h })) };
@@ -35,6 +35,18 @@ function planear(d) {
   return out;
 }
 
+// Acercamientos (envivo/enfasis.js) dentro de un plano 'uno': entra rápido, sigue avanzando apenas y vuelve. Expresión de ffmpeg por cuadro (perspective: sin saltos de píxel).
+// No se acerca si en ese plano queda menos de 0,5 s de la frase. La cabeza completa y la barbilla siempre quedan dentro.
+function zoom(p, acercamientos, fps) {
+  const E = (acercamientos || []).map(e => ({ a: Math.max(0, Math.round(e.t0 * fps) - p.a), b: Math.min(p.b - p.a, Math.round(e.t1 * fps) - p.a), z: e.z })).filter(e => e.b - e.a >= fps * 0.5); if (!E.length || !p.cara) return '';
+  const tope = limitar(0.62 / Math.max(0.05, p.cara.y1 - p.cara.y0), 1, 1.35), suave = x => `(${x})*(${x})*(3-2*(${x}))`;
+  const g = E.map(e => { const s = `clip((in-${e.a})/7,0,1)`, f = e.b >= p.b - p.a - 2 ? '1' : `clip((${e.b}-in)/8,0,1)`; return `${(Math.min(e.z, tope) - 1).toFixed(3)}*${suave(s)}*${suave(f)}*(0.85+0.15*clip((in-${e.a})/${e.b - e.a},0,1))`; }).join('+');
+  // ventana de lado 1/z: en x sigue al rostro; en y deja el rostro en el tercio alto sin cortar el pelo
+  const q = `(1-1/(1+${g}))`, cy = (p.cara.y0 + p.cara.y1) / 2, fx = limitar((p.cara.x - 0.5) * 2.2 + 0.5, 0, 1).toFixed(3), fy = limitar(Math.min((cy - 0.36 / 1.3) / (1 - 1 / 1.3), (p.cara.y0 - 0.04) / (1 - 1 / 1.3)), 0, 1).toFixed(3);
+  const x0 = `W*${fx}*${q}`, x1 = `W*(1-${(1 - fx).toFixed(3)}*${q})`, y0 = `H*${fy}*${q}`, y1 = `H*(1-${(1 - fy).toFixed(3)}*${q})`;
+  return `,perspective=x0='${x0}':y0='${y0}':x1='${x1}':y1='${y0}':x2='${x0}':y2='${y1}':x3='${x1}':y3='${y1}':interpolation=cubic:eval=frame`;
+}
+
 const r2 = x => 2 * Math.round(x / 2);
 // Filtros de ffmpeg: de la entrada [k:v] al cuadro vertical [b<k>]. ancho/alto = medidas del video ya recortado de bordes.
 function filtros(c, k, { fps = 30 } = {}) {
@@ -42,7 +54,7 @@ function filtros(c, k, { fps = 30 } = {}) {
   f.push(`[${k + 1}:v]setpts=PTS-STARTPTS${c.recorte ? ',' + c.recorte : ''},fps=${fps},setsar=1${n > 1 ? `,split=${n}` : ''}${planos.map((_, i) => `[s${k}_${i}]`).join('')}`);
   planos.forEach((p, i) => {
     const e = `[s${k}_${i}]trim=start_frame=${p.a}${i < n - 1 ? `:end_frame=${p.b}` : ''},setpts=PTS-STARTPTS`, o = `[t${k}_${i}]`, id = `${k}_${i}`, listo = 'setsar=1,format=yuv420p';
-    if (p.modo === 'uno') f.push(`${e},${crop(p.cajas[0])},scale=1080:1920:flags=lanczos,${listo}${o}`);
+    if (p.modo === 'uno') f.push(`${e},${crop(p.cajas[0])},scale=1080:1920:flags=lanczos${zoom(p, c.acercamientos, fps)},${listo}${o}`);
     else if (p.modo === 'dos') f.push(`${e},split[u${id}][w${id}]`, `[u${id}]${crop(p.cajas[0])},scale=1080:960:flags=lanczos[x${id}]`, `[w${id}]${crop(p.cajas[1])},scale=1080:960:flags=lanczos[y${id}]`, `[x${id}][y${id}]vstack,drawbox=0:956:1080:8:white:fill,${listo}${o}`);
     else f.push(`${e}${p.foco ? ',' + crop(p.foco) : ''},split[u${id}][w${id}]`, `[u${id}]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:4,eq=brightness=-0.14[x${id}]`, `[w${id}]scale=1080:1920:force_original_aspect_ratio=decrease[y${id}]`, `[x${id}][y${id}]overlay=(W-w)/2:max(0\\,(H-h)/2-140),${listo}${o}`);
   });
@@ -88,4 +100,4 @@ function trozos(d, { max = 2.9, min = 1.2, sinRostro = false } = {}) {
   return out;
 }
 
-module.exports = { firmaDe, trozos, mirar, planear, filtros, margen, personasDePlano };
+module.exports = { firmaDe, trozos, mirar, planear, filtros, zoom, margen, personasDePlano };

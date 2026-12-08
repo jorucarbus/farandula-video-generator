@@ -35,15 +35,8 @@ test('tiempoDeCorte cae en el silencio entre palabras', () => {
   assert.equal(NC.tiempoDeCorte('Lo dijo: Después nada.', voz, 0), 0);
 });
 
-test('bloquesCita: hasta 3 palabras, corta en pausas, tiempos relativos', () => {
-  const b = NC.bloquesCita([...pal('uno dos tres cuatro', 100), ...pal('cinco', 103)], 99.5);
-  assert.deepEqual(b.map(x => x.texto), ['uno dos tres', 'cuatro', 'cinco']);
-  assert.equal(b[0].t0, 0.5);
-});
-
-test('assCita escapa llaves y lleva rótulo y margen', () => {
-  const a = NC.assCita([{ t0: 0, t1: 1, texto: 'hola {x}' }], { rotulo: 'En vivo · Dalia', margen: 400 });
-  assert.match(a, /HOLA X/); assert.match(a, /EN VIVO · DALIA/); assert.match(a, /,90,90,400,1/);
+test('assCita: solo el rótulo, sin nombres de quienes hablan', () => {
+  const a = NC.assCita({ rotulo: 'Podcast · El {x}' }); assert.match(a, /PODCAST · EL X/); assert.equal(a.match(/Dialogue:/g).length, 1);
 });
 
 test('margenSubtitulos: debajo de un video horizontal, zona segura si llena la pantalla', () => {

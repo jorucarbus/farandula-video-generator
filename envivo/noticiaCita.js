@@ -139,16 +139,6 @@ function tiempoDeCorte(script, voz, palabrasAntes) {
   return +(b > a ? a + Math.min(0.12, (b - a) / 2) : a).toFixed(3);
 }
 
-// Bloques de subtítulo de la cita (relativos al inicio del tramo): hasta 3 palabras, cortando en pausas.
-function bloquesCita(palabras, desde, { maxPalabras = 3, pausa = 0.45 } = {}) {
-  const out = []; let cur = [];
-  const cerrar = () => { if (cur.length) out.push({ t0: cur[0].s - desde, t1: cur[cur.length - 1].e - desde, texto: cur.map(p => p.w).join(' '), ...(cur[0].v ? { v: cur[0].v, n: cur[0].n } : {}) }); cur = []; };
-  for (const p of palabras) { if (cur.length && (cur.length >= maxPalabras || p.s - cur[cur.length - 1].e > pausa || !VOC.mismaVoz(cur[0], p))) cerrar(); cur.push(p); }
-  cerrar();
-  for (let k = 0; k < out.length; k++) { out[k].t0 = Math.max(0, out[k].t0); if (k + 1 < out.length) out[k].t1 = Math.min(Math.max(out[k].t1, out[k].t0 + 0.35), out[k + 1].t0); }
-  return out;
-}
-
 const tiempoASS = t => { const cs = Math.max(0, Math.round(t * 100)), h = Math.floor(cs / 360000), m = Math.floor(cs / 6000) % 60, s = Math.floor(cs / 100) % 60; return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`; };
 const limpiarASS = t => String(t).replace(/[{}\\]/g, '').replace(/\n/g, ' ');
 
@@ -161,24 +151,13 @@ function margenSubtitulos(ancho, alto) {
   return m >= 300 ? Math.min(m, 900) : 560;
 }
 
-// Diálogo: un color por persona (blanco = quien dice lo principal) y su nombre chico encima. Voz sin identificar: color sin nombre;
-// voz que no se distingue: gris y sin nombre. Con una sola voz, los subtítulos de siempre.
-const COLORES = ['&H0000D7FF&', '&H00FFE16B&', '&H0087F58C&', '&H00C08CFF&']; // BGR: amarillo, celeste, verde, rosado
-function pintarVoces(bloques, persona = '') {
-  const claves = [...new Set(bloques.filter(b => b.v && b.v !== '-').map(b => b.n || b.v))]; if (claves.length < 2) return bloques;
-  const otras = claves.filter(c => c !== persona), color = c => (c === persona ? '&H00FFFFFF&' : COLORES[otras.indexOf(c) % COLORES.length]);
-  return bloques.map(b => ({ ...b, color: !b.v || b.v === '-' ? '&H00C8C8C8&' : color(b.n || b.v), nombre: b.n || '' }));
-}
-
-function assCita(bloques, { rotulo = 'EN VIVO', dura = 10, fuente = 'Outfit', margen = 560, rotuloY = 250 } = {}) {
-  if (margen > 400 && bloques.some(b => b.nombre)) margen -= 70; // la línea del nombre no se pega al video
+// Solo el rótulo («PODCAST · …»): los subtítulos son la tarjeta de envivo/enfasis.js, sin nombres de quienes hablan.
+function assCita({ rotulo = 'EN VIVO', dura = 10, fuente = 'Outfit', rotuloY = 250 } = {}) {
   return ['[Script Info]', 'ScriptType: v4.00+', 'PlayResX: 1080', 'PlayResY: 1920', 'WrapStyle: 0', '',
     '[V4+ Styles]', 'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Sub,${fuente},84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,6,2,2,90,90,${margen},1`,
     `Style: Rotulo,${fuente},50,&H00FFFFFF,&H00FFFFFF,&H003F17E5,&H003F17E5,1,0,0,0,100,100,0,0,3,14,0,8,90,90,${rotuloY},1`, '',
     '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
-    `Dialogue: 1,${tiempoASS(0)},${tiempoASS(dura)},Rotulo,,0,0,0,,${limpiarASS(rotulo.toUpperCase())}`,
-    ...bloques.map(b => `Dialogue: 0,${tiempoASS(b.t0)},${tiempoASS(b.t1)},Sub,,0,0,0,,${b.nombre ? `{\\fs46\\c${b.color}}${limpiarASS(b.nombre.toUpperCase())}\\N{\\fs84}` : ''}${b.color ? `{\\c${b.color}}` : ''}${limpiarASS(b.texto.toUpperCase())}`)].join('\n') + '\n';
+    `Dialogue: 1,${tiempoASS(0)},${tiempoASS(dura)},Rotulo,,0,0,0,,${limpiarASS(rotulo.toUpperCase())}`].join('\n') + '\n';
 }
 
 // Varios clips (gancho, contexto, remate): narración cortada en cada `tc` y el clip en medio. clips: [{ grabacion, tc, desde, dura, ass, recorte, ganancia }] (ass y fontsdir RELATIVOS al cwd: en Windows «C:» rompe el filtro)
@@ -191,11 +170,12 @@ function argsEmpalmeVarios({ narrado, clips, fin, fontsdir, salida, nivel = -16,
     voz(t, c.tc, k); t = c.tc; ent.push('-ss', String(c.desde), '-t', String(c.dura), '-i', c.grabacion);
     const base = componer && componer(c, k);
     f.push(...(base || [`[${k + 1}:v]setpts=PTS-STARTPTS${c.recorte ? ',' + c.recorte : ''},split[p${k}][q${k}]`, `[p${k}]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:4,eq=brightness=-0.14[f${k}]`, `[q${k}]scale=1080:1920:force_original_aspect_ratio=decrease[e${k}]`, `[f${k}][e${k}]overlay=(W-w)/2:max(0\\,(H-h)/2-140)[b${k}]`]),
-      `[b${k}]ass='${esc(c.ass)}':fontsdir='${esc(fontsdir)}',${v}[cv${k}]`,
+      ...(c.subs ? [`[b${k}][${1 + clips.length + clips.slice(0, k).filter(x => x.subs).length}:v]overlay=${c.subs.x}:${c.subs.y}:eof_action=pass[d${k}]`] : []),
+      `[${c.subs ? 'd' : 'b'}${k}]ass='${esc(c.ass)}':fontsdir='${esc(fontsdir)}',${v}[cv${k}]`,
       `[${k + 1}:a]asetpts=PTS-STARTPTS,volume=${(c.ganancia || 0).toFixed(1)}dB,alimiter=limit=0.84:level=false,${a},apad,atrim=0:${c.dura},afade=t=in:d=0.05,afade=t=out:st=${Math.max(0, c.dura - 0.08).toFixed(3)}:d=0.08[ca${k}]`);
     orden.push(`[cv${k}][ca${k}]`);
   });
-  voz(t, fin, 'z');
+  voz(t, fin, 'z'); for (const c of clips) if (c.subs) ent.push('-i', c.subs.ruta); // tarjetas de subtítulos: entradas después de los clips
   f.push(`${orden.join('')}concat=n=${orden.length}:v=1:a=1[v][a]`);
   return ['-y', '-v', 'error', '-i', narrado, ...ent, '-filter_complex', f.join(';'), '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', salida];
 }
@@ -223,4 +203,4 @@ function datosCita(dirEnVivo, idCita) {
   return { cita, tr, fuente: f, video: v ? v.ruta : null, base: v ? v.base : 0 };
 }
 
-module.exports = { guionMarcado, leerGuionMarcado, argsEmpalmeVarios, reglaTiempo, momentoDe, asegurarMomento, temporalidad, fechaLarga, esPodcast, rotuloDe, marcarCita, quitarMarca, MARCA, textoFuente, instruccionCita, puntoDeInsercion, asegurarDosPuntos, tiempoDeCorte, bloquesCita, pintarVoces, assCita, recorteDeBordes, argsCropdetect, margenSubtitulos, datosCita };
+module.exports = { guionMarcado, leerGuionMarcado, argsEmpalmeVarios, reglaTiempo, momentoDe, asegurarMomento, temporalidad, fechaLarga, esPodcast, rotuloDe, marcarCita, quitarMarca, MARCA, textoFuente, instruccionCita, puntoDeInsercion, asegurarDosPuntos, tiempoDeCorte, assCita, recorteDeBordes, argsCropdetect, margenSubtitulos, datosCita };

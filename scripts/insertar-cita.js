@@ -4,7 +4,7 @@
 // Uso: node scripts/insertar-cita.js --guion noticias/<n>/guion.json --palabras noticias/<n>/palabras.json --video renders/<n>.mp4
 // Si el video ya tiene la cita (marca <video>.cita.json con el mismo tamaño) no hace nada.
 const fs = require('fs'), path = require('path'), { execFileSync, spawnSync } = require('child_process');
-const NC = require('../envivo/noticiaCita'), { tramo } = require('../envivo/recortar'), PC = require('../envivo/partesCita'), ENC = require('../envivo/encuadre'), { palabrasDeGuion } = require('../edl/tiemposPalabras');
+const NC = require('../envivo/noticiaCita'), { tramo } = require('../envivo/recortar'), PC = require('../envivo/partesCita'), ENC = require('../envivo/encuadre'), ENF = require('../envivo/enfasis'), { palabrasDeGuion } = require('../edl/tiemposPalabras');
 const RAIZ = path.join(__dirname, '..');
 const arg = n => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] : null; };
 const FFMPEG = process.env.FFMPEG_GRABAR || 'ffmpeg';
@@ -38,11 +38,12 @@ if (g.cita.partes) {
 const ffprobe = (f, que, s = 'v:0') => execFileSync('ffprobe', ['-v', 'error', ...(s ? ['-select_streams', s] : []), '-show_entries', que, '-of', 'csv=p=0', f], { encoding: 'utf8', windowsHide: true }).trim();
 const lufs = a => { const r = spawnSync(FFMPEG, ['-hide_banner', ...a, '-vn', '-af', 'ebur128', '-f', 'null', '-'], { encoding: 'utf8', timeout: 300000, windowsHide: true, maxBuffer: 1 << 28 }); const m = [...String(r.stderr).matchAll(/I:\s+(-?[\d.]+) LUFS/g)].pop(); return m && Number(m[1]) > -60 ? Number(m[1]) : null; };
 const tmp = path.join(RAIZ, 'data-motor', 'tmp', 'cita-' + process.pid); fs.mkdirSync(tmp, { recursive: true });
-try {
+(async () => { try {
   const salida = path.join(tmp, 'con-cita.mp4'), bordes = {};
   // los clips suenan al mismo nivel que la narración (voz + música) del video, no más fuerte; los de un mismo video, parejos entre sí
   const nivel = Math.max(-30, Math.min(-12, (lufs(['-i', video]) ?? -17) + 1)); console.log(`  nivel de los clips: ${nivel.toFixed(1)} LUFS (narración ${(nivel - 1).toFixed(1)})`);
-  const clips = piezas.map((p, k) => {
+  const { acento } = require('../lienzo/portada').paletaDe(g.canal), clips = [];
+  for (const [k, p] of piezas.entries()) {
     const t = tramo(p.t0, p.t1, { libreAntes: p.libreAntes, libreDespues: p.libreDespues, duracionTotal: tr.duracion }), desde = +Math.max(0, t.desde - p.base).toFixed(3); // un podcast solo tiene el tramo: su segundo 0 es `base`
     let dim = null; try { dim = ffprobe(p.grabacion, 'stream=width,height').split(',').map(Number); } catch { /* sin medidas */ }
     if (!(p.grabacion in bordes)) { // un solo recorte por archivo: los clips no cambian de tamaño entre sí
@@ -54,11 +55,17 @@ try {
     const dimV = c ? [Number(c[1]), Number(c[2])] : dim, visto = !arg('--sin-encuadre') && dimV ? ENC.mirar(p.grabacion, desde, t.dura, { recorte: recorte || '' }) : null, planos = visto && ENC.planear(visto);
     if (planos) console.log(`  encuadre: ${planos.map(x => `${x.modo} ${((x.b - x.a) / 30).toFixed(1)} s`).join(' · ')}`);
     const pal = (tr.palabras || []).filter(w => w.s >= p.t0 - 0.25 && w.e <= p.t1 + 0.25 && (w.s + w.e) / 2 > p.t0 && (w.s + w.e) / 2 < p.t1);
-    fs.writeFileSync(path.join(tmp, ass), NC.assCita(NC.pintarVoces(NC.bloquesCita(pal, t.desde), g.cita.persona), { rotulo: NC.rotuloDe(fuente, g.cita.persona), dura: t.dura, rotuloY: planos && planos.some(x => x.modo !== 'ancho') ? 170 : 250, margen: planos ? ENC.margen(planos, NC.margenSubtitulos(...dimV)) : NC.margenSubtitulos(...(dimV || [])) }));
+    fs.writeFileSync(path.join(tmp, ass), NC.assCita({ rotulo: NC.rotuloDe(fuente, g.cita.persona), dura: t.dura, rotuloY: planos && planos.some(x => x.modo !== 'ancho') ? 170 : 250 }));
+    const w = ENF.palabrasDeTarjeta(pal, t.desde), acercamientos = ENF.elegir(w, { gancho: ((g.cita.partes || {}).gancho || {}).texto, persona: g.cita.persona, volumen: ENF.medirVolumen(FFMPEG, p.grabacion, desde, t.dura), dura: t.dura }); let subs = null;
+    if (acercamientos.length) console.log(`  énfasis: ${acercamientos.map(e => `${e.t0.toFixed(1)}-${e.t1.toFixed(1)} s ×${e.z}${e.palabra >= 0 ? ` «${w[e.palabra].palabra}»` : ''}`).join(' · ')}`);
+    if (w.length) { // tarjeta centrada; con el video a lo ancho, justo debajo de él
+      const m = NC.margenSubtitulos(...(dimV || [])), siAncho = m > 560 ? m - 130 : m, margen = planos ? ENC.margen(planos, siAncho) : siAncho;
+      subs = { ruta: await ENF.dibujarTarjetas(FFMPEG, { palabras: w, marcadas: new Set(acercamientos.map(e => e.palabra)), dura: t.dura, acento, salida: path.join(tmp, `subs-${k}.mov`) }), x: (1080 - ENF.ANCHO) / 2, y: 1920 - margen - ENF.ALTO + ENF.BAJO };
+    }
     const suena = lufs(['-ss', String(desde), '-t', String(t.dura), '-i', p.grabacion]);
     console.log(`${p.tipo.toUpperCase()} ${cita.id}: ${t.dura.toFixed(1)} s del ${podcast ? 'podcast' : 'en vivo'}, entra a los ${p.tc.toFixed(2)} s de la narración${p.motivo ? ` (${p.motivo})` : ''}`);
-    return { tipo: p.tipo, grabacion: path.resolve(p.grabacion), tc: p.tc, desde, dura: t.dura, ass, recorte, planos, dim: dimV, ganancia: suena === null ? 0 : Math.max(-20, Math.min(20, nivel - suena)) };
-  });
+    clips.push({ tipo: p.tipo, grabacion: path.resolve(p.grabacion), tc: p.tc, desde, dura: t.dura, ass, recorte, planos, acercamientos, subs, dim: dimV, ganancia: suena === null ? 0 : Math.max(-20, Math.min(20, nivel - suena)) });
+  }
   if (fin === null) fin = Number(ffprobe(video, 'format=duration', null));
   execFileSync(FFMPEG, NC.argsEmpalmeVarios({ componer: (x, k) => (x.planos ? ENC.filtros(x, k) : null), narrado: path.resolve(video), clips, fin, fontsdir: path.relative(tmp, path.join(RAIZ, 'assets', 'fuentes')), salida }), { cwd: tmp, stdio: ['ignore', 'inherit', 'inherit'], timeout: 1800000, windowsHide: true });
   fs.copyFileSync(salida, video);
@@ -66,4 +73,4 @@ try {
   // ya se usó: el archivador puede guardar la grabación en Telegram cuando la dueña lo pida
   if (!arg('--prueba')) fs.writeFileSync(path.join(dEV, 'usado.json'), JSON.stringify({ marcado: new Date().toISOString(), por: path.basename(video), cita: cita.id, persona: g.cita.persona || undefined }));
   console.log(`Cita insertada → ${path.relative(RAIZ, video)}`);
-} finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+} finally { fs.rmSync(tmp, { recursive: true, force: true }); } })().catch(e => { console.error(e.stack || e); process.exit(1); });

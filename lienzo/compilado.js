@@ -130,14 +130,15 @@ function crearEscena({ cortes, segmentos, marca, fecha = '', estilo, t1, grafico
 // aclara) justo cuando suena; las que faltan no se ven. Sin giros ni contornos. palabras: [{palabra,t0,t1}]; columna(t) → { cx, dy, alpha } (la misma distribución que la escena,
 // para que el lettering viaje con las animaciones). Claves: cifras, nombres propios a mitad de frase y las palabras de `extras` (titular y dato); como mucho `maxClavesPorBloque` por tarjeta.
 const sinTildes = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ]/g, '');
+const FOND = 1040; // borde inferior de la tarjeta
 const SIGNOS = /[.,;:!?…»)]+$/;
-function crearSubtitulos({ palabras, estilo, columna, acento = '#F2B01E', extras = [], maxClavesPorBloque = 2 }) {
+function crearSubtitulos({ palabras, estilo, columna, acento = '#F2B01E', extras = [], maxClavesPorBloque = 2, claves: fijas = null, anchoTexto = 520, maxLineas = 4, ajustar = false }) { // fijas: Set de índices con marcador (sin adivinar); ajustar: tarjeta al ancho del texto
   require('../overlay/animacion').registrarFuentes(estilo); // sin la fuente registrada, measureText mide con otra
-  const TAM = 100, LEAD = 0.9 * TAM, ANCHO = 520, PADX = 38, PADY = 34, CARD_W = 588, FOND = 1040, GAP = 0.22 * TAM, MAX_LINEAS = 4, TINTA = '#0E0C0A', CREMA = '#F4F1E9';
+  const TAM = 100, LEAD = 0.9 * TAM, ANCHO = anchoTexto, PADX = 38, PADY = 34, GAP = 0.22 * TAM, MAX_LINEAS = maxLineas, TINTA = '#0E0C0A', CREMA = '#F4F1E9';
   const FUENTE = `${TAM}px "Haettenschweiler", Impact, "Big Shoulders"`, med = createCanvas(8, 8).getContext('2d'); med.font = FUENTE;
   const ancho = txt => med.measureText(txt).width, mayus = w => String(w).toUpperCase();
   const termina = p => SIGNOS.test(p), bloques = []; let act = [];
-  palabras.forEach((p, i) => { act.push(i); if ((termina(p.palabra) && act.length >= 3) || act.length >= 6) { bloques.push(act); act = []; } }); if (act.length) bloques.push(act);
+  palabras.forEach((p, i) => { act.push(i); if ((termina(p.palabra) && act.length >= 3) || act.length >= 6 || p.corte) { bloques.push(act); act = []; } }); if (act.length) bloques.push(act);
   const ex = new Set(extras.map(sinTildes).filter(w => w.length >= 5)), ARTICULOS = new Set(['este', 'esta', 'ante', 'cuando', 'desde', 'hasta', 'para', 'pero', 'como', 'todo', 'todos', 'mientras', 'recordemos', 'suscribete']);
   const esClave = (i, primeraDelBloque) => {
     const w = palabras[i].palabra, limpio = w.replace(/[^\p{L}\p{N}]/g, ''), prev = i > 0 ? palabras[i - 1].palabra : '.';
@@ -147,7 +148,7 @@ function crearSubtitulos({ palabras, estilo, columna, acento = '#F2B01E', extras
   };
   // Cada bloque → palabras con su posición dentro de la tarjeta. Las palabras clave seguidas forman una UNIDAD que no se parte entre líneas y lleva un solo marcador.
   const armar = idx => {
-    const claves = new Set(); idx.forEach((i, k) => { if (claves.size < maxClavesPorBloque && esClave(i, k === 0)) claves.add(i); });
+    const claves = new Set(); idx.forEach((i, k) => { if (claves.size < maxClavesPorBloque && (fijas ? fijas.has(i) : esClave(i, k === 0))) claves.add(i); });
     const unidades = []; for (const i of idx) { const u = unidades[unidades.length - 1], clave = claves.has(i); if (u && u.clave && clave) u.ids.push(i); else unidades.push({ ids: [i], clave }); }
     for (const u of unidades) { u.txt = u.ids.map(i => mayus(palabras[i].palabra)).join(' '); u.w = ancho(u.txt); }
     const lineas = []; let l = [], w = 0;
@@ -170,7 +171,7 @@ function crearSubtitulos({ palabras, estilo, columna, acento = '#F2B01E', extras
     dibujar(ctx, t) {
       const g = grupos.find(x => t >= x.aparece && t < x.desaparece); if (!g) return;
       const col = columna ? columna(t) : { cx: W / 2, dy: 0, alpha: 1 }, tin = t - g.aparece, entra = easeOutCubic(tin / 0.22), sale = acotar((g.desaparece - t) / 0.12);
-      const n = g.lineas.length, alto = PADY * 2 + (n - 1) * LEAD + TAM * 0.78, yTop = FOND - alto, x0 = col.cx - CARD_W / 2;
+      const n = g.lineas.length, alto = PADY * 2 + (n - 1) * LEAD + TAM * 0.78, yTop = FOND - alto, CARD_W = ajustar ? Math.max(...g.lineas.map(l => l.reduce((s, u) => s + u.w + GAP, -GAP))) + PADX * 2 : anchoTexto + 68, x0 = col.cx - CARD_W / 2;
       ctx.save(); ctx.globalAlpha = col.alpha * acotar(tin / 0.12) * sale; ctx.translate(0, col.dy + (1 - entra) * 46);
       // tarjeta crema con un papel apenas arrugado
       ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 34; ctx.shadowOffsetY = 12; ctx.fillStyle = CREMA; ctx.beginPath(); ctx.roundRect(x0, yTop, CARD_W, alto, 10); ctx.fill(); ctx.restore();
@@ -195,4 +196,4 @@ function crearSubtitulos({ palabras, estilo, columna, acento = '#F2B01E', extras
   };
 }
 
-module.exports = { planificarTomas, crearEscena, crearSubtitulos, distribucion, MAXC, TRANS, W, H, WW, WH };
+module.exports = { planificarTomas, crearEscena, crearSubtitulos, distribucion, MAXC, TRANS, W, H, WW, WH, FOND };

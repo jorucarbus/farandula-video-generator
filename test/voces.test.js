@@ -43,13 +43,7 @@ test('cita en diálogo: texto, guion y subtítulos atribuyen a cada quien lo suy
   VOC.ponerVoces(tr, VOC.leer(dir)); const ts = VOC.turnos(VOC.deCita(tr.palabras, cita));
   const f = NC.textoFuente(tr, cita, { persona: 'Ana Paz' }); assert.match(f, /\[Ana Paz\] yo no perdono eso \[Voz B\] ¿Y la vecina\? \[¿\?\] No/); assert.doesNotMatch(f, /NO separa/);
   const ins = NC.instruccionCita(cita, 'Ana Paz', tr.fuente, undefined, ts); assert.match(ins, /otra persona: «¿Y la vecina\?»/); assert.match(ins, /alguien: «No»/);
-  const bl = NC.pintarVoces(NC.bloquesCita(tr.palabras, 0), 'Ana Paz'); assert.ok(bl.every(b => b.color));
-  const b = bl.find(x => x.v === 'B'), ass = NC.assCita(bl); assert.equal(b.nombre, ''); assert.notEqual(b.color, bl[0].color); assert.match(ass, /ANA PAZ\\N/); assert.doesNotMatch(ass, /VOZ B/);
-});
-
-test('una sola voz: subtítulos de siempre', () => {
-  const { dir, tr } = episodio('yo no perdono eso', 'AAAA', [voz('A', 'Ana Paz')]); VOC.ponerVoces(tr, VOC.leer(dir));
-  assert.ok(NC.pintarVoces(NC.bloquesCita(tr.palabras, 0), 'Ana Paz').every(b => !b.color));
+  const w = require('../envivo/enfasis').palabrasDeTarjeta(tr.palabras, 0); assert.ok(w[3].corte, 'una tarjeta no mezcla dos voces');
 });
 
 test('Gemini recibe las voces marcadas y una cita con etiquetas copiadas igual se ubica', async () => {
