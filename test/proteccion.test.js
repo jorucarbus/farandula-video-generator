@@ -44,3 +44,9 @@ test('el montaje usa la versión protegida y cambia la toma descartada por otra'
   const x = ver(i => (i.ruta === 'a.mp4' ? null : { estado: 'sticker', ruta: 'p-' + i.ruta })); assert.ok(x.cortes.length >= 2 && x.cortes.every(c => /^p-[bcd]/.test(c))); assert.ok(!x.rutasUsadas.has('a.mp4') && x.rutasUsadas.has('b.mp4'));
   const y = ver(i => (i.ruta === 'c.mp4' ? { estado: 'cerca', ruta: 'p-c.mp4', donde: [0.5, 0.6, 0.3] } : null)); assert.ok(y.cortes.every(c => c === 'p-c.mp4')); // nunca se cuela una sin proteger
 });
+
+test('solo adultos: sin confirmar la mayoría de edad no se usa ninguna toma ni foto, aunque se marque «mostrar tal cual»', () => {
+  P.guardar('Eva', { nivel: 'siempre' }); P.cambiarToma('Eva', 'a', 'normal'); let usos = 0; const s = () => P.crearSesion({ activas: ['Eva'], proteger: () => { usos++; return { estado: 'normal' }; } });
+  assert.equal(s().toma({ carpeta: 'Eva', id: 'a', ss: 0 }), null); assert.equal(s().toma({ carpeta: '_episodio-x', id: 'b', ss: 0 }), null); assert.equal(s().foto('Eva', {}, () => 1), null); assert.equal(usos, 0);
+  P.guardar('Eva', { nivel: 'siempre', adulta: true }); assert.equal(s().toma({ carpeta: 'Eva', id: 'a', ss: 0 }).estado, 'normal'); P.guardar('Eva', { nivel: 'escote' }); assert.equal(P.de('Eva').adulta, true);
+});

@@ -96,6 +96,13 @@ for i in bien[::max(1, len(bien) // 8)]:
 R = dict(personas=1, piel=round(float(np.median(piel)), 2) if piel else None, perdidos=round(perdidos, 2), cara=round(alto / H, 3))
 if modo == 'medir': fin(**R)
 salida, tapa_con, nivel = sys.argv[3:6]
+# solo adultos: si la persona parece menor o hay duda en algun cuadro, la toma no se usa (ni acercada ni cubierta)
+edad = []
+for i in (bien[len(bien) // 6], bien[len(bien) // 2], bien[len(bien) * 5 // 6]):
+    x, y, h = F[i, :3]; edad.append(vision_local(cuadros[i][max(0, int(y - h * 1.2)):min(H, int(y + h * 2)), max(0, int(x - h * 1.4)):min(W, int(x + h * 1.4))], 'Is the main person clearly an adult (18 or older)? Answer adult only if clear; minor if under 18; unsure if it could be either.', dict(age=dict(type='string', enum=['adult', 'minor', 'unsure']))))
+R['edad'] = [v and v['age'] for v in edad]
+if any(e in ('minor', 'unsure') for e in R['edad']): fin(**R, estado='descartada', motivo='parece menor de edad o hay duda')
+if None in R['edad']: R['sinVision'] = True
 racha = max([b - a for a, b in zip([-1] + bien, bien + [n])]) - 1
 if max(float(np.abs(a.astype(int) - b).mean()) for a, b in zip(gris, gris[1:] + gris[-1:])) > 38: fin(**R, estado='descartada', motivo='cambio de plano dentro de la toma')
 if perdidos > .35 or racha > fps * .25: fin(**R, estado='descartada', motivo='no se puede seguir bien (se voltea o se tapa la cara)')
@@ -137,6 +144,7 @@ if c:
     for i, f in enumerate(cuadros): o.stdin.write(cv2.warpAffine(f, np.float32([[720 / c[2], 0, -c[0][i] * 720 / c[2]], [0, 1280 / c[3], -c[1][i] * 1280 / c[3]]]), (720, 1280), flags=cv2.INTER_CUBIC).tobytes())
     o.stdin.close(); fin(**R, donde=[round(float(v), 3) for v in (((F[:, 0] - c[0]) / c[2]).mean(), ((F[:, 1] - c[1]) / c[3]).max(), alto / c[2] / 2)], **(dict(estado='cerca', motivo='encuadre cerrado a cara y hombros') if o.wait() == 0 else dict(estado='descartada', motivo='fallo ffmpeg')))
 
+if R.get('sinVision'): fin(**R, estado='descartada', motivo='sin vision local: no se puede revisar la edad ni ubicar el pecho')
 # donde esta el pecho: la vision local lo marca en 5 cuadros (con el cuerpo de lado no queda debajo de la cara); se guarda respecto a la cara
 K = []
 for i in np.linspace(0, n - 1, 5).astype(int):

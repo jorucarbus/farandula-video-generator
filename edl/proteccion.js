@@ -7,19 +7,20 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto'), { 
 
 const DM = process.env.DATA_MOTOR_DIR || path.join(__dirname, '..', 'data-motor');
 const F = path.join(DM, 'biblioteca', 'proteccion.json'), CACHE = path.join(DM, 'protegidas'), STICKERS = path.join(DM, 'stickers'), GATITO = path.join(__dirname, '..', 'assets', 'stickers', 'gatito.png');
-const NIVELES = ['escote', 'siempre'], MODOS = ['sticker', 'blur'], CAMBIOS = ['normal', 'sticker', 'blur', 'descartar'], LARGO = 3.1, VERSION = 4, DIAS = 15;
+const NIVELES = ['escote', 'siempre'], MODOS = ['sticker', 'blur'], CAMBIOS = ['normal', 'sticker', 'blur', 'descartar'], LARGO = 3.1, VERSION = 5, DIAS = 15;
 const GRAVE = /\b(muri[oó]|muert|fallec|tragedia|tr[aá]gic|asesin|homicid|feminicid|violen|violaci|abus[oa]|agredi|golpiza|accident|hospital|enferm|c[aá]ncer|cirug|quir[oó]fano|infarto|funeral|luto|suicid|secuestr)/i;
 const REVELADORA = /(bikini|traje de ba[nñ]o|lencer|ropa interior|escot|desnud|topless|tanga|cors[eé]|top\b|halter|palabra de honor|strapless|hombros descubiertos|transparen|encaje|cierre frontal|cruzado)/i;
 
+const SIN_EDAD = 'falta confirmar en el gestor que es mayor de edad';
 const leer = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
-const config = () => leer(F, {}), de = c => { const x = config()[c]; return x && NIVELES.includes(x.nivel) ? { modo: 'sticker', tomas: {}, ...x } : null; };
+const config = () => leer(F, {}), de = c => { const x = config()[c]; return x && NIVELES.includes(x.nivel) ? { modo: 'sticker', tomas: {}, ...x, adulta: x.adulta === true } : null; }; // adulta: confirmado en el gestor; sin confirmar no se usa ninguna toma
 const carpetaOk = c => typeof c === 'string' && /^[\p{L}\p{N}_ .-]+$/u.test(c) && !c.startsWith('__');
 function escribir(c) { fs.mkdirSync(path.dirname(F), { recursive: true }); fs.writeFileSync(F + '.tmp', JSON.stringify(c, null, 1)); fs.renameSync(F + '.tmp', F); }
 // nivel null la apaga (se conservan los cambios hechos a mano por toma)
-function guardar(carpeta, { nivel, modo }) {
+function guardar(carpeta, { nivel, modo, adulta }) {
   if (!carpetaOk(carpeta)) throw new Error('carpeta inválida');
   if (nivel && !NIVELES.includes(nivel)) throw new Error('nivel inválido'); if (modo && !MODOS.includes(modo)) throw new Error('modo inválido');
-  const c = config(); c[carpeta] = { ...c[carpeta], nivel: nivel || null, modo: modo || (c[carpeta] || {}).modo || 'sticker' }; escribir(c); return c[carpeta];
+  const c = config(); c[carpeta] = { ...c[carpeta], nivel: nivel || null, modo: modo || (c[carpeta] || {}).modo || 'sticker', ...(typeof adulta === 'boolean' ? { adulta } : {}) }; escribir(c); return c[carpeta];
 }
 // decisión a mano sobre un clip: normal (se muestra tal cual), sticker, blur, descartar; null = automático
 function cambiarToma(carpeta, id, cambio) {
@@ -62,7 +63,7 @@ function protegerToma({ carpeta, id, ruta, ss, centro = 0.5, nivel, modo, cambio
 // activas: carpetas del video. Las tomas «del episodio» se protegen con el nivel más estricto de esas personas (no se reconoce a nadie por su cara).
 function crearSesion({ activas = [], texto = '', log = () => {}, proteger = protegerToma, deCarpeta = de } = {}) {
   const prot = new Map(activas.map(c => [c, deCarpeta(c)]).filter(([, x]) => x)); if (!prot.size) return null;
-  const grave = GRAVE.test(texto), estricta = [...prot].sort((a, b) => (b[1].nivel === 'siempre') - (a[1].nivel === 'siempre'))[0], hechas = []; let seguidas = 0, saltadas = 0;
+  const grave = GRAVE.test(texto), estricta = [...prot].sort((a, b) => (b[1].adulta === false) - (a[1].adulta === false) || (b[1].nivel === 'siempre') - (a[1].nivel === 'siempre'))[0], hechas = []; let seguidas = 0, saltadas = 0;
   log(`PROTECCIÓN: ${[...prot].map(([c, x]) => `${c} (${x.nivel === 'siempre' ? 'siempre que se vea el pecho' : 'solo si hay escote'}, ${grave ? 'difuminado: noticia grave' : x.modo})`).join(', ')}`);
   const para = c => (prot.has(c) ? [c, prot.get(c)] : /^_episodio-/.test(c || '') ? estricta : null);
   return {
@@ -70,7 +71,8 @@ function crearSesion({ activas = [], texto = '', log = () => {}, proteger = prot
     // → undefined: esta toma no se protege; null: descartada; { estado, ruta?, cara? }
     toma({ carpeta, id, ruta, ss, centro, tarjeta = false }) { // tarjeta: un mapa o dato tapa la parte baja; el encuadre cerrado dejaría la boca debajo
       const p = para(carpeta); if (!p) { seguidas = 0; return undefined; }
-      const cambio = (p[1].tomas || {})[id] || null; pide = { carpeta: p[0], id, ruta, ss, centro, nivel: p[1].nivel === 'escote' && tuvoEscote(p[0], id) ? 'siempre' : p[1].nivel, modo: grave ? 'blur' : p[1].modo, cambio: grave && cambio === 'sticker' ? 'blur' : cambio }; let r = proteger(pide);
+      const cambio = (p[1].tomas || {})[id] || null; if (p[1].adulta === false) { hechas.push({ carpeta, id, ss: +ss.toFixed(2), estado: 'descartada', motivo: SIN_EDAD, jpg: null }); log(`  toma ${id}: descartada (${SIN_EDAD})`); return null; }
+      const pide = { carpeta: p[0], id, ruta, ss, centro, nivel: p[1].nivel === 'escote' && tuvoEscote(p[0], id) ? 'siempre' : p[1].nivel, modo: grave ? 'blur' : p[1].modo, cambio: grave && cambio === 'sticker' ? 'blur' : cambio }; let r = proteger(pide);
       if (tarjeta && r.estado === 'cerca') { const x = proteger({ ...pide, cubrir: true }); if (['sticker', 'blur'].includes(x.estado)) r = x; }
       const tapada = ['sticker', 'blur'].includes(r.estado);
       if (tapada && p[1].nivel === 'escote' && !cambio && seguidas >= 3 && saltadas < 4) { saltadas++; log(`  toma ${id}: ya van 3 cubiertas seguidas, se busca otra`); return { estado: 'otra' }; }
@@ -84,7 +86,7 @@ function crearSesion({ activas = [], texto = '', log = () => {}, proteger = prot
       return ids.map((id, i) => ({ id, i, p: peso(id) })).filter(x => x.p < 9).sort((a, b) => a.p - b.p || a.i - b.i).map(x => x.id);
     },
     // foto de portada → { buffer, foco, radio } ya protegida, o null
-    foto(carpeta, f, quien = fotoProtegida) { const p = para(carpeta); return p ? quien(f, { carpeta: p[0], nivel: p[1].nivel, modo: grave ? 'blur' : p[1].modo }) : f; },
+    foto(carpeta, f, quien = fotoProtegida) { const p = para(carpeta); if (p && p[1].adulta === false) return null; return p ? quien(f, { carpeta: p[0], nivel: p[1].nivel, modo: grave ? 'blur' : p[1].modo }) : f; },
   };
 }
 

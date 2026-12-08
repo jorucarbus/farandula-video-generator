@@ -219,6 +219,7 @@ Lo aprendido (ya aplicado):
 - Orden por toma (`edl/proteccion.js` + `herramientas/escote.py`): elegir otra → encuadre cerrado a cara y hombros → sticker/difuminado que sigue al cuerpo → descartar. Si algo falla se descarta: nunca sale sin proteger. Si se acaban, se repiten las ya listas.
 - Se aplica a las tomas del video (montaje, pedidas, episodio y escenas), a la portada y al compilado. Los círculos ya son solo cara. **NO cubre los clips de cita con audio original** (`scripts/insertar-cita.js`).
 - Con Ollama (`qwen2.5vl:7b`): si la ropa tiene escote, cuántas personas hay y dónde está el pecho (5 cuadros por toma; la imagen va a 672 de ancho o las coordenadas salen corridas). Sin Ollama solo queda el encuadre cerrado; lo demás se descarta.
+- Solo adultos: con la protección activa hay que marcar «Es mayor de edad» en la carpeta; sin eso no se usa ninguna toma (ni portada). Además la visión local mira 3 cuadros por toma y, si parece menor o duda, la descarta. «Mostrar tal cual» a mano se salta esa revisión por toma, no la de la carpeta.
 - Con varias personas la toma se descarta: no hay reconocimiento de caras.
 - Noticias graves (muerte, salud, violencia): difuminado siempre. Tope de 3 cubiertas seguidas solo con «Solo si hay escote».
 - Stickers propios: PNG transparente en `data-motor/stickers` (`<carpeta>.png` queda fijo para esa persona). Trozos listos en `data-motor/protegidas`, se borran a los 15 días sin uso.
