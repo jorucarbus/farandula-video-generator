@@ -39,19 +39,21 @@ function medirVolumen(ffmpeg, video, desde, dura) {
   return (t0, t1) => { const a = Math.max(0, Math.floor(t0 * 8000)), z = Math.min(n, Math.floor(t1 * 8000)); if (z <= a) return null; let s = 0; for (let i = a; i < z; i++) { const x = b.readInt16LE(i * 2) / 32768; s += x * x; } return 10 * Math.log10(s / (z - a) + 1e-9); };
 }
 
-// Tarjeta transparente con los subtítulos (la misma función que los videos horizontales). El borde inferior de la tarjeta queda en y = ALTO - 40.
-const ANCHO = 900, ALTO = 420, BAJO = 40;
-async function dibujarTarjetas(ffmpeg, { palabras, marcadas, dura, acento, salida, fps = 30 }) {
+// Tarjeta transparente con los subtítulos (la misma función que los videos horizontales). El borde inferior de la tarjeta queda en y = ALTO - BAJO (en reposo).
+// Flota: sube, baja y se inclina apenas, sin parar (ciclos distintos para que no se note la repetición).
+const ANCHO = 900, ALTO = 420, BAJO = 70;
+const flotar = t => ({ x: 7 * Math.sin(t * 1.5 + 1), y: 13 * Math.sin(t * 2.3), giro: 0.016 * Math.sin(t * 1.8 + 0.6) });
+async function dibujarTarjetas(ffmpeg, { palabras, marcadas, dura, acento, salida, fps = 30, sinTarjeta = true }) {
   const { createCanvas } = require('@napi-rs/canvas'), CP = require('../lienzo/compilado'), estilo = require('../estilos/capitol');
-  const s = CP.crearSubtitulos({ palabras, estilo, acento, claves: marcadas, anchoTexto: 720, maxLineas: 2, ajustar: true, columna: () => ({ cx: ANCHO / 2, dy: ALTO - BAJO - CP.FOND, alpha: 1 }) });
+  const s = CP.crearSubtitulos({ palabras, estilo, acento, claves: marcadas, anchoTexto: sinTarjeta ? 600 : 720, maxLineas: 2, ajustar: true, sinTarjeta, columna: () => ({ cx: ANCHO / 2, dy: ALTO - BAJO - CP.FOND, alpha: 1 }) });
   const c = createCanvas(ANCHO, ALTO), ctx = c.getContext('2d'), p = spawn(ffmpeg, ['-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${ANCHO}x${ALTO}`, '-r', String(fps), '-i', '-', '-c:v', 'qtrle', '-pix_fmt', 'argb', salida], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
   let err = ''; p.stderr.on('data', d => { err += d; }); p.stdin.on('error', () => {});
   const fin = new Promise((ok, mal) => { p.on('error', mal); p.on('close', k => (k ? mal(new Error('subtítulos de la cita: ' + err.slice(0, 300))) : ok())); });
   for (let i = 0; i < Math.ceil(dura * fps) && p.exitCode === null; i++) {
-    ctx.clearRect(0, 0, ANCHO, ALTO); s.dibujar(ctx, i / fps);
+    ctx.clearRect(0, 0, ANCHO, ALTO); const q = flotar(i / fps); ctx.save(); ctx.translate(ANCHO / 2 + q.x, ALTO - BAJO - 80 + q.y); ctx.rotate(q.giro); if (sinTarjeta) ctx.scale(1.3, 1.3); ctx.translate(-ANCHO / 2, -(ALTO - BAJO - 80)); s.dibujar(ctx, i / fps); ctx.restore();
     if (!p.stdin.write(Buffer.from(ctx.getImageData(0, 0, ANCHO, ALTO).data))) await Promise.race([new Promise(r => p.stdin.once('drain', r)), fin.catch(() => {})]);
   }
   p.stdin.end(); await fin; return salida;
 }
 
-module.exports = { palabrasDeTarjeta, frases, elegir, medirVolumen, dibujarTarjetas, ANCHO, ALTO, BAJO };
+module.exports = { palabrasDeTarjeta, frases, elegir, medirVolumen, dibujarTarjetas, flotar, ANCHO, ALTO, BAJO };

@@ -60,7 +60,7 @@ const tmp = path.join(RAIZ, 'data-motor', 'tmp', 'cita-' + process.pid); fs.mkdi
     if (acercamientos.length) console.log(`  énfasis: ${acercamientos.map(e => `${e.t0.toFixed(1)}-${e.t1.toFixed(1)} s ×${e.z}${e.palabra >= 0 ? ` «${w[e.palabra].palabra}»` : ''}`).join(' · ')}`);
     if (w.length) { // tarjeta centrada; con el video a lo ancho, justo debajo de él
       const m = NC.margenSubtitulos(...(dimV || [])), siAncho = m > 560 ? m - 130 : m, margen = planos ? ENC.margen(planos, siAncho) : siAncho;
-      subs = { ruta: await ENF.dibujarTarjetas(FFMPEG, { palabras: w, marcadas: new Set(acercamientos.map(e => e.palabra)), dura: t.dura, acento, salida: path.join(tmp, `subs-${k}.mov`) }), x: (1080 - ENF.ANCHO) / 2, y: 1920 - margen - ENF.ALTO + ENF.BAJO };
+      subs = { ruta: await ENF.dibujarTarjetas(FFMPEG, { palabras: w, marcadas: new Set(acercamientos.map(e => e.palabra)), dura: t.dura, acento, sinTarjeta: !arg('--con-tarjeta'), salida: path.join(tmp, `subs-${k}.mov`) }), x: (1080 - ENF.ANCHO) / 2, y: 1920 - margen - ENF.ALTO + ENF.BAJO };
     }
     const suena = lufs(['-ss', String(desde), '-t', String(t.dura), '-i', p.grabacion]);
     console.log(`${p.tipo.toUpperCase()} ${cita.id}: ${t.dura.toFixed(1)} s del ${podcast ? 'podcast' : 'en vivo'}, entra a los ${p.tc.toFixed(2)} s de la narración${p.motivo ? ` (${p.motivo})` : ''}`);

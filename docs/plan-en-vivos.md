@@ -253,4 +253,4 @@ Recomendada: la segunda. Riesgo: depende de que YouTube siga guardando el direct
 
 ## Clips de cita: acercamientos y letra de los horizontales (2026-12-07), gratis
 - `envivo/enfasis.js`: la toma se acerca en la frase del gancho, las cifras y lo que se dice más fuerte; solo en frases de quien protagoniza (si las voces están separadas), nunca dos seguidas ni más de una cada 3,5 s. Solo en planos de una persona: los planos a lo ancho y la pantalla partida quedan quietos.
-- Subtítulos: la misma tarjeta crema del compilado (`lienzo/compilado.js` `crearSubtitulos`), una frase por tarjeta, con marcador del color del canal en la palabra del énfasis. Sin nombres ni colores por persona.
+- Subtítulos: flotan (suben, bajan y se inclinan apenas) con letras blancas sueltas; `--con-tarjeta 1` en `insertar-cita.js` les pone la tarjeta crema. Es la misma letra del compilado (`lienzo/compilado.js` `crearSubtitulos`), una frase por tarjeta, con marcador del color del canal en la palabra del énfasis. Sin nombres ni colores por persona.

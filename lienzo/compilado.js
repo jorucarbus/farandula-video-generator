@@ -132,7 +132,7 @@ function crearEscena({ cortes, segmentos, marca, fecha = '', estilo, t1, grafico
 const sinTildes = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ]/g, '');
 const FOND = 1040; // borde inferior de la tarjeta
 const SIGNOS = /[.,;:!?…»)]+$/;
-function crearSubtitulos({ palabras, estilo, columna, acento = '#F2B01E', extras = [], maxClavesPorBloque = 2, claves: fijas = null, anchoTexto = 520, maxLineas = 4, ajustar = false }) { // fijas: Set de índices con marcador (sin adivinar); ajustar: tarjeta al ancho del texto
+function crearSubtitulos({ palabras, estilo, columna, acento = '#F2B01E', extras = [], maxClavesPorBloque = 2, claves: fijas = null, anchoTexto = 520, maxLineas = 4, ajustar = false, sinTarjeta = false }) { // sinTarjeta: letras blancas sueltas con sombra, y las que faltan no se ven; fijas: Set de índices con marcador (sin adivinar); ajustar: tarjeta al ancho del texto
   require('../overlay/animacion').registrarFuentes(estilo); // sin la fuente registrada, measureText mide con otra
   const TAM = 100, LEAD = 0.9 * TAM, ANCHO = anchoTexto, PADX = 38, PADY = 34, GAP = 0.22 * TAM, MAX_LINEAS = maxLineas, TINTA = '#0E0C0A', CREMA = '#F4F1E9';
   const FUENTE = `${TAM}px "Haettenschweiler", Impact, "Big Shoulders"`, med = createCanvas(8, 8).getContext('2d'); med.font = FUENTE;
@@ -174,18 +174,20 @@ function crearSubtitulos({ palabras, estilo, columna, acento = '#F2B01E', extras
       const n = g.lineas.length, alto = PADY * 2 + (n - 1) * LEAD + TAM * 0.78, yTop = FOND - alto, CARD_W = ajustar ? Math.max(...g.lineas.map(l => l.reduce((s, u) => s + u.w + GAP, -GAP))) + PADX * 2 : anchoTexto + 68, x0 = col.cx - CARD_W / 2;
       ctx.save(); ctx.globalAlpha = col.alpha * acotar(tin / 0.12) * sale; ctx.translate(0, col.dy + (1 - entra) * 46);
       // tarjeta crema con un papel apenas arrugado
+      if (!sinTarjeta) {
       ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 34; ctx.shadowOffsetY = 12; ctx.fillStyle = CREMA; ctx.beginPath(); ctx.roundRect(x0, yTop, CARD_W, alto, 10); ctx.fill(); ctx.restore();
       ctx.save(); ctx.beginPath(); ctx.roundRect(x0, yTop, CARD_W, alto, 10); ctx.clip(); ctx.strokeStyle = 'rgba(0,0,0,0.045)'; ctx.lineWidth = 2; for (let k = 0; k < 10; k++) { ctx.beginPath(); ctx.moveTo(x0 + (k * 97) % CARD_W, yTop); ctx.lineTo(x0 + ((k * 211) % CARD_W), yTop + alto); ctx.stroke(); } ctx.restore();
+      }
       ctx.font = FUENTE; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
       g.lineas.forEach((ln, li) => {
         const y = yTop + PADY + TAM * 0.78 + li * LEAD; let px = x0 + PADX;
         for (const u of ln) {
           if (u.clave && t >= palabras[u.ids[0]].t0) { // marcador: entra de izquierda a derecha cuando suena la primera palabra clave, y se queda
-            const pr = easeOutCubic((t - palabras[u.ids[0]].t0) / 0.26); ctx.fillStyle = acento; ctx.fillRect(px - 15, y - TAM * 0.82, (u.w + 30) * pr, TAM * 1.0);
+            const pr = easeOutCubic((t - palabras[u.ids[0]].t0) / 0.26); ctx.save(); if (sinTarjeta) { ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 12; } ctx.fillStyle = acento; ctx.fillRect(px - 15, y - TAM * 0.82, (u.w + 30) * pr, TAM * 1.0); ctx.restore();
           }
           let wx = px; u.ids.forEach((i, k) => {
             const p = palabras[i], txt = mayus(p.palabra), dicha = t >= p.t0, ta = t - p.t0;
-            ctx.save(); ctx.fillStyle = TINTA; if (dicha) { ctx.globalAlpha *= 0.16 + 0.84 * acotar(ta / 0.12); ctx.fillText(txt, wx, y + (1 - easeOutCubic(ta / 0.16)) * 18); } else { ctx.globalAlpha *= 0.16; ctx.fillText(txt, wx, y); } ctx.restore(); // las que faltan se ven muy tenues: la tarjeta se ve completa desde el inicio
+            ctx.save(); ctx.fillStyle = TINTA; if (sinTarjeta) { ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = '#000000'; ctx.lineWidth = 13; ctx.lineJoin = 'round'; if (dicha) { const yy = y + (1 - easeOutCubic(ta / 0.16)) * 18; ctx.globalAlpha *= acotar(ta / 0.12); ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 20; ctx.shadowOffsetY = 14; ctx.strokeText(txt, wx, yy); ctx.restore(); ctx.fillText(txt, wx, yy); } } else if (dicha) { ctx.globalAlpha *= 0.16 + 0.84 * acotar(ta / 0.12); ctx.fillText(txt, wx, y + (1 - easeOutCubic(ta / 0.16)) * 18); } else { ctx.globalAlpha *= 0.16; ctx.fillText(txt, wx, y); } ctx.restore(); // las que faltan se ven muy tenues: la tarjeta se ve completa desde el inicio
             wx += ancho(txt + ' ');
           });
           px += u.w + GAP;
