@@ -55,6 +55,7 @@ ${ctx.map(x => linea(x.h, x.i)).join('\n')}
 
 === COMENTARIO DEL NARRADOR (ideas generales sobre el tema; completa el guion con ellas, dichas con tus palabras y en tono de chisme) ===
 ${com.map(h => '- ' + h.texto).join('\n')}
+Al menos la MITAD del guion es este comentario, con un lado y el otro. Háblale al espectador con frases cortas y palabras de todos los días; nada de lenguaje de informe ni de «queda abierto el debate». No digas que hubo polémica, críticas o burlas si los DATOS no lo dicen.
 Preséntalas como comentario («hay quien dice…», «muchos piensan…», «¿tú qué harías?»). NUNCA como dato, ni en boca de alguien del episodio, ni como lo que esa persona piensa o siente. Sin cifras.
 === FIN DEL COMENTARIO ===` : '';
   return `${cronica}

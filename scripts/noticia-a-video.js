@@ -199,10 +199,11 @@ ${citaPedido.instruccion}
       if (largo2 && prob2.lista.length <= prob.lista.length && prob2.cobertura.pct >= prob.cobertura.pct - 0.05) { script = script2; prob = prob2; } else log('  se conserva el guion 1 (el 2 no mejoró o se pasó de largo)');
     }
     // 3c) revisión de siempre (menores, léxico, afirmaciones sin respaldo) contra TODOS los datos, no solo la crónica comprimida
-    const rev = await require('../revisionGuion').revisar(script, base);
+    const contra = lectura.temaCita ? null : base; // con tema, la auditoría la hace temaCita.revisar: esta borraba el comentario general por «sin respaldo»
+    const rev = await require('../revisionGuion').revisar(script, contra);
     (rev.avisos || []).forEach(a => log('  AVISO de revisión:', typeof a === 'string' ? a : JSON.stringify(a)));
     script = rev.guion;
-    if ((rev.cambios || []).length) { const rev2 = await require('../revisionGuion').revisar(script, base); script = rev2.guion; rev.cambios = [...rev.cambios, ...(rev2.cambios || [])]; log(`  segunda pasada de revisión: ${(rev2.cambios || []).length} cambio(s)`); }
+    if ((rev.cambios || []).length) { const rev2 = await require('../revisionGuion').revisar(script, contra); script = rev2.guion; rev.cambios = [...rev.cambios, ...(rev2.cambios || [])]; log(`  segunda pasada de revisión: ${(rev2.cambios || []).length} cambio(s)`); }
     if (lectura.temaCita) { try { const rt = await require('../envivo/temaCita').revisar(script, lectura.temaCita, { indicaciones: instruccionUsuario }); script = rt.script; rt.cambios.forEach(c => log(`  Fuera del tema: «${c.antes}» → ${c.nueva ? `«${c.nueva}»` : 'quitada'} (${c.motivo})`)); rev.cambios = [...(rev.cambios || []), ...rt.cambios.map(c => ({ antes: c.antes, despues: c.nueva, motivo: 'tema: ' + c.motivo }))]; } catch (e) { log('  no se pudo revisar el tema frase por frase: ' + String(e.message).slice(0, 100)); } }
     // 3c-bis) aviso de tiempo (SIN llamadas extra): cuánto durará la voz según la calibración. Si el guion sale largo, la lección está en largos.js (se pide menos desde el primer pase).
     { const DU = require('../edl/duracionEstimada'), est = DU.estimar(script); log(`Duración estimada de la voz: ${est.toFixed(0)} s (tope del video ${DU.LIMITE_VIDEO} s)${est > DU.LIMITE_VIDEO - DU.COLA ? ' ⚠ pasa el tope: el video respetará la narración completa' : ''}`); }

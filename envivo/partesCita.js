@@ -195,7 +195,7 @@ function quitarEco(script, transcripcion) {
 }
 // El guionista suele cerrar con una pregunta o una moraleja: se quita y la última frase queda terminando en ':'.
 function asegurarCierre(script) {
-  let F = frasesDe(String(script || '').trim()).map(x => x.texto.trim()); const antes = F.join(' ');
+  let F = frasesDe(String(script || '').trim()).map(x => x.texto.trim().replace(/\?:$/, '?')); const antes = F.join(' ');
   const d = F.map(x => /:$/.test(x)).lastIndexOf(true);
   if (d >= 0 && d < F.length - 1 && d >= F.length * 0.6) F = F.slice(0, d + 1);
   while (F.length > 3 && /\?["»”]?$/.test(F[F.length - 1])) F.pop();

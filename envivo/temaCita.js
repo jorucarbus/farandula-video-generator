@@ -38,11 +38,12 @@ Quién habla va entre corchetes: [nombre]; [Voz A] o [¿?] = no se sabe. Sin cor
 3. "usar": qué MOMENTOS tratan DEL MISMO TEMA (p. ej. ["M2"]). Que nombren a la misma persona no basta.
 4. "datos": lo concreto que se dijo sobre ESE tema, uno por línea, máximo 25 palabras, diciendo quién lo dijo («Luisao opina que…»). Atribuye a cada
    persona SOLO lo que va tras su nombre; si no se sabe quién, escribe «en el episodio se dijo que…». Nada de otros temas (origen del nombre, otros
-   negocios, otras peleas). No completes la idea de uno con lo que dijo otro. Si una cifra o una fecha cambia de un momento a otro, no la pongas. Sin frases dolorosas ajenas al tema.
+   negocios, otras peleas, pullas de paso contra otra gente como «las que hacen tal cosa siempre…»). No completes la idea de uno con lo que dijo otro. Si una cifra o una fecha cambia de un momento a otro, no la pongas. Sin frases dolorosas ajenas al tema.
 5. "fuera": nombres de médicos, clínicas, negocios, marcas o perfiles que alguien recomienda de paso. No pueden salir en los datos.
 6. "angulos": DOS miradas distintas al MISMO tema, para dos videos. Cada una: "titulo" y "instruccion" (por dónde entrar, en una frase).
-7. "comentario": de 6 a 9 ideas generales sobre el tema para que el narrador comente: lo que suele opinarse a favor y en contra, la presión, el dilema, lo
-   que le pasa a cualquiera. Entre 12 y 22 palabras cada una. Son comentario, no noticia: sin cifras, estudios, nombres ni hechos, y sin decir qué piensa o siente nadie del episodio.
+7. "comentario": de 7 a 10 ideas sobre el tema EN GENERAL para que el narrador comente: lo que se opina a favor y en contra, la presión de las redes, el
+   dilema, situaciones cotidianas que todos reconocen. Como se lo dirías a una amiga, no como un ensayo: frases de 8 a 16 palabras, palabras simples
+   (p. ej. «Hay quien lleva un año en el gimnasio y no ve ni un cambio.»). Son comentario, no noticia: sin cifras, estudios, nombres ni hechos, y sin decir qué piensa o siente nadie del episodio.
 8. "personas": nombres propios de quienes tienen que ver con el tema.
 Responde SOLO JSON: {"tema":"","de_que":"","usar":[],"datos":["..."],"fuera":[],"angulos":[{"titulo":"","instruccion":""},{"titulo":"","instruccion":""}],"comentario":["..."],"personas":[]}`;
 const llamarGemini = (p, t) => { const g = require('../gemini'); return g.llamarJSON(p, t, g.TAREAS.temaCita); };
@@ -60,26 +61,26 @@ async function preparar(tr, cita, { persona = '', indicacion = '', conocidos = [
   const fuera = lista(r.fuera).map(x => limpio(x, 60)).filter(x => x.length > 3 && !llano(indicacion).includes(llano(x).trim())), sinFuera = t => !fuera.some(f => llano(t).includes(llano(f).trim()));
   const datos = lista(r.datos).map(x => limpio(x)).filter(x => x && sinFuera(x)).slice(0, 14), usar = new Set(lista(r.usar).map(String));
   const del = ms.filter((m, i) => usar.has(`M${i + 1}`) || (fijo && fijo.t0 >= m.t0 && fijo.t1 <= m.t1)), chocan = aniosDe([cita, ...del].map(m => P.filter(p => p.s >= m.t0 - 0.05 && p.e <= m.t1 + 0.05).map(p => p.w).join(' ')).join(' | ')).size > 1;
-  return { tema, deQue: cita.deQueEditado ? cita.deQue : limpio(r.de_que), datos: chocan ? datos.map(sinAnios) : datos, fuera, indicacion, sinAnios: chocan,
+  return { tema, deQue: cita.deQueEditado ? cita.deQue : limpio(r.de_que), datos: chocan ? datos.map(sinAnios) : datos, donde: (tr.fuente || {}).nombre || '', fuera, indicacion, sinAnios: chocan,
     angulos: lista(r.angulos).filter(a => a && a.instruccion).slice(0, 2).map((a, i) => ({ marco: `ángulo ${i + 1}`, titulo: limpio(a.titulo, 120), instruccion: limpio(a.instruccion, 400) })),
     comentario: lista(r.comentario).map(x => limpio(x, 200)).filter(x => x && !/\d/.test(x) && sinFuera(x)).slice(0, 9), personas: lista(r.personas).map(x => limpio(x, 60)).filter(x => x && sinFuera(x)),
     momentos: del.map(m => ({ t0: +m.t0.toFixed(2), t1: +m.t1.toFixed(2), desde: mmss(m.t0) })) };
 }
 // La lectura con la forma de siempre ({ acta, hechos }), hecha solo con lo del tema.
-const lecturaDe = (T, f = {}) => ({ acta: { hechos: `TEMA: ${T.tema}\n${T.deQue}\n${T.datos.map(d => '- ' + d).join('\n')}`, personas: T.personas, fuenteResumen: `${f.tipo === 'podcast' ? 'Podcast' : 'En vivo de'} ${f.nombre || ''}: ${T.tema}` },
+const lecturaDe = (T, f = {}) => ({ acta: { hechos: `TEMA: ${T.tema}\nSe dijo en ${f.tipo === 'podcast' ? 'el podcast' : 'el en vivo de'} ${f.nombre || ''}.\n${T.deQue}\n${T.datos.map(d => '- ' + d).join('\n')}`, personas: T.personas, fuenteResumen: `${f.tipo === 'podcast' ? 'Podcast' : 'En vivo de'} ${f.nombre || ''}: ${T.tema}` },
   hechos: [...T.datos.map(texto => ({ texto })), ...T.comentario.map(texto => ({ texto, comentario: true }))] });
 const interes = T => `El tema del video es SOLO este: ${T.tema}.`;
 
 const PROMPT_REVISAR = `Revisas el guion de un video corto de farándula, frase por frase. Te paso el TEMA, los DATOS de lo que se dijo, el COMENTARIO general permitido y las frases numeradas.
 Marca SOLO las frases que: (a) no tratan del TEMA; (b) le atribuyen a alguien algo que los DATOS no dicen de esa persona; (c) presentan un comentario general como dato o como opinión de alguien del episodio;
-(d) recomiendan o nombran un negocio, médico o perfil. El comentario general sobre el tema, las preguntas y las frases que presentan un clip están BIEN.
+(d) recomiendan o nombran un negocio, médico o perfil (contar que alguien opinó algo no es recomendar); (e) inventan reacciones del público, de las redes o de los presentes («encendió la polémica», «desató burlas», «soltó veneno») o exageran lo que se dijo. El comentario general sobre el tema, las preguntas y las frases que presentan un clip están BIEN.
 Para cada una da "nueva": la frase reescrita sobre el tema, del mismo largo y con el mismo tono, sin inventar; o "" si sobra. Responde SOLO JSON: [{"n": 3, "motivo": "...", "nueva": "..."}] o [].`;
 const llamarBarato = (p, t) => { const g = require('../gemini'); return g.llamarJSON(p, t, g.TAREAS.citasEnVivo); };
 const frases = s => String(s).match(/[^.!?:…]+[.!?:…]+["»”]?\s*|[^.!?:…]+$/g) || [];
 // Antes de mostrarlo: cada frase del narrador habla del tema. Devuelve { script, cambios: [{ antes, nueva, motivo }] }.
 async function revisar(script, T, { indicaciones = '', llamar = llamarBarato } = {}) {
   const F = frases(script).map(f => f.trim()).filter(Boolean), cambios = [];
-  const r = await llamar(PROMPT_REVISAR, [`TEMA: ${T.tema}\n${T.deQue}`, `DATOS:\n${T.datos.join('\n')}`, `COMENTARIO:\n${T.comentario.join('\n')}`, T.fuera.length && `NO NOMBRAR: ${T.fuera.join(', ')}`, indicaciones && `Pedido por la dueña (está bien): ${indicaciones}`, `FRASES:\n${F.map((f, i) => `${i + 1}. ${f}`).join('\n')}`].filter(Boolean).join('\n\n'));
+  const r = await llamar(PROMPT_REVISAR, [`TEMA: ${T.tema}\n${T.deQue}${T.donde ? ` Se dijo en ${T.donde} (nombrarlo está bien).` : ''}`, `DATOS:\n${T.datos.join('\n')}`, `COMENTARIO:\n${T.comentario.join('\n')}`, T.fuera.length && `NO NOMBRAR: ${T.fuera.join(', ')}`, indicaciones && `Pedido por la dueña (está bien): ${indicaciones}`, `FRASES:\n${F.map((f, i) => `${i + 1}. ${f}`).join('\n')}`].filter(Boolean).join('\n\n'));
   for (const x of lista(r)) {
     const i = Number(x && x.n) - 1; if (!F[i] || cambios.some(c => c.i === i)) continue;
     const nueva = limpio(x.nueva, 260); if (!nueva && (i === 0 || i === F.length - 1 || F.length - cambios.filter(c => !c.nueva).length <= 5)) continue; // la primera y la última no se borran
