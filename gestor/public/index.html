@@ -248,6 +248,13 @@ async function verProteccion(carpeta) {
     el('p', {}, el('button', { className: 'b p', textContent: 'Cerrar', onclick: () => dlg.close() })));
   dlg.onclose = () => dlg.remove(); document.body.append(dlg); dlg.showModal();
 }
+// letras encima (edl/letrasEnToma.js): clic para decidir a mano: automático → usarla igual → no usarla
+function chipLetras(c) {
+  const l = c.letras; if (!l || !(l.conLetras || l.cambio)) return '';
+  const txt = l.cambio === 'usar' ? 'letras: usar' : l.cambio === 'descartar' ? 'no usar' : l.limpia ? 'con letras (se evitan)' : 'con letras: fuera';
+  return el('button', { className: 'chip ' + (l.cambio ? 'gris' : l.limpia ? 'med' : 'no'), style: 'border:0;cursor:pointer', textContent: txt, title: (l.texto ? 'Dice: ' + l.texto + '\n' : '') + 'Clic: automático → usarla igual → no usarla',
+    onclick: async () => { try { const r = await api('/api/letras', { carpeta: estado.actual.nombre, id: c.id, cambio: l.cambio === 'usar' ? 'descartar' : l.cambio ? null : 'usar' }); c.letras = r.letras; pintarGrid(); } catch (e) { mensaje('No se pudo: ' + e.message); } } });
+}
 function pintarGrid() {
   const g = $('#grid'); g.replaceChildren(); const lista = visibles();
   if (!lista.length) { g.append(el('div', { className: 'vacio' }, estado.actual ? 'No hay clips con ese filtro.' : 'Elige una carpeta de la izquierda.')); return; }
@@ -257,7 +264,7 @@ function pintarGrid() {
       el('input', { type: 'checkbox', checked: estado.sel.has(c.ruta), onchange: e => { e.target.checked ? estado.sel.add(c.ruta) : estado.sel.delete(c.ruta); caja.classList.toggle('sel', e.target.checked); pintarBarra(); } }),
       el('button', { className: 'b', textContent: '✎', title: 'Ver y corregir la etiqueta', style: 'position:absolute;top:4px;right:4px;padding:1px 7px', onclick: () => editarEtiqueta(c) }),
       el('img', { loading: 'lazy', src: c.mini || (c.existe ? '/miniatura?ruta=' + q(c.ruta) : ''), alt: '', title: c.descripcion || c.nombre, onclick: () => (c.existe ? ver('/video?ruta=' + q(c.ruta), c.nombre) : c.soloDrive ? ver(`/video-drive?carpeta=${q(estado.actual.nombre)}&id=${q(c.id)}`, c.nombre) : 0) }),
-      el('div', { className: 'info' }, el('div', { className: 'nom', title: c.nombre }, c.nombre), el('div', {}, chip, ' ', c.tipo ? el('span', { className: 'chip gris' }, c.tipo) : '', c.fraccionRostro != null ? el('span', { className: 'chip gris', title: 'fracción de cuadros con rostro' }, '☺ ' + Math.round(c.fraccionRostro * 100) + '%') : '', c.soloDrive ? el('span', { className: 'chip gris', title: 'el video está en Drive; se baja solo cuando hace falta' }, 'en Drive') : (c.existe && !/^loc_/.test(c.id) ? el('span', { className: 'chip gris', title: 'copia temporal en disco' }, 'en disco') : ''))));
+      el('div', { className: 'info' }, el('div', { className: 'nom', title: c.nombre }, c.nombre), el('div', {}, chip, ' ', chipLetras(c), c.tipo ? el('span', { className: 'chip gris' }, c.tipo) : '', c.fraccionRostro != null ? el('span', { className: 'chip gris', title: 'fracción de cuadros con rostro' }, '☺ ' + Math.round(c.fraccionRostro * 100) + '%') : '', c.soloDrive ? el('span', { className: 'chip gris', title: 'el video está en Drive; se baja solo cuando hace falta' }, 'en Drive') : (c.existe && !/^loc_/.test(c.id) ? el('span', { className: 'chip gris', title: 'copia temporal en disco' }, 'en disco') : ''))));
     g.append(caja);
   }
 }
@@ -673,7 +680,7 @@ function panelDistribucion(p, j, caja) {
     const bloques = [], msg = el('div', {});
     const cuerpo = el('div', {}, ...d.videos.map(v => {
       const color = c => COLORES_CARPETA[Math.max(0, v.carpetas.findIndex(x => x.carpeta === c)) % COLORES_CARPETA.length], selects = [], resumen = el('div', { className: 'fila', style: 'margin:4px 0' });
-      const contar = () => { resumen.replaceChildren(...v.carpetas.map(c => el('span', { className: 'chip', style: 'background:' + color(c.carpeta) }, c.nombre + ': ' + selects.filter(s => s.value === c.carpeta).length + ' frase(s)'))); };
+      const contar = () => { resumen.replaceChildren(...v.carpetas.map(c => el('span', { className: 'chip', style: 'background:' + color(c.carpeta) }, c.nombre + ': ' + selects.filter(s => s.value === c.carpeta).length + ' frase(s)' + (c.letras && c.letras.conLetras ? ` · ${c.letras.limpias < 8 ? '⚠ ' : ''}${c.letras.limpias} tomas limpias` : '')))); };
       const filas = v.frases.map(f => { const sel = el('select', { style: 'min-width:170px;border-left:6px solid ' + color(f.carpeta) }, ...v.carpetas.map(c => el('option', { value: c.carpeta, textContent: c.nombre + (c.carpeta === v.protagonista ? ' (principal)' : ''), selected: c.carpeta === f.carpeta })));
         // «Del episodio»: la captura de la toma que abre la frase; clic para cambiarla por otra
         const tira = el('div', { style: 'display:none;gap:4px;overflow-x:auto;padding:4px 0 4px 36px' }), mini = el('img', { alt: 'Toma elegida', title: 'Cambiar la toma', style: 'height:76px;border-radius:6px;cursor:pointer;display:none' }), toma = id => v.episodio.tomas.find(x => x.id === id);

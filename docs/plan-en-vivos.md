@@ -238,3 +238,15 @@ Con la etapa 10 ya no hace falta grabar video 24 h. Propuesta nueva, apagada por
 | Si la PC se apaga | se pierde ese rato | se recupera hasta 4 días después |
 
 Recomendada: la segunda. Riesgo: depende de que YouTube siga guardando el directo; si el canal lo corta, se pierde lo no bajado. Al mes, $1,50 a $5 de Gemini. Sin medir: el prefiltro con un reality real y varios días seguidos.
+
+## Tema de la cita y «Dirígelo» (2026-12-07)
+- `envivo/temaCita.js`: una frase de tema («De qué habla», corregible en cada tarjeta de cita y en Telegram) de la que sale todo lo demás. Busca en el episodio entero en local; con pocos datos, el guion es un comentario general sin hechos ni cifras inventadas, y `revisar` comprueba frase por frase. `contextoFijo {t0,t1}` en la cita fija el clip de CONTEXTO.
+- `edl/dirigirGuion.js`: indicaciones de la dueña antes («¿Por dónde quieres que vaya?») y al aprobar («Dirígelo» + «Reescribir con esto»), en cualquier noticia. Se acumulan, se quitan y queda la versión anterior (`direccion.json`, `versiones/<n>/`). Reescribir los dos videos con cambio de tema cuesta unos $0,03.
+
+## Tomas con letras encima (2026-12-07)
+- `edl/letrasEnToma.js` + `herramientas/letras.py` y `letras.ps1`: OCR que ya trae Windows (local, gratis, sin descargas), 2 cuadros por segundo en los primeros 90 s (el resto de un video largo no se usa), con rostros y escena. El cambio de momento se queda en la misma escena: en otra puede salir otra persona. Queda en `data-motor/biblioteca/<carpeta>.letras.json`: qué dice, dónde, en qué segundos y clase (`puesta`, `marca` de usuario o app, `escena` = letrero o ropa, que no cuenta).
+- Por toma: otro momento del mismo video sin letras; si no hay, encuadre que las deja fuera con la cabeza completa y sin ampliar más de 1,6×; si no, se descarta. No se difumina nada y no se aceptan «letras chicas», porque los subtítulos siempre están y serían dos textos a la vez.
+- Corre al indexar una carpeta y, si un clip no está medido, justo antes de usarlo (video y compilado). La protección del pecho va después, sobre la toma ya sin letras. Portada y círculos: solo cuadros sin letras. `_episodio-…` no se revisa: su logo es la fuente.
+- Carpeta con letras y menos de 8 tomas limpias: cuando se acaban no se repiten, se completa con la principal o «Del episodio». La distribución muestra «N tomas limpias» y cada captura su chip; clic en el chip: automático → usarla igual → no usarla.
+- `texto_en_pantalla` ya no suma relación ni va en el catálogo con que Gemini elige clips.
+- A mano: `node scripts/letras-clips.js <carpeta> [--rehacer]`. `--sin-revisar-letras` en `video-narrativo.js` lo apaga.

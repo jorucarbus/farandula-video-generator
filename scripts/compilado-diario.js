@@ -78,7 +78,7 @@ if (require.main === module) (async () => {
   let mapaDrive = {}; try { mapaDrive = process.env.RESPALDO_DRIVE === '0' ? {} : await require('../drive').obtenerCarpetasFamosos(); } catch { /* sin Drive: solo carpetas locales */ }
   // la duración de un clip no siempre está en clips.json: también viene en las etiquetas y en la medición de calidad
   const datos = new Map(), de = c => { if (!datos.has(c)) { const cl = Object.fromEntries(leerJ(path.join(RB, `${c}.clips.json`), []).map(x => [x.id, x])), et = leerJ(path.join(RB, `${c}.etiquetas.json`), {}), ca = leerJ(path.join(RB, `${c}.calidad.json`), {}); for (const [id, k] of Object.entries(cl)) k.duracion = k.duracion || (et[id] || {}).duracion || (ca[id] || {}).duracion || 0; datos.set(c, { clips: cl }); } return datos.get(c); };
-  const cargar = c => { let et = leerJ(path.join(RB, `${c}.etiquetas.json`), {}); const cal = leerJ(path.join(RB, `${c}.calidad.json`), null); if (cal && Object.keys(et).length) et = require('../edl/calidadClip').filtrarAptos(et, cal).etiquetas; const duraciones = {}; for (const x of leerJ(path.join(RB, `${c}.clips.json`), [])) if (x && x.duracion) duraciones[x.id] = x.duracion; for (const [id, q] of Object.entries(cal || {})) if (q && q.duracion && !duraciones[id]) duraciones[id] = q.duracion; return { etiquetas: et, duraciones, calidad: cal || {} }; };
+  const cargar = c => { let et = leerJ(path.join(RB, `${c}.etiquetas.json`), {}); const cal = leerJ(path.join(RB, `${c}.calidad.json`), null); if (cal && Object.keys(et).length) et = require('../edl/calidadClip').filtrarAptos(et, cal).etiquetas; et = Object.fromEntries(require('../edl/letrasEnToma').ordenar(c, Object.keys(et)).map(id => [id, et[id]])); const duraciones = {}; for (const x of leerJ(path.join(RB, `${c}.clips.json`), [])) if (x && x.duracion) duraciones[x.id] = x.duracion; for (const [id, q] of Object.entries(cal || {})) if (q && q.duracion && !duraciones[id]) duraciones[id] = q.duracion; return { etiquetas: et, duraciones, calidad: cal || {} }; };
   const indexar = async c => { require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'biblioteca-indexar-nuevos.js'), c], { stdio: 'inherit' }); };
   const ctx = { locales, drive: Object.keys(mapaDrive), cargar, indexar, asignar: bandera('--sin-gemini-otros') ? null : CO.elegirCarpetas, log: m => log('  OTROS: ' + m) };
   // tomas POR FRASE: cada oración de cada noticia recibe tomas de la carpeta que le toca (la protagonista o la persona/grupo nombrado), con el tiempo real de la frase repartido en tomas iguales
@@ -110,12 +110,12 @@ if (require.main === module) (async () => {
     const aun = cortes.filter(c => !fs.existsSync(c.clip)).map(c => c.id); if (!aun.length) break; aun.forEach(id => faltantes.add(id)); cortes = armar();
   }
   // PROTECCIÓN del pecho de las carpetas que la tengan activada: cada toma se cambia por su versión lista; la que no se puede proteger se reemplaza por otra
-  const carpetaDeCorte = c => locales.find(l => de(l).clips[c.id]), PROT = require('../edl/proteccion'), prot = PROT.crearSesion({ activas: [...new Set([...planes.values()].flatMap(p => p.tramos.map(t => t.carpeta)))], texto: g.script, log });
-  for (let vuelta = 0; prot; vuelta++) {
+  const carpetaDeCorte = c => locales.find(l => de(l).clips[c.id]), PROT = require('../edl/proteccion'), prot = PROT.crearSesion({ activas: [...new Set([...planes.values()].flatMap(p => p.tramos.map(t => t.carpeta)))], texto: g.script, log }), LETRAS = require('../edl/letrasEnToma').crearSesion({ proteccion: prot, log });
+  for (let vuelta = 0; ; vuelta++) {
     const mal = new Set(), listos = new Map();
-    for (const c of cortes) { const k = carpetaDeCorte(c); if (!prot.protegida(k)) continue; if (!fs.existsSync(c.clip)) { try { await require('../edl/clipsDrive').asegurar(k, [c.id]); } catch { /* se descarta abajo */ } } if (!fs.existsSync(c.clip)) { mal.add(c.id); continue; } let r; do r = prot.toma({ carpeta: k, id: c.id, ruta: c.clip, ss: c.ss }); while (r && r.estado === 'otra'); if (r === null) mal.add(c.id); else if (r.estado !== 'normal') listos.set(c, r.ruta); }
+    for (const c of cortes) { const k = carpetaDeCorte(c); if (!k) continue; if (!fs.existsSync(c.clip)) { try { await require('../edl/clipsDrive').asegurar(k, [c.id]); } catch { /* se descarta abajo */ } } if (!fs.existsSync(c.clip)) { mal.add(c.id); continue; } let r; do r = LETRAS.toma({ carpeta: k, id: c.id, ruta: c.clip, ss: c.ss }); while (r && r.estado === 'otra'); if (r === null) mal.add(c.id); else if (r.estado !== 'normal') listos.set(c, r.ruta); }
     if (!mal.size) { for (const [c, ruta] of listos) { c.clip = ruta; c.ss = 0; } break; }
-    if (vuelta >= 12) throw new Error('no hay suficientes tomas que se puedan proteger: ' + [...mal].join(', '));
+    if (vuelta >= 12) throw new Error('no hay suficientes tomas sin letras o que se puedan proteger: ' + [...mal].join(', '));
     mal.forEach(id => faltantes.add(id)); cortes = armar();
   }
   const maxVisto = Math.max(...cortes.map(c => c.t1 - c.t0 + CP.TRANS));

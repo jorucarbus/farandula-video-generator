@@ -38,7 +38,7 @@ const correr = (script, ...a) => { const py = script.endsWith('.py') ? require('
     console.log(`  ${bajados.length - r.fallos.length} etiquetados${r.fallos.length ? `, ${r.fallos.length} fallaron: ${r.fallos[0].error}` : ''}`);
   }
   // 3) lo demás es gratis y reanuda solo lo que falte
-  correr('calidad-clips.js', nombre); correr('rostros-clips.py', nombre); correr('biblioteca-minis.js', nombre);
+  correr('calidad-clips.js', nombre); correr('rostros-clips.py', nombre); correr('letras-clips.js', nombre); correr('biblioteca-minis.js', nombre);
   try { const rb = await R.respaldarCarpeta(nombre); console.log(`  índice respaldado en Drive (${rb.subidos} archivos)`); } catch (e) { console.log('  (no pude respaldar en Drive: ' + String(e.message).slice(0, 80) + ')'); }
   console.log(`ÍNDICE ${nombre}: listo`);
 })().catch(e => { console.error('ÍNDICE: falló:', e.message); process.exit(0); }); // un fallo aquí no debe tumbar el video: se sigue con lo que haya

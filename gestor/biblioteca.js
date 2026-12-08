@@ -65,12 +65,12 @@ function resumenCarpetas() {
 // Clips de una carpeta de la biblioteca con todo lo que se sabe de cada uno.
 function clipsDeBiblioteca(carpeta) {
   if (!carpetasBiblioteca().includes(carpeta)) throw new Error('carpeta desconocida');
-  const clips = leer(path.join(BIB, `${carpeta}.clips.json`), []), et = leer(path.join(BIB, `${carpeta}.etiquetas.json`), {}), cal = leer(path.join(BIB, `${carpeta}.calidad.json`), {}), ros = leer(path.join(BIB, `${carpeta}.rostros.json`), {});
+  const clips = leer(path.join(BIB, `${carpeta}.clips.json`), []), et = leer(path.join(BIB, `${carpeta}.etiquetas.json`), {}), cal = leer(path.join(BIB, `${carpeta}.calidad.json`), {}), ros = leer(path.join(BIB, `${carpeta}.rostros.json`), {}), LET = require('../edl/letrasEnToma'), let_ = LET.datos(carpeta);
   return clips.map(c => {
     const t = et[c.id] || null, q = cal[c.id] || null, r = ros[c.id];
     const conRostro = r && r.cuadros && r.cuadros.length ? r.cuadros.filter(x => (x.caras || []).length).length / r.cuadros.length : null;
     const existe = Boolean(c.ruta && fs.existsSync(c.ruta)), mini = path.join(BIB, `${carpeta}.minis`, `${c.id}.jpg`);
-    return { id: c.id, nombre: c.name, ruta: c.ruta, existe, soloDrive: !existe && !/^loc_/.test(c.id), mini: fs.existsSync(mini) ? `/mini?carpeta=${encodeURIComponent(carpeta)}&id=${encodeURIComponent(c.id)}` : null, fecha: c.fecha || (t && t.fecha) || fechaDeArchivo(c.name), duracion: c.duracion || (t && t.duracion) || null,
+    return { letras: LET.estadoDe(let_[c.id]), id: c.id, nombre: c.name, ruta: c.ruta, existe, soloDrive: !existe && !/^loc_/.test(c.id), mini: fs.existsSync(mini) ? `/mini?carpeta=${encodeURIComponent(carpeta)}&id=${encodeURIComponent(c.id)}` : null, fecha: c.fecha || (t && t.fecha) || fechaDeArchivo(c.name), duracion: c.duracion || (t && t.duracion) || null,
       etiqueta: t, editada: Boolean(t && t.editado), tipo: t ? t.tipo : null, descripcion: t ? t.descripcion : null, personas: t ? t.personas : null, textoEnPantalla: t ? t.texto_en_pantalla : null,
       calidad: q ? { puntaje: q.puntaje, apto: q.apto, motivos: q.motivos || [], avisos: q.avisos || [], ancho: q.ancho, alto: q.alto } : null,
       fraccionRostro: conRostro == null ? null : +conRostro.toFixed(2) };

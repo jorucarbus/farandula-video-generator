@@ -34,8 +34,8 @@ function candidatos(carpeta, { raiz = RAIZ, existe = fs.existsSync } = {}) {
 }
 
 // → { ruta, fuente, rostro } listo para personas.prepararCirculo, o null si la carpeta no tiene un cuadro utilizable.
-function fotoDeCarpeta(carpeta, { salida, raiz = RAIZ, ffmpeg = process.env.FFMPEG_BIN || require('ffmpeg-static') } = {}) {
-  for (const c of candidatos(carpeta, { raiz }).slice(0, 3)) {
+function fotoDeCarpeta(carpeta, { salida, raiz = RAIZ, limpio = require('./letrasEnToma').cuadroLimpio, ffmpeg = process.env.FFMPEG_BIN || require('ffmpeg-static') } = {}) {
+  for (const c of candidatos(carpeta, { raiz }).filter((c, i) => i < 12 && limpio(carpeta, c.id, c.ruta, c.rostro.t)).slice(0, 3)) {
     try {
       fs.mkdirSync(path.dirname(salida), { recursive: true });
       execFileSync(ffmpeg, ['-y', '-v', 'error', '-ss', String(c.rostro.t), '-i', c.ruta, '-frames:v', '1', '-q:v', '2', salida]);

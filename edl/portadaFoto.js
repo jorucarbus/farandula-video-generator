@@ -40,23 +40,26 @@ async function miradaGemini(buffer) {
 const sola = x => (x.et.carasEnTomaPrincipal || x.et.personas || 1) <= 1;
 function delVideo(todos, preferidos) { const p = new Set(preferidos || []); return todos.filter(x => p.has(x.clip.id) && sola(x)); }
 
-async function elegirFoto(carpeta, { semilla = '', top = 4, excluir = [], preferidos = null, soloPreferidos = false, asegurar = null, mirada = miradaGemini, ffmpeg = process.env.FFMPEG_BIN || require('ffmpeg-static') } = {}) {
+async function elegirFoto(carpeta, { semilla = '', top = 4, excluir = [], preferidos = null, soloPreferidos = false, asegurar = null, limpio = require('./letrasEnToma').cuadroLimpio, mirada = miradaGemini, ffmpeg = process.env.FFMPEG_BIN || require('ffmpeg-static') } = {}) {
   // `excluir`: ids de clips cuyas fotos YA se usaron en la portada del video hermano (el gemelo del otro canal): se evitan para que las dos portadas no sean la misma foto.
   // Si no queda otra (la carpeta tiene pocos cuadros buenos), se repite en vez de quedarse sin portada.
   let todos = candidatos(carpeta); if (preferidos) todos = soloPreferidos ? delVideo(todos, preferidos) : [...delVideo(todos, preferidos), ...todos.filter(x => !delVideo(todos, preferidos).includes(x))];
-  const libres = todos.filter(x => !excluir.includes(x.clip.id)), c = (libres.length ? libres : todos).slice(0, top); if (!c.length) return null;
+  const libres = todos.filter(x => !excluir.includes(x.clip.id)), lista = libres.length ? libres : todos, c = lista.slice(0, top); if (!c.length) return null;
   const orden = [...c.slice(hash(semilla) % c.length), ...c.slice(0, hash(semilla) % c.length)]; // empieza por uno distinto según la semilla
   let respaldo = null; // el mejor cuadro aunque no mire al frente, por si ninguno lo hace
-  for (const x of orden) {
+  const ros = leer(path.join(BIB, `${carpeta}.rostros.json`), {}); let conLetras = 0;
+  for (const x of [...orden, ...lista.slice(top, top + 10)]) {
+    if (orden.indexOf(x) < 0 && (respaldo || !conLetras)) break; // más allá de los primeros solo si los primeros tenían letras encima
     try {
       let ruta = x.clip.ruta;
       if (!ruta || !fs.existsSync(ruta)) { const a = asegurar || require('./clipsDrive').asegurar; const r = await a(carpeta, [x.clip.id]); ruta = r.rutas && r.rutas[x.clip.id]; }
       if (!ruta || !fs.existsSync(ruta)) continue;
-      const t = (x.et.rostro && x.et.rostro.t) || 0;
+      let m0 = x.et.rostro || { t: 0 }; if (!limpio(carpeta, x.clip.id, ruta, m0.t || 0)) { conLetras++; m0 = momentos(ros[x.clip.id], 12).find(q => limpio(carpeta, x.clip.id, ruta, q.t)); if (!m0) continue; } // la portada nunca lleva letras de otro video
+      const t = m0.t || 0;
       const buffer = execFileSync(ffmpeg, ['-v', 'error', '-ss', String(t), '-i', ruta, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-'], { maxBuffer: 64 << 20 });
       if (!buffer.length) continue;
       let m = 'frente'; if (mirada) { try { m = await mirada(buffer); } catch { m = null; } }
-      const r = { buffer, foco: { x: x.et.rostro.cx, y: x.et.rostro.cy }, radio: x.et.rostro.r, clipId: x.clip.id, ancho: x.q && x.q.ancho, alto: x.q && x.q.alto, puntaje: +x.p.toFixed(2), mira: m };
+      const r = { buffer, foco: { x: m0.cx, y: m0.cy }, radio: m0.r, clipId: x.clip.id, ancho: x.q && x.q.ancho, alto: x.q && x.q.alto, puntaje: +x.p.toFixed(2), mira: m };
       if (m === 'frente' || m === null) return r; // null = no se pudo medir: se acepta
       if (!respaldo) respaldo = r;
     } catch { /* se prueba el siguiente */ }
@@ -81,7 +84,7 @@ async function elegirConGemini(jpgs) {
 
 // Portada desde los cortes del video: de cada clip de la protagonista que sale en el video (máx. 4) se sacan hasta 3 momentos con su cara,
 // y Gemini elige el mejor. Devuelve { buffer, foco, radio, clipId } o null (sin cuadros usables o todos malos → la portada usa otra foto).
-async function mejorCuadroDelVideo(carpeta, ids, { semilla = '', excluir = [], asegurar = null, elegir = elegirConGemini, ffmpeg = process.env.FFMPEG_BIN || require('ffmpeg-static'), porClip = 3, maxClips = 4 } = {}) {
+async function mejorCuadroDelVideo(carpeta, ids, { semilla = '', excluir = [], asegurar = null, limpio = require('./letrasEnToma').cuadroLimpio, elegir = elegirConGemini, ffmpeg = process.env.FFMPEG_BIN || require('ffmpeg-static'), porClip = 3, maxClips = 4 } = {}) {
   const ros = leer(path.join(BIB, `${carpeta}.rostros.json`), {}), todos = delVideo(candidatos(carpeta), ids), libres = todos.filter(x => !excluir.includes(x.clip.id));
   let clips = (libres.length ? libres : todos); if (!clips.length) return null;
   const k = hash(semilla) % clips.length; clips = [...clips.slice(k), ...clips.slice(0, k)].slice(0, maxClips);
@@ -90,7 +93,8 @@ async function mejorCuadroDelVideo(carpeta, ids, { semilla = '', excluir = [], a
     let ruta = x.clip.ruta;
     try { if (!ruta || !fs.existsSync(ruta)) { const a = asegurar || require('./clipsDrive').asegurar; const r = await a(carpeta, [x.clip.id]); ruta = r.rutas && r.rutas[x.clip.id]; } } catch { ruta = null; }
     if (!ruta || !fs.existsSync(ruta)) continue;
-    const ms = momentos(ros[x.clip.id], porClip); if (!ms.length && x.et.rostro) ms.push({ t: x.et.rostro.t || 0, cx: x.et.rostro.cx, cy: x.et.rostro.cy, r: x.et.rostro.r });
+    let ms = momentos(ros[x.clip.id], porClip); if (!ms.length && x.et.rostro) ms.push({ t: x.et.rostro.t || 0, cx: x.et.rostro.cx, cy: x.et.rostro.cy, r: x.et.rostro.r });
+    if (ms.some(m => !limpio(carpeta, x.clip.id, ruta, m.t))) ms = momentos(ros[x.clip.id], 12).filter(m => limpio(carpeta, x.clip.id, ruta, m.t)).slice(0, porClip);
     for (const m of ms) {
       try {
         const png = execFileSync(ffmpeg, ['-v', 'error', '-ss', String(m.t), '-i', ruta, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-'], { maxBuffer: 64 << 20 });

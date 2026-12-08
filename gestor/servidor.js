@@ -145,7 +145,7 @@ async function bombear() {
 // Índice de una carpeta: baja de Drive lo que falte (temporal), mide calidad y rostros, etiqueta (opcional), guarda miniaturas y libera el disco (salvo carpetas recurrentes).
 function pasosDeIndice(carpeta, etiquetar, opcionalTraer) {
   const traer = node('biblioteca-traer.js', carpeta); if (opcionalTraer) traer.opcional = true; // carpetas que no son de Drive (importadas del Selector) no se bajan
-  return [traer, ...(etiquetar ? [node('biblioteca-etiquetar-local.js', carpeta)] : []), node('calidad-clips.js', carpeta), py('rostros-clips.py', carpeta), node('biblioteca-minis.js', carpeta), node('biblioteca-purgar.js', carpeta, '--si-no-recurrente'), { ...node('biblioteca-respaldar.js', carpeta), opcional: true }];
+  return [traer, ...(etiquetar ? [node('biblioteca-etiquetar-local.js', carpeta)] : []), node('calidad-clips.js', carpeta), py('rostros-clips.py', carpeta), { ...node('letras-clips.js', carpeta), opcional: true }, node('biblioteca-minis.js', carpeta), node('biblioteca-purgar.js', carpeta, '--si-no-recurrente'), { ...node('biblioteca-respaldar.js', carpeta), opcional: true }];
 }
 const node = (script, ...args) => ({ cmd: process.execPath, args: [path.join(RAIZ, 'scripts', script), ...args], titulo: `${script} ${args.join(' ')}` });
 const PY = require('../herramientas/python').pyRostros; // el python con mediapipe, no el primero del PATH
@@ -497,7 +497,7 @@ async function distribucionDe(t, n) {
   return (t.propuestaDistribucion[n] = { episodio, nombre: n, canal: g.canal, titulo: g.titulo, protagonista: prot.carpeta, carpetas: todas.map(x => ({ carpeta: x.carpeta, nombre: x.nombre })), frases, origen });
 }
 app.get('/api/distribucion-pendiente', async (req, res) => {
-  try { const t = pendiente(req.query.id, 'distribucion'); ok(res, { id: t.id, titulo: t.titulo, videos: await Promise.all(t.nombres.map(n => distribucionDe(t, n))) }); } catch (e) { mal(res, e); }
+  try { const t = pendiente(req.query.id, 'distribucion'); ok(res, { id: t.id, titulo: t.titulo, videos: (await Promise.all(t.nombres.map(n => distribucionDe(t, n)))).map(v => ({ ...v, carpetas: v.carpetas.map(c => ({ ...c, letras: EP.es(c.carpeta) ? null : LETRAS.resumen(c.carpeta, (leerJ(path.join(G.DM, 'biblioteca', `${c.carpeta}.clips.json`)) || []).map(x => x.id)) })) })) }); } catch (e) { mal(res, e); }
 });
 // clips (opcional): { nombre: { "0": id de la toma del episodio } }
 // distribucion: { nombre: { "0": "Carpeta", "1": "Carpeta", … } } (índice de frase, desde 0)
@@ -644,9 +644,10 @@ app.get('/api/sesiones', async (req, res) => {
 app.get('/api/cache', (req, res) => ok(res, { uso: clipsDrive.uso(), recurrentes: clipsDrive.recurrentes(), manuales: clipsDrive.recurrentesManuales(), ttlHoras: clipsDrive.TTL_HORAS, topeGB: clipsDrive.TOPE_GB }));
 app.post('/api/recurrente', (req, res) => { try { ok(res, { recurrentes: clipsDrive.marcarRecurrente(req.body.carpeta, Boolean(req.body.si)) }); } catch (e) { mal(res, e); } });
 // Protección del pecho por carpeta (edl/proteccion.js): nivel, sticker o difuminado, y lo que se hizo con cada toma
-const PROT = require('../edl/proteccion');
+const PROT = require('../edl/proteccion'), LETRAS = require('../edl/letrasEnToma');
 app.get('/api/proteccion', (req, res) => { try { const c = String(req.query.carpeta || ''), x = PROT.config()[c] || {}; ok(res, { nivel: x.nivel || null, modo: x.modo || 'sticker', adulta: x.adulta === true, tomas: x.tomas || {}, hechas: PROT.resumen(c), stickers: PROT.STICKERS }); } catch (e) { mal(res, e); } });
 app.post('/api/proteccion', (req, res) => { try { const { carpeta, id, cambio, nivel, modo, adulta } = req.body; ok(res, id ? { tomas: PROT.cambiarToma(carpeta, id, cambio || null) } : PROT.guardar(carpeta, { nivel: nivel || null, modo, adulta })); } catch (e) { mal(res, e); } });
+app.post('/api/letras', (req, res) => { try { const { carpeta, id, cambio } = req.body; ok(res, { cambio: LETRAS.cambiar(carpeta, id, cambio || null), letras: LETRAS.estadoDe(LETRAS.datos(carpeta)[id]) }); } catch (e) { mal(res, e); } });
 app.get('/api/proteccion-captura', (req, res) => { const f = path.resolve(PROT.CACHE, String(req.query.jpg || '')); if (!f.startsWith(path.resolve(PROT.CACHE) + path.sep) || !f.endsWith('.jpg') || !fs.existsSync(f)) return res.status(404).end(); res.sendFile(f); });
 app.post('/api/purgar', (req, res) => { try { if (!G.carpetasBiblioteca().includes(req.body.carpeta)) throw new Error('carpeta desconocida'); ok(res, clipsDrive.purgar(req.body.carpeta)); } catch (e) { mal(res, e); } });
 // Mandar clips a la PAPELERA DE DRIVE (recuperable ~30 días) y sacarlos del índice. Solo clips que están en el índice de la carpeta.

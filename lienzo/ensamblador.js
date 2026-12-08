@@ -191,6 +191,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
           dur = alPalabra(cur + obj, Math.max(cur + 1.0, cur + obj - 0.35), Math.min(cur + MAXC, tope, cur + obj + 0.35)) - cur;
           if (!(dur >= 1.0)) dur = Math.min(MAXC, Math.max(obj, 1.0), tope - cur);
           const cq = colaDe(clv); id = cq.pool.shift();
+          if (!id && M.pocas && M.pocas(clv)) { const o = [...new Set(['protagonista', ...(M.porBeat ? [...M.porBeat.values()].map(x => x.clave) : [])])].filter(x => x !== clv).map(colaDe).find(x => x.pool.length); if (o) id = o.pool.shift(); } // carpeta con pocas tomas sin letras: se completa con quien más sale en el video, no se repite
           if (!id) { if (!cq.ids.length && clv !== 'protagonista') cq.ids = colaDe('protagonista').ids; if (!cq.ids.length && protegidas.length) { const c = protegidas[nProt++ % protegidas.length]; cortes.push({ ...c, t0: cur, t1: cur + dur, marcas: [], enc: null }); if (nProt === 1) avisos.push('PROTECCIÓN: no quedan tomas que se puedan proteger; se repiten las ya listas'); cur += dur; continue; } if (!cq.ids.length) { avisos.push('el montaje no tiene clips'); break; } cq.ciclo++; cq.pool.push(...cq.ids); id = cq.pool.shift(); if (cq.ciclo === 1) avisos.push('el montaje reutiliza tomas (otro tramo del mismo clip) a los ' + cur.toFixed(1) + ' s'); }
           ciclo = cq.ciclo;
         }

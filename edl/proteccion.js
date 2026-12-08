@@ -42,10 +42,10 @@ function correr(args, env = {}) {
 }
 
 // → { estado: normal|cerca|sticker|blur|descartada, motivo, ruta (trozo ya protegido, desde su segundo 0), jpg, cara }. centro: dónde está la cara a lo ancho (0-1), para recortar los horizontales.
-function protegerToma({ carpeta, id, ruta, ss, centro = 0.5, nivel, modo, cambio = null, cubrir = false, ejecutar = correr, cortar = ffmpeg }) {
+function protegerToma({ carpeta, id, ruta, ss, centro = 0.5, nivel, modo, cambio = null, cubrir = false, clave = null, ejecutar = correr, cortar = ffmpeg }) {
   if (cambio === 'normal') return { estado: 'normal', motivo: 'a mano: se muestra tal cual' };
   if (cambio === 'descartar') return { estado: 'descartada', motivo: 'a mano: no usar' };
-  const m = cambio || modo, st = m === 'blur' ? 'blur' : stickerDe(carpeta), k = path.join(CACHE, carpeta, `${id}-${hash([VERSION, +ss.toFixed(2), +centro.toFixed(2), nivel, cambio, st, st === 'blur' ? 0 : fs.statSync(st).size, ...(cubrir ? ['cubrir'] : [])])}`), previa = leer(k + '.json', null);
+  const m = cambio || modo, st = m === 'blur' ? 'blur' : stickerDe(carpeta), k = path.join(CACHE, carpeta, `${id}-${hash([VERSION, +ss.toFixed(2), +centro.toFixed(2), nivel, cambio, st, st === 'blur' ? 0 : fs.statSync(st).size, ...(cubrir ? ['cubrir'] : []), ...(clave ? [clave] : [])])}`), previa = leer(k + '.json', null);
   if (previa && (['normal', 'descartada'].includes(previa.estado) || fs.existsSync(k + '.mp4'))) { try { const t = new Date(); for (const e of ['.json', '.mp4', '.jpg']) if (fs.existsSync(k + e)) fs.utimesSync(k + e, t, t); } catch { /* opcional */ } return { ...previa, ruta: k + '.mp4', jpg: k + '.jpg' }; }
   fs.mkdirSync(path.dirname(k), { recursive: true }); const crudo = k + '.crudo.mp4', listo = k + '.tmp.mp4';
   try {
@@ -69,10 +69,10 @@ function crearSesion({ activas = [], texto = '', log = () => {}, proteger = prot
   return {
     hechas, protegida: c => Boolean(para(c)),
     // → undefined: esta toma no se protege; null: descartada; { estado, ruta?, cara? }
-    toma({ carpeta, id, ruta, ss, centro, tarjeta = false }) { // tarjeta: un mapa o dato tapa la parte baja; el encuadre cerrado dejaría la boca debajo
+    toma({ carpeta, id, ruta, ss, centro, tarjeta = false, clave = null }) { // tarjeta: un mapa o dato tapa la parte baja; el encuadre cerrado dejaría la boca debajo
       const p = para(carpeta); if (!p) { seguidas = 0; return undefined; }
       const cambio = (p[1].tomas || {})[id] || null; if (p[1].adulta === false) { hechas.push({ carpeta, id, ss: +ss.toFixed(2), estado: 'descartada', motivo: SIN_EDAD, jpg: null }); log(`  toma ${id}: descartada (${SIN_EDAD})`); return null; }
-      const pide = { carpeta: p[0], id, ruta, ss, centro, nivel: p[1].nivel === 'escote' && tuvoEscote(p[0], id) ? 'siempre' : p[1].nivel, modo: grave ? 'blur' : p[1].modo, cambio: grave && cambio === 'sticker' ? 'blur' : cambio }; let r = proteger(pide);
+      const pide = { ...(clave ? { clave } : {}), carpeta: p[0], id, ruta, ss, centro, nivel: p[1].nivel === 'escote' && tuvoEscote(p[0], id) ? 'siempre' : p[1].nivel, modo: grave ? 'blur' : p[1].modo, cambio: grave && cambio === 'sticker' ? 'blur' : cambio }; let r = proteger(pide);
       if (tarjeta && r.estado === 'cerca') { const x = proteger({ ...pide, cubrir: true }); if (['sticker', 'blur'].includes(x.estado)) r = x; }
       const tapada = ['sticker', 'blur'].includes(r.estado);
       if (tapada && p[1].nivel === 'escote' && !cambio && seguidas >= 3 && saltadas < 4) { saltadas++; log(`  toma ${id}: ya van 3 cubiertas seguidas, se busca otra`); return { estado: 'otra' }; }

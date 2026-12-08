@@ -95,7 +95,7 @@ async function elegirCarpetas(beats, candidatos, { llamar = null } = {}) {
 // Relación mínima de una toma con la frase: palabras de la frase (4+ letras) que aparecen en sus etiquetas, más un punto si es una toma de acción (no "otro") y otro si se ve su rostro.
 // Una toma sin ninguna relación ni rostro (puntaje < 1) no se usa.
 function puntuarToma(t, fraseToks) {
-  const meta = new Set(toks([t.descripcion, t.lugar, t.vestuario, t.tipo, t.dice, t.texto_en_pantalla].filter(Boolean).join(' ')));
+  const meta = new Set(toks([t.descripcion, t.lugar, t.vestuario, t.tipo, t.dice].filter(Boolean).join(' ')));
   const coincide = fraseToks.filter(x => x.length >= 4 && meta.has(x)).length;
   return coincide * 2 + (t.tipo && t.tipo !== 'otro' ? 1 : 0) + (t.rostro ? 1 : 0) + ((t.rostro && t.rostro.r) || 0);
 }

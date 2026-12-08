@@ -102,7 +102,7 @@ async function etiquetarClips(clips, { cache, etiquetador = (process.env.ETIQUET
 }
 
 // ── Elegir qué clip ilustra cada frase ───────────────────────────────────────────────────────────
-const lineaDeClip = e => `${e.id} | ${e.fecha || '?'} | ${e.tipo} | ${e.descripcion}${e.vestuario.length ? ` | viste: ${e.vestuario.join(', ')}` : ''}${e.lugar ? ` | lugar: ${e.lugar}` : ''}${e.texto_en_pantalla ? ` | texto: ${e.texto_en_pantalla}` : ''} | ${Math.round(e.duracion || 0)}s`;
+const lineaDeClip = e => `${e.id} | ${e.fecha || '?'} | ${e.tipo} | ${e.descripcion}${e.vestuario.length ? ` | viste: ${e.vestuario.join(', ')}` : ''}${e.lugar ? ` | lugar: ${e.lugar}` : ''} | ${Math.round(e.duracion || 0)}s`;
 
 const PROMPT_ELEGIR = (catalogo, errores, protagonista) => `Eres editor de video de farándula. Los clips son SOLO de ${protagonista || 'la protagonista'}. Para cada frase del guion, elige el clip REAL que mejor la ilustra, o null si ninguno calza de verdad.
 Catálogo (id | fecha | tipo | descripción...):
