@@ -44,12 +44,36 @@ const log = (...a) => console.log(...a);
 
   // El pedido de la interfaz: varias fuentes (links y/o texto), indicaciones propias y si se busca contexto en internet. Sin esto, todo funciona como antes.
   const pedido = arg('--fuentes-json', null) ? JSON.parse(fs.readFileSync(arg('--fuentes-json'), 'utf8')) : {};
-  const instruccionUsuario = require('../instruccion').normalizar(pedido.instruccion || arg('--instruccion', ''));
+  // Lo que pidió la dueña: al crear la noticia y después, al dirigir el guion (direccion.json). Todas sus indicaciones valen en todas las etapas.
+  const DG = require('../edl/dirigirGuion'), conDireccion = carpetaTmp && fs.existsSync(path.join(carpetaTmp, 'direccion.json'));
+  const instruccionUsuario = require('../instruccion').normalizar(conDireccion ? DG.texto(carpetaTmp) : pedido.instruccion || arg('--instruccion', ''));
   if (instruccionUsuario) log(`Indicaciones del usuario: "${instruccionUsuario}"`);
   // Noticia alrededor de una cita de un en vivo (envivo/noticiaCita.js): el guion la presenta con una frase que termina en ':' y al final se empalma el clip con su audio original.
   const citaPedido = pedido.cita && pedido.cita.envivo && pedido.cita.id ? pedido.cita : null;
   if (citaPedido) log(`Cita del en vivo: ${citaPedido.id} de ${citaPedido.envivo}`);
+  const leerTema = async () => { // noticia de una cita: el tema manda (envivo/temaCita.js) y reemplaza a la lectura de la transcripción
+    const TC = require('../envivo/temaCita'), NC = require('../envivo/noticiaCita'), dE = path.join(DM, 'en-vivos', path.basename(citaPedido.envivo)), { cita, tr, fuente } = NC.datosCita(dE, citaPedido.id), podcast = NC.esPodcast(fuente);
+    const T = await TC.preparar({ ...tr, fuente }, cita, { persona: citaPedido.persona, indicacion: instruccionUsuario, conocidos: TC.conocidosDe(dE), podcast, elenco: citaPedido.elenco || '', regla: podcast ? NC.reglaTiempo(cita, fuente) : fuente.momento ? `Pasó el ${NC.fechaLarga(fuente.momento)}: nada de "hoy", "anoche" ni "acaba de".` : '' });
+    if (!cita.deQueEditado) try { TC.cambiarCita(dE, citaPedido.id, x => { x.deQue = T.deQue; }); } catch { /* solo es para mostrarlo */ }
+    log(`TEMA: ${T.tema}\n  De qué habla: ${T.deQue}\n  ${T.datos.length} dato(s), ${T.comentario.length} idea(s) de comentario${T.momentos.length ? `, mismo tema en ${T.momentos.map(m => m.desde).join(', ')}` : ', sin otros momentos del mismo tema'}${T.fuera.length ? ` · no se nombra: ${T.fuera.join(', ')}` : ''}`);
+    return { fuente: '(cita)', tipoReal: 'cita', ...TC.lecturaDe(T, fuente), temaCita: T, ...(instruccionUsuario ? { instruccion: instruccionUsuario } : {}) };
+  };
+  // ---- 1b) dirigir el guion: la dueña lo leyó y pidió cambios. Se parte del guion actual; si cambia el tema o el ángulo, se rehace desde la crónica.
+  let dirigido = null; const direccion = carpetaTmp && lectura ? DG.pendiente(carpetaTmp) : null;
+  if (direccion) {
+    const g0 = JSON.parse(fs.readFileSync(path.join(carpetaTmp, 'guion.json'), 'utf8')), c0 = lectura.cronica, actual = g0.borrador ? require('../envivo/noticiaCita').leerGuionMarcado(g0.borrador, g0.cita).script : g0.script;
+    log(`Reescribiendo con tus indicaciones: ${direccion.indicaciones.map(i => `«${i.texto}»`).join(' · ') || '(quitaste las anteriores)'}`);
+    dirigido = { ...(citaPedido && !lectura.temaCita ? { alcance: 'tema' } : await DG.reescribir({ script: actual, direccion, hechos: lectura.hechos || g0.hechos || [], cronica: typeof c0 === 'string' ? c0 : (c0 || {}).cronica, titulo: g0.titulo, clips: g0.cita && g0.cita.instruccion, hermano: evitar || '', largo: `unas ${contarPalabras(actual)} palabras` })), anterior: actual, g0 };
+    if (dirigido.alcance === 'tema') {
+      log('  Cambia el tema o el ángulo: se rehace desde la crónica'); lectura.instruccion = instruccionUsuario;
+      const hl = desde && JSON.parse(fs.readFileSync(path.join(DM, 'noticias', desde, 'lectura.json'), 'utf8')); // el hermano ya lo releyó con la misma indicación
+      if (citaPedido) lectura = hl && hl.temaCita && hl.instruccion === instruccionUsuario ? { ...hl, cronica: null, encuadreAplicado: null } : await leerTema();
+      else { lectura.hechos = (lectura.hechos || []).filter(h => h.contexto); lectura.releer = true; lectura.cronica = await gemini.sintetizarCronica([lectura.acta], 'neutral', '', instruccionUsuario); for (const k of ['encuadres', 'encuadreAplicado', 'cronicaBase']) delete lectura[k]; }
+    } else if (!lectura.temaCita && !lectura.encuadreAplicado) lectura.encuadreAplicado = 'ninguno';
+  }
   // ---- 2) lectura + crónica (la parte que más tokens gastaba escribiéndola a mano)
+  if (lectura && citaPedido && !lectura.temaCita && !dirigido && !fs.existsSync(path.join(carpetaTmp, 'guion.json'))) lectura = null; // lectura de antes de fijar el tema: «Otra versión» la rehace
+  if (!lectura && citaPedido && nombre) { lectura = await leerTema(); fs.mkdirSync(carpetaTmp, { recursive: true }); }
   if (!lectura) {
     const FM = require('../edl/fuentesMultiples');
     let lista = Array.isArray(pedido.fuentes) && pedido.fuentes.length ? pedido.fuentes : null;
@@ -73,7 +97,16 @@ const log = (...a) => console.log(...a);
     fs.mkdirSync(path.join(DM, 'noticias', nombre), { recursive: true });
     fs.writeFileSync(path.join(DM, 'noticias', nombre, 'lectura.json'), JSON.stringify(lectura, null, 1));
     log(`Lectura (${tipoReal}) → "${cr.titulo}" · crónica de ${contarPalabras(cr.cronica)} palabras`);
-  } else log(`Lectura ya hecha (${nombre}); se reutiliza`);
+  } else if (!lectura.temaCita) log(`Lectura ya hecha (${nombre}); se reutiliza`);
+  // Cita: los dos videos son dos miradas al MISMO tema; cada uno escribe su crónica con su ángulo.
+  if (lectura.temaCita) {
+    const marco = `ángulo ${desde ? 2 : 1}`, a = lectura.temaCita.angulos.find(x => x.marco === marco) || lectura.temaCita.angulos[0];
+    if (!lectura.cronica || lectura.encuadreAplicado !== marco) {
+      lectura.cronica = await gemini.sintetizarCronica([lectura.acta], 'neutral', a ? require('../encuadres').instruccionPara(a) : '', [require('../envivo/temaCita').interes(lectura.temaCita), instruccionUsuario].filter(Boolean).join(' '));
+      lectura.encuadreAplicado = marco; log(`Crónica (${marco}${a ? ': ' + a.titulo : ''}) → "${lectura.cronica.titulo}"`);
+    }
+    fs.writeFileSync(path.join(carpetaTmp, 'lectura.json'), JSON.stringify(lectura, null, 1));
+  }
   // GEMELOS (--gemelos): cada video cuenta los MISMOS hechos desde una puerta de entrada distinta (encuadre). El primero toma el encuadre 1 y el gemelo el 2; cada uno re-escribe su
   // propia crónica con el suyo (misma idea de la app vieja: "los grafos solo convierten esas crónicas a guiones"). Sin esto los dos guiones salían de la MISMA crónica y se parecían demasiado.
   if (bandera('--gemelos') && !lectura.encuadreAplicado && lectura.acta) {
@@ -96,7 +129,7 @@ const log = (...a) => console.log(...a);
   if (citaPedido && !bandera('--cita-simple') && !lectura.partesCita) {
     try {
       const PC = require('../envivo/partesCita'), NC = require('../envivo/noticiaCita'), dE = path.join(DM, 'en-vivos', path.basename(citaPedido.envivo)), { cita, tr, fuente } = NC.datosCita(dE, citaPedido.id);
-      const r = await PC.proponer(tr.palabras, cita, { podcast: NC.esPodcast(fuente), persona: citaPedido.persona });
+      const r = await PC.proponer(tr.palabras, cita, { podcast: NC.esPodcast(fuente), persona: citaPedido.persona, ...(lectura.temaCita ? { tema: lectura.temaCita.tema, momentos: lectura.temaCita.momentos } : {}) });
       (r ? r.avisos : []).forEach(a => log('  partes de la cita:', a));
       if (r && r.contexto && !PC.videoDeParte(dE, r.contexto)) { log('  bajando el video del contexto…'); let v = null; try { v = await PC.bajarParte(dE, `${citaPedido.id}-contexto`, r.contexto, tr, { log }); } catch (e) { log('  ' + e.message); } if (!v) { log('  no se pudo bajar el contexto: el video sale sin él'); r.contexto = null; } }
       lectura.partesCita = r && r.ganchos.length ? { ganchos: r.ganchos, contexto: r.contexto, remate: r.remate } : { no: 'sin un gancho que no cambie el sentido' };
@@ -108,11 +141,11 @@ const log = (...a) => console.log(...a);
   if (partes) { const PC = require('../envivo/partesCita'), NC = require('../envivo/noticiaCita'), { cita, fuente } = NC.datosCita(path.join(DM, 'en-vivos', path.basename(citaPedido.envivo)), citaPedido.id); citaPedido.partes = partes; citaPedido.instruccion = PC.instruccion(partes, citaPedido.persona, fuente, NC.esPodcast(fuente) ? NC.reglaTiempo(cita, fuente) : ''); log(`GANCHO (${partes.gancho.duracion} s): «${partes.gancho.texto}»\nCONTEXTO: ${partes.contexto ? `(${partes.contexto.duracion} s) «${partes.contexto.texto}»` : 'no hay'}\nREMATE (${partes.remate.duracion} s): «${partes.remate.texto}»`); }
 
   // ---- 3) guion con el motor "grafo" + revisión + frases con rol y hechos
-  let g = fs.existsSync(fGuion) && !rehacer ? JSON.parse(fs.readFileSync(fGuion, 'utf8')) : null;
+  let g = fs.existsSync(fGuion) && !rehacer && !dirigido ? JSON.parse(fs.readFileSync(fGuion, 'utf8')) : null;
   if (!g) {
     // 3a) los DATOS de la noticia (acta + crónica): la verdad contra la que se mide el guion
     const pauta = require('../edl/pautaGuion'); let base = `${lectura.acta.hechos}\n\n${cronica}`;
-    if (!lectura.hechos) { lectura.hechos = await pauta.extraerHechos(base); fs.writeFileSync(path.join(dir, 'lectura.json'), JSON.stringify(lectura, null, 1)); }
+    if (!lectura.hechos || lectura.releer) { lectura.hechos = [...await pauta.extraerHechos(base), ...(lectura.hechos || [])]; delete lectura.releer; fs.writeFileSync(path.join(dir, 'lectura.json'), JSON.stringify(lectura, null, 1)); }
     log(`Datos de la noticia: ${lectura.hechos.length}`);
     // 3a-bis) contexto de internet (solo si se pidió): hechos con fuente citada; los sensibles quedan apartados para decisión humana (no entran al guion)
     if ((pedido.web || bandera('--web')) && !lectura.contextoWeb) {
@@ -130,6 +163,8 @@ const log = (...a) => console.log(...a);
       } catch (e) { log('Contexto de internet: no se pudo (' + String(e.message).slice(0, 100) + '); se sigue sin él'); }
     }
     if (lectura.contextoWeb && lectura.contextoWeb.length) base += '\n\n' + lectura.contextoWeb.join('\n'); // lo que viene de internet también cuenta como dato real para detectar invenciones
+    const comentario = lectura.hechos.filter(h => h.comentario).map(h => h.texto).join('\n'); if (comentario) base += '\n\nCOMENTARIO GENERAL DEL NARRADOR (permitido como comentario):\n' + comentario;
+    if (instruccionUsuario) base += '\n\nINDICACIONES DE LA DUEÑA:\n' + instruccionUsuario;
     // 3b) guion con el motor grafo, con TODOS los datos y permiso de picante; si faltan datos o aparece algo inventado, UN reintento dirigido
     // Largo adaptado a los datos: con pocos datos, exigir 185-200 palabras obliga al modelo a rellenar. 165 palabras ya dan ~62 s de voz (mínimo para monetizar);
     // en ese caso se escribe de un solo pase (el método en dos tiempos supone material para ~190 palabras).
@@ -152,10 +187,13 @@ ${citaPedido.instruccion}
       const instrGuion = [instruccionUsuario, ficha && ficha.sesgo].filter(Boolean).join(' ');
       return dos ? gemini.escribirGuionEnDosTiempos(material, null, null, [], evitar, 'grafo', instrGuion) : gemini.escribirGuion(material, null, null, [], evitar, 'grafo', instrGuion, objUsado);
     };
-    let script = await escribir(''), prob = pauta.problemas(script, lectura.hechos, base, { maxPalabras, corto });
+    const anterior = dirigido && dirigido.alcance === 'tema' ? `GUION ANTERIOR (la dueña pidió cambiarlo con sus indicaciones; conserva solo lo que siga sirviendo):\n${dirigido.anterior}` : '', porTexto = dirigido && dirigido.alcance === 'texto';
+    let script = porTexto ? dirigido.script : await escribir(anterior), prob = pauta.problemas(script, lectura.hechos, base, { maxPalabras, corto });
     log(`Guion 1: ${contarPalabras(script)} palabras · datos cubiertos ${Math.round(prob.cobertura.pct * 100)}% · ${prob.ok ? 'sin invenciones' : 'PROBLEMAS: ' + prob.lista.join(' ; ')}`);
-    if (!prob.ok) {
-      const script2 = await escribir(pauta.notaDeCorreccion(prob)), prob2 = pauta.problemas(script2, lectura.hechos, base, { maxPalabras, corto });
+    if (porTexto) { const malos = [...prob.inventados.numeros, ...prob.inventados.nombres]; // dirigido: su pedido manda sobre largo y estilo; solo se corrige lo inventado
+      if (malos.length) { const r = await DG.reescribir({ script, direccion, hechos: lectura.hechos, titulo: dirigido.g0.titulo, clips: citaPedido && citaPedido.instruccion, nota: `CORRIGE: esto no está en los DATOS, quítalo sin cambiar lo demás: ${malos.join(', ')}` }); if (r.script) { script = r.script; log(`  quitado por no estar en los datos: ${malos.join(', ')}`); } } }
+    else if (!prob.ok) {
+      const script2 = await escribir([pauta.notaDeCorreccion(prob), anterior].filter(Boolean).join('\n\n')), prob2 = pauta.problemas(script2, lectura.hechos, base, { maxPalabras, corto });
       log(`Guion 2: ${contarPalabras(script2)} palabras · datos cubiertos ${Math.round(prob2.cobertura.pct * 100)}% · ${prob2.ok ? 'sin invenciones' : 'PROBLEMAS: ' + prob2.lista.join(' ; ')}`);
       const largo2 = contarPalabras(script2) <= Math.round(objUsado.max * 1.25); // un reintento que revienta el largo no sirve aunque cubra todo
       if (largo2 && prob2.lista.length <= prob.lista.length && prob2.cobertura.pct >= prob.cobertura.pct - 0.05) { script = script2; prob = prob2; } else log('  se conserva el guion 1 (el 2 no mejoró o se pasó de largo)');
@@ -165,6 +203,7 @@ ${citaPedido.instruccion}
     (rev.avisos || []).forEach(a => log('  AVISO de revisión:', typeof a === 'string' ? a : JSON.stringify(a)));
     script = rev.guion;
     if ((rev.cambios || []).length) { const rev2 = await require('../revisionGuion').revisar(script, base); script = rev2.guion; rev.cambios = [...rev.cambios, ...(rev2.cambios || [])]; log(`  segunda pasada de revisión: ${(rev2.cambios || []).length} cambio(s)`); }
+    if (lectura.temaCita) { try { const rt = await require('../envivo/temaCita').revisar(script, lectura.temaCita, { indicaciones: instruccionUsuario }); script = rt.script; rt.cambios.forEach(c => log(`  Fuera del tema: «${c.antes}» → ${c.nueva ? `«${c.nueva}»` : 'quitada'} (${c.motivo})`)); rev.cambios = [...(rev.cambios || []), ...rt.cambios.map(c => ({ antes: c.antes, despues: c.nueva, motivo: 'tema: ' + c.motivo }))]; } catch (e) { log('  no se pudo revisar el tema frase por frase: ' + String(e.message).slice(0, 100)); } }
     // 3c-bis) aviso de tiempo (SIN llamadas extra): cuánto durará la voz según la calibración. Si el guion sale largo, la lección está en largos.js (se pide menos desde el primer pase).
     { const DU = require('../edl/duracionEstimada'), est = DU.estimar(script); log(`Duración estimada de la voz: ${est.toFixed(0)} s (tope del video ${DU.LIMITE_VIDEO} s)${est > DU.LIMITE_VIDEO - DU.COLA ? ' ⚠ pasa el tope: el video respetará la narración completa' : ''}`); }
     const bienEscrito = t => (citaPedido && citaPedido.grafias ? require('../envivo/voces').corregirGrafias(t, citaPedido.grafias) : t); // nombres propios como los escribe la dueña
@@ -181,8 +220,9 @@ ${citaPedido.instruccion}
     g = { hechos: b.hechos, beats: b.beats, script, origen: `automático: grafo + pauta de datos + revisión + puente (${b.origen})`, canal, objetivo: objetivo.id, palabras: contarPalabras(script),
       personas: (lectura.acta.personas || []).map(nombre => ({ nombre, rol: 'persona mencionada en la noticia' })), titulo: bienEscrito(lectura.cronica.titulo), descripcion: desc.replace(/#\S+/g, '').trim(), hashtags: require('../canales').sumarHashtags(tags, ficha), cambiosRevision: rev.cambios || [], ...(citaPedido ? { cita: citaPedido } : {}),
       control: { datosCubiertosPct: Math.round(final.cobertura.pct * 100), faltan: final.cobertura.faltan.map(f => f.texto), posiblesInventos: [...final.inventados.numeros, ...final.inventados.nombres] } };
+    if (porTexto) { const a = dirigido.g0; Object.assign(g, { titulo: bienEscrito(dirigido.titulo || a.titulo), descripcion: bienEscrito(dirigido.descripcion || a.descripcion), hashtags: a.hashtags, ...(a.tituloPropio ? { tituloPropio: true } : {}) }); }
     if (final.lista.length) log('  ATENCIÓN tras la revisión:', final.lista.join(' ; '));
-    fs.writeFileSync(fGuion, JSON.stringify(g, null, 2));
+    fs.writeFileSync(path.join(dir, 'lectura.json'), JSON.stringify(lectura, null, 1)); fs.writeFileSync(fGuion, JSON.stringify(g, null, 2)); if (dirigido) DG.listo(dir);
     log(`Guion: ${g.palabras} palabras, ${g.beats.length} frases → ${path.relative(RAIZ, fGuion)}`);
     // Puntaje ciego (EXPERIMENTAL, solo se registra): una llamada barata con la rúbrica fija. NO decide nada; sirve para compararlo luego con las vistas reales (scripts/probar-puntaje.js).
     if (!bandera('--sin-puntaje')) {
@@ -261,4 +301,10 @@ ${citaPedido.instruccion}
     catch (e) { log('(el juez no pudo revisar el video: ' + String(e.message).slice(0, 100) + ')'); }
   }
   log(`\nListo: ${salida}\nTítulo: ${g.titulo}\nDescripción: ${g.descripcion || ''}\n${(g.hashtags || []).join(' ')}`);
-})().catch(e => { console.error('FALLO', e.message); process.exit(1); });
+})().catch(e => {
+  console.error('FALLO', e.message);
+  // Si falla la reescritura que pidió la dueña, el guion que tenía vuelve y sigue por aprobar, con el aviso.
+  const n = arg('--nombre', null), d = n && path.join(DM, 'noticias', n), DG = require('../edl/dirigirGuion');
+  if (d && bandera('--hasta-guion') && DG.pendiente(d)) { DG.volver(d, { error: String(e.message).slice(0, 200) }); console.log('El guion quedó como estaba.'); process.exit(0); }
+  process.exit(1);
+});

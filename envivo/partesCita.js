@@ -15,7 +15,7 @@ Devuelve trozos COPIADOS PALABRA POR PALABRA de la transcripción (sin corregir,
 2. "ganchos": dos opciones distintas, la mejor primero: lo más fuerte del remate en 2 a 5 segundos (5 a 14 palabras), que salga de DENTRO del remate, de UNA sola persona.
    Nunca cortes un «no», una condición («si…»), una pregunta o una broma de modo que parezca otra cosa.
 3. "contexto": otro trozo de 6 a 12 segundos (15 a 35 palabras) que ayude a entender el remate (de quién o de qué habla, cómo empezó), de una idea completa y que hable de LO MISMO. Primero busca en la
-   parte de la CITA que no usaste en el remate; si no, justo antes o después. No puede repetir el remate. Si nada sirve de verdad, pon "".
+   parte de la CITA que no usaste en el remate; si no, justo antes o después. No puede repetir el remate. Cerca en el tiempo no es lo mismo que relacionado: si nada trata del mismo tema, pon "".
 Responde SOLO JSON: {"remate": "...", "ganchos": ["...", "..."], "contexto": "..."}`;
 const llamarGemini = (p, t) => { const g = require('../gemini'); return g.llamarJSON(p, t, g.TAREAS.citasEnVivo || g.TAREAS.citas); };
 
@@ -61,12 +61,15 @@ const { inicioReal, finReal } = require('./citas');
 const ubicarExacto = (P, a, b) => ({ t0: inicioReal(P[a]), t1: finReal(P[b]), libreAntes: a > 0 ? P[a - 1].e : 0, libreDespues: b + 1 < P.length ? P[b + 1].s : null });
 
 // palabras: las del episodio ya preparadas. Devuelve { ganchos: [0 a 2], contexto | null, remate, avisos }; sin ganchos no hay uno honesto.
-async function proponer(palabras, cita, { podcast = true, persona = '', llamar = llamarGemini } = {}) {
-  const P = palabras.filter(p => p.s >= cita.t0 - VENTANA && p.e <= cita.t1 + VENTANA), en = p => p.s >= cita.t0 - 0.05 && p.e <= cita.t1 + 0.05, avisos = [];
+async function proponer(palabras, cita, { podcast = true, persona = '', tema = '', momentos = [], llamar = llamarGemini } = {}) {
+  // momentos: otros tramos del episodio sobre el mismo tema (envivo/temaCita.js). Con tema, lo cercano solo cuenta a ~1 minuto.
+  const V = tema ? 60 : VENTANA, fijo = cita.contextoFijo, otros = fijo ? [...momentos, fijo] : momentos;
+  const P = palabras.filter(p => (p.s >= cita.t0 - V && p.e <= cita.t1 + V) || otros.some(m => p.s >= m.t0 - 0.05 && p.e <= m.t1 + 0.05)), en = p => p.s >= cita.t0 - 0.05 && p.e <= cita.t1 + 0.05, avisos = [];
   const c0 = P.findIndex(en), c1 = P.length - 1 - [...P].reverse().findIndex(en); if (c0 < 0) return null;
   const texto = [P.slice(0, c0), P.slice(c0, c1 + 1), P.slice(c1 + 1)].map(x => textoConMarcas(bloquesDeTexto(x))); texto[1] = `«${texto[1]}»`;
   let r = {}; try { r = await llamar(PROMPT.replace('{QUE}', podcast ? 'un podcast' : 'un en vivo') + (persona ? `
-Los ganchos los dice ${persona}.` : ''), texto.join('\n')) || {}; } catch (e) { avisos.push('sin propuesta del modelo: ' + e.message); }
+Los ganchos los dice ${persona}.` : '') + (tema ? `
+TEMA del video: ${tema}. El contexto tiene que tratar de eso y entenderse solo.` : ''), texto.join('\n')) || {}; } catch (e) { avisos.push('sin propuesta del modelo: ' + e.message); }
   const buscar = (t, a, b, min = 0.75) => { const s = String(t || '').replace(/\[[^\]]{1,60}\]/g, ' ').trim(); if (!s || b < a) return null; const u = ubicarCita(s, P.slice(a, b + 1)); return u && u.literal >= min ? { a: a + u.desde, b: a + u.hasta } : null; };
   let R = buscar(r.remate, c0, c1);
   if (!R || dur(P, R.a, R.b) < 3) R = { a: c0, b: c1 };
@@ -108,6 +111,8 @@ Los ganchos los dice ${persona}.` : ''), texto.join('\n')) || {}; } catch (e) { 
     const d = dur(P, x.a, x.b);
     if (x.a <= R.b && R.a <= x.b) avisos.push('contexto descartado: se cruza con el remate'); else if (!suyo(x)) avisos.push('contexto descartado: casi todo lo dice otra persona'); else if (/(\.\.\.|…)$/.test(P[x.b].w)) avisos.push('contexto descartado: queda a medias'); else if (d < CONTEXTO[0] || d > CONTEXTO[1]) avisos.push(`contexto descartado: dura ${d.toFixed(1)} s`); else K = x;
   }
+  // el trozo que eligió la dueña manda: va tal cual
+  if (fijo) { const a = P.findIndex(p => p.s >= fijo.t0 - 0.05), b = P.map(p => p.e <= fijo.t1 + 0.05).lastIndexOf(true); if (a >= 0 && b > a && !(a <= R.b && R.a <= b)) K = { a, b }; }
   // sin propuesta útil: lo que quedó de la misma cita, si alcanza (pegado al remate, en frases enteras)
   if (!K) for (const [a, b, atras] of [[c0, R.a - 1, true], [R.b + 1, c1, false]]) {
     if (b - a < 8 || !corteEntre(P, atras ? b : a - 1)) continue; // unas palabras sueltas del remate no son contexto

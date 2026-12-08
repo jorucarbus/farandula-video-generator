@@ -43,18 +43,25 @@ FORMATO: fechas y cifras con dígitos (26 de noviembre, 12 de diciembre, 0,99 d�
 function bloqueMaterial(cronica, hechos, nota = '', { corto = false } = {}) {
   const titulo = corto ? 'DATOS DISPONIBLES (el guion es MUY corto: elige los 4 o 5 más fuertes y llamativos; no hace falta usarlos todos; son lo único que puedes afirmar)' : 'DATOS OBLIGATORIOS (TODOS deben aparecer en el guion; son lo único que puedes afirmar)';
   const linea = (h, i) => `${i + 1}. ${h.texto}${h.confirmado === false ? ' [NO CONFIRMADO: cuéntalo como versión, no como hecho]' : ''}`;
-  const base = hechos.map((h, i) => ({ h, i })).filter(x => !x.h.contexto), ctx = hechos.map((h, i) => ({ h, i })).filter(x => x.h.contexto);
+  const base = hechos.map((h, i) => ({ h, i })).filter(x => !x.h.contexto && !x.h.comentario), ctx = hechos.map((h, i) => ({ h, i })).filter(x => x.h.contexto);
   // El contexto de internet es OPCIONAL: antes entraba con los datos obligatorios y el guion se llenaba de antecedentes (dónde nació, qué estudió, fechas).
   const opcional = ctx.length ? `
 
 === CONTEXTO OPCIONAL (de internet; usa como mucho 1 o 2 si de verdad suben el chisme; si no, IGNÓRALO; nunca para cerrar el video) ===
 ${ctx.map(x => linea(x.h, x.i)).join('\n')}
 === FIN DEL CONTEXTO ===` : '';
+  // Noticia de una cita con pocos datos: el narrador comenta el tema en general (envivo/temaCita.js), sin venderlo como noticia.
+  const com = hechos.filter(h => h.comentario), comentario = com.length ? `
+
+=== COMENTARIO DEL NARRADOR (ideas generales sobre el tema; completa el guion con ellas, dichas con tus palabras y en tono de chisme) ===
+${com.map(h => '- ' + h.texto).join('\n')}
+Preséntalas como comentario («hay quien dice…», «muchos piensan…», «¿tú qué harías?»). NUNCA como dato, ni en boca de alguien del episodio, ni como lo que esa persona piensa o siente. Sin cifras.
+=== FIN DEL COMENTARIO ===` : '';
   return `${cronica}
 
 === ${titulo} ===
 ${base.map(x => linea(x.h, x.i)).join('\n')}
-=== FIN DE LOS DATOS ===${opcional}
+=== FIN DE LOS DATOS ===${comentario}${opcional}
 
 === PAUTA DE TONO ===
 ${PICANTE}
@@ -67,7 +74,7 @@ ${nota}` : ''}`;
 // comparadas por sus primeras 5 letras para tolerar conjugaciones) están en el guion. Sin modelo, determinista.
 function cobertura(script, hechos) {
   const enGuion = new Set(clave(script)), faltan = [];
-  hechos = hechos.filter(h => !h.contexto); // el contexto de internet es opcional: no cuenta como dato faltante
+  hechos = hechos.filter(h => !h.contexto && !h.comentario); // el contexto de internet es opcional: no cuenta como dato faltante
   hechos.forEach((h, i) => { const k = clave(h.texto); if (k.length && k.filter(w => enGuion.has(w)).length / k.length < 0.6) faltan.push({ n: i + 1, texto: h.texto }); });
   return { total: hechos.length, faltan, pct: hechos.length ? (hechos.length - faltan.length) / hechos.length : 1 };
 }
@@ -127,7 +134,7 @@ function problemas(script, hechos, base, { maxPalabras = null, corto = false } =
   if (c.faltan.length && !corto) lista.push(`faltan datos: ${c.faltan.map(f => f.texto).join(' | ')}`);
   if (inv.numeros.length) lista.push(`cifras que no están en la noticia: ${inv.numeros.join(', ')}`);
   if (inv.nombres.length) lista.push(`nombres que no están en la noticia: ${inv.nombres.join(', ')}`);
-  const rep = repetidos(script), rel = relleno(script, hechos), n = (script.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length, largo = maxPalabras && n > maxPalabras;
+  const rep = repetidos(script), rel = hechos.some(h => h.comentario) ? [] : relleno(script, hechos), n = (script.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length, largo = maxPalabras && n > maxPalabras;
   const lar = largas(script); if (lar.length > 2) lista.push(`ritmo: ${lar.length} frases de más de 22 palabras; parte cada una en dos o tres frases cortas (6 a 14 palabras): ${lar.slice(0, 3).map(f => '"' + f.slice(0, 60) + '…"').join(' | ')}`);
   const bio = biograficos(script, hechos); if (bio.length) lista.push(`datos de biografía sin relación con la noticia (nacimiento, estudios): quítalos y no cierres con ellos: ${bio.map(f => '"' + f.slice(0, 70) + '…"').join(' | ')}`);
   if (rep.length) lista.push(`repeticiones: ${rep.join(' | ')}`);

@@ -47,6 +47,10 @@ const TAREAS = {
   citas:         { nombre: 'citas',         cadena: CADENAS.mecanico },
   // Citas de un en vivo: lee SOLO el texto de Whisper y copia frases literales (los tiempos los pone el código).
   citasEnVivo:   { nombre: 'citas en vivo', cadena: CADENAS.mecanico },
+  // Entender la conversación y fijar el tema de una cita (envivo/temaCita.js): de ahí sale todo el video, no es tarea de copiar.
+  temaCita:      { nombre: 'tema de la cita', cadena: CADENAS.creativo },
+  // Reescribir el guion con lo que pide la dueña (edl/dirigirGuion.js).
+  dirigirGuion:  { nombre: 'dirigir guion', cadena: CADENAS.creativo },
   materiales:    { nombre: 'materiales',    cadena: CADENAS.mecanico },
   tecnica:       { nombre: 'técnica',       cadena: CADENAS.mecanico },
   // Planificador de recetas de la EDL: elige de un enum cerrado, tarea pautada y mecánica.

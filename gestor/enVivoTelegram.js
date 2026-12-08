@@ -16,15 +16,15 @@ const recortar = (t, n) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
 const candidatos = (c, f = {}) => [...new Set([c.habla && c.habla.nombre, ...(c.dialogo || []).map(t => t.n), ...String(f.invitado || '').split(/,|&| y /i)].map(x => String(x || '').trim()).filter(Boolean))].slice(0, 3);
 
 function tarjeta(c, k, f = {}) {
-  const texto = `🗣 ${c.id} · ${Math.round(c.duracion)} s · ${recortar(String(c.tema || ''), 120)}\n${c.esDialogo ? recortar(VOC.textoDialogo(c.dialogo), 420) : `«${recortar(String(c.texto || ''), f.tipo === 'podcast' ? 380 : 600)}»`}${c.motivo ? '\n\n' + recortar(c.motivo, 200) : ''}`;
-  const n = c.id.replace(/^cita-/, '');
+  const texto = `🗣 ${c.id} · ${Math.round(c.duracion)} s · ${recortar(String(c.tema || ''), 120)}\n💬 De qué habla: ${recortar(c.deQue || 'no se sabe; escucha el clip', 180)}\n${c.esDialogo ? recortar(VOC.textoDialogo(c.dialogo), 420) : `«${recortar(String(c.texto || ''), f.tipo === 'podcast' ? 380 : 600)}»`}${c.motivo ? '\n\n' + recortar(c.motivo, 200) : ''}`;
+  const n = c.id.replace(/^cita-/, ''), dirigir = [{ text: '✍️ Decir por dónde va', callback_data: `i:${k}:${n}` }];
   if (f.tipo === 'podcast') {
     const h = c.habla || {}, quien = candidatos(c, f);
     const cuando = require('../envivo/noticiaCita').fechaLarga(f.publicado);
     return { texto: texto + `\n\n🕒 ${c.tiempo === 'coyuntural' ? 'Coyuntural (si ya no es reciente, se ubica en su momento)' : 'Atemporal (sin fecha en el video)'}${cuando ? `. Episodio del ${cuando}` : ''}\n👤 ${h.seguro ? `${c.esDialogo ? 'Lo principal parece decirlo' : 'Parece que habla'} ${h.nombre}` : `No está claro quién habla${h.rol && h.rol !== 'no_claro' ? ` (parece ${h.rol})` : ''}`}. Escucha el clip y confírmalo al elegir.`,
-      botones: { inline_keyboard: [...quien.map((q, i) => [{ text: recortar(`🎬 Lo dijo ${q}`, 60), callback_data: `n:${k}:${n}:${i}` }]), [{ text: quien.length ? '✍️ Otra persona' : '🎬 Escribir quién habla', callback_data: `q:${k}:${n}` }, { text: 'Descartar', callback_data: `x:${k}:${n}` }]] } };
+      botones: { inline_keyboard: [...quien.map((q, i) => [{ text: recortar(`🎬 Lo dijo ${q}`, 60), callback_data: `n:${k}:${n}:${i}` }]), [{ text: quien.length ? '✍️ Otra persona' : '🎬 Escribir quién habla', callback_data: `q:${k}:${n}` }, { text: 'Descartar', callback_data: `x:${k}:${n}` }], dirigir] } };
   }
-  return { texto, botones: { inline_keyboard: [[{ text: '🎬 Hacer noticia', callback_data: `n:${k}:${n}` }, { text: 'Descartar', callback_data: `x:${k}:${n}` }]] } };
+  return { texto, botones: { inline_keyboard: [[{ text: '🎬 Hacer noticia', callback_data: `n:${k}:${n}` }, { text: 'Descartar', callback_data: `x:${k}:${n}` }], dirigir] } };
 }
 
 function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {} }) {
@@ -52,12 +52,16 @@ function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {} }) {
 
   // Botones de las tarjetas (para crearBot({ alBoton })).
   async function alBoton(op, [, k, n, i], q, responder) {
-    if (!['n', 'x', 'q'].includes(op)) return false;
+    if (!['n', 'x', 'q', 'i'].includes(op)) return false;
     const m = mapa()[k], idCita = 'cita-' + String(n || '').replace(/\D/g, '').padStart(2, '0');
     const apagar = () => enviar('editMessageReplyMarkup', { message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
     if (!m) { await responder('Esa tarjeta ya no sirve'); return true; }
     if (m.hechas.includes(idCita)) { await responder('Ya la pediste'); await apagar(); return true; }
     if (op === 'x') { m.hechas.push(idCita); guardar(); await apagar(); await responder('Descartada'); return true; }
+    if (op === 'i') {
+      const p = await enviar('sendMessage', { reply_to_message_id: q.message.message_id, text: `✍️ ¿Por dónde quieres que vaya la noticia de la ${idCita}? Responde a este mensaje.`, reply_markup: { force_reply: true } });
+      m.preguntas = { ...(m.preguntas || {}), [p.message_id]: { cita: idCita, tarjeta: q.message.message_id, indicacion: true, botones: q.message.reply_markup || null } }; guardar(); await responder('Escribe por dónde va'); return true;
+    }
     if (op === 'q') {
       const p = await enviar('sendMessage', { reply_to_message_id: q.message.message_id, text: `¿Quién dice la ${idCita}? Responde a este mensaje con el nombre.`, reply_markup: { force_reply: true } });
       m.preguntas = { ...(m.preguntas || {}), [p.message_id]: { cita: idCita, tarjeta: q.message.message_id } }; guardar(); await responder('Escribe el nombre'); return true;
@@ -82,6 +86,11 @@ function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {} }) {
     const m = Object.values(mapa()).find(x => x.preguntas && x.preguntas[r.message_id]); if (!m) return false;
     const p = m.preguntas[r.message_id], nombre = String(msg.text || '').replace(/\s+/g, ' ').trim(), decir = text => enviar('sendMessage', { reply_to_message_id: msg.message_id, text });
     if (m.hechas.includes(p.cita)) { await decir('Esa cita ya se pidió o se descartó.'); return true; }
+    if (p.indicacion) {
+      const t = String(msg.text || '').trim(); if (t.length < 3) { await decir('Escribe por dónde va, respondiendo al mismo mensaje.'); return true; }
+      try { await accion('/api/envivo-cita-texto', { envivo: m.carpeta, cita: p.cita, campo: 'indicacion', texto: t }); } catch (e) { await decir(('No se pudo: ' + e.message).slice(0, 300)); return true; }
+      await enviar('sendMessage', { reply_to_message_id: msg.message_id, text: `Guardado para la ${p.cita}. ${m.quien ? 'Elige quién lo dijo para hacer la noticia con eso.' : 'Pulsa para hacer la noticia con eso.'}`, ...(p.botones ? { reply_markup: p.botones } : {}) }); return true;
+    }
     if (nombre.length < 2 || nombre.length > 60) { await decir('Escribe solo el nombre (2 a 60 letras), respondiendo al mismo mensaje.'); return true; }
     try { await pedirNoticia(m, p.cita, p.tarjeta, nombre); } catch (e) { await decir(('No se pudo: ' + e.message).slice(0, 300)); }
     return true;

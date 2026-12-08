@@ -108,7 +108,7 @@ test('Telegram: el botón confirma quién habla; «otra persona» se responde co
   const av = crearAvisos({ DM, estado: () => st, guardar: () => {}, enviar: async (m, c) => { env.push({ m, c }); return { message_id: env.length }; }, accion: async (u, b) => { pedidos.push(b); return { id: 1, canales: ['A'] }; } });
   await av.avisar({ tipo: 'podcast', carpeta: 'p1', nombre: 'Pod', pais: 'ecuador', estado: 'listo' });
   assert.match(env[0].c.text, /podcast Pod.*publicado el 1 de noviembre/); const b1 = env[1].c.reply_markup.inline_keyboard, b2 = env[2].c.reply_markup.inline_keyboard;
-  assert.equal(b1[0][0].text, '🎬 Lo dijo Gina'); assert.match(env[2].c.text, /No está claro quién habla/); assert.equal(b2.length, 1); assert.match(env[1].c.text, /Coyuntural/); assert.match(env[2].c.text, /Atemporal.*Episodio del 1 de noviembre de 2026/);
+  assert.equal(b1[0][0].text, '🎬 Lo dijo Gina'); assert.match(env[2].c.text, /No está claro quién habla/); assert.equal(b2.length, 2); assert.match(env[1].c.text, /Coyuntural/); assert.match(env[2].c.text, /Atemporal.*Episodio del 1 de noviembre de 2026/);
   const tocar = (b, id) => { const p = b.callback_data.split(':'); return av.alBoton(p[0], p, { message: { message_id: id } }, resp); };
   await tocar(b1[0][0], 2); assert.deepEqual(pedidos[0], { envivo: 'p1', cita: 'cita-01', persona: 'Gina' });
   await tocar(b2[0][0], 3); assert.equal(pedidos.length, 1); const preg = env.length; assert.ok(env[preg - 1].c.reply_markup.force_reply);

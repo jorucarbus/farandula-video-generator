@@ -175,7 +175,7 @@ app.post('/api/crear-video', async (req, res) => {
     const nombre = `gestor-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`;
     const tmpP = path.join(G.DM, 'tmp'); fs.mkdirSync(tmpP, { recursive: true }); const fPedido = path.join(tmpP, `pedido-${nombre}.json`);
     const hermano = gemelo ? canales.hermanoDe(canal) : null; if (gemelo && !hermano) throw new Error(`"${ficha.nombre}" no tiene canal hermano en canales.json`);
-    fs.writeFileSync(fPedido, JSON.stringify({ fuentes, instruccion: String(instruccion || '').slice(0, 400), web: Boolean(web), canal: ficha.nombre, carpeta, gemelo: Boolean(gemelo), revisarGuion: revisarGuion !== false, revisarCarpetas: revisarCarpetas !== false }));
+    fs.writeFileSync(fPedido, JSON.stringify({ fuentes, instruccion: String(instruccion || '').slice(0, 4000), web: Boolean(web), canal: ficha.nombre, carpeta, gemelo: Boolean(gemelo), revisarGuion: revisarGuion !== false, revisarCarpetas: revisarCarpetas !== false }));
     const titulo = `Video: ${ficha.nombre}${gemelo ? ' + gemelo' : ''} · ${FM.etiquetaDe(fuentes[0])}${fuentes.length > 1 ? ` (+${fuentes.length - 1} fuente(s))` : ''}${web ? ' · con contexto web' : ''}`;
     const v = armarVideo({ nombre, fPedido, canalesDe: [ficha].concat(hermano ? [hermano] : []), carpeta, gemelo, revG: revisarGuion !== false, revC: revisarCarpetas !== false });
     const t = encolar(titulo, v.fases[0].pasos, { fases: v.fases, nombres: v.nombres, carpetaElegida: carpeta, canales: v.canales });
@@ -278,11 +278,12 @@ const dirNoticia = n => path.join(G.DM, 'noticias', n);
 const contar = t => (String(t).match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length;
 function pendiente(id, pausa) { const t = trabajos.find(x => x.id === Number(id)); if (!t || !t.fases || t.estado !== 'por aprobar' || (pausa && t.pausa !== pausa)) throw new Error(pausa ? `ese trabajo no está esperando la aprobación de ${{ guion: 'su guion', carpetas: 'sus carpetas', distribucion: 'su distribución por guion', compilado: 'el guion del compilado' }[pausa] || pausa}` : 'ese trabajo no está esperando aprobación'); return t; }
 const seguir = t => { t.estado = 'en cola'; t.pausa = null; guardarTrabajos(); bombear(); };
+const DG = require('../edl/dirigirGuion');
 app.get('/api/guion-pendiente', (req, res) => {
   try {
     const t = pendiente(req.query.id, 'guion');
     ok(res, { id: t.id, titulo: t.titulo, guiones: t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); const c = g.control || {};
-      return { nombre: n, canal: g.canal, titulo: g.titulo, script: require('../envivo/noticiaCita').guionMarcado(g), cita: g.cita ? { persona: g.cita.persona, texto: g.cita.texto, duracion: g.cita.duracion } : null, palabras: g.palabras, datosCubiertosPct: c.datosCubiertosPct, faltan: c.faltan || [], posiblesInventos: c.posiblesInventos || [], cambiosRevision: (g.cambiosRevision || []).length }; }) });
+      return { nombre: n, canal: g.canal, titulo: g.titulo, direccion: DG.ver(dirNoticia(n)), script: g.borrador || require('../envivo/noticiaCita').guionMarcado(g), cita: g.cita ? { persona: g.cita.persona, texto: g.cita.texto, duracion: g.cita.duracion } : null, palabras: g.palabras, datosCubiertosPct: c.datosCubiertosPct, faltan: c.faltan || [], posiblesInventos: c.posiblesInventos || [], cambiosRevision: (g.cambiosRevision || []).length }; }) });
   } catch (e) { mal(res, e); }
 });
 // guiones: { nombre: textoDelGuion }. Si el texto cambió se rehacen las frases con su rol (1 llamada barata) para que las tomas sigan el guion nuevo; la voz aún no se ha pagado.
@@ -290,9 +291,10 @@ app.post('/api/aprobar-guion', async (req, res) => {
   try {
     const t = pendiente(req.body.id, 'guion'), editados = req.body.guiones || {}, cambios = [], cambiosCita = [];
     for (const n of t.nombres) {
-      const f = path.join(dirNoticia(n), 'guion.json'), g = leerJ(f), NC = require('../envivo/noticiaCita'), crudo = typeof editados[n] === 'string' ? editados[n] : null, leido = crudo === null ? null : NC.leerGuionMarcado(crudo, g && g.cita), nuevo = leido && leido.script;
+      const f = path.join(dirNoticia(n), 'guion.json'), g = leerJ(f), NC = require('../envivo/noticiaCita'), crudo = typeof editados[n] === 'string' ? editados[n] : (g && g.borrador) || null, leido = crudo === null ? null : NC.leerGuionMarcado(crudo, g && g.cita), nuevo = leido && leido.script;
       // noticia con cita: las marcas [GANCHO] [CONTEXTO] [REMATE] (o [CITA]) dicen dónde entra cada clip; si las mueve, entran donde las dejó
       const citaNueva = leido && leido.cita;
+      if (g && g.borrador) { delete g.borrador; if (nuevo === g.script) cambiosCita.push({ f, g }); }
       if (g && nuevo === g.script && citaNueva && crudo !== NC.guionMarcado(g)) { cambiosCita.push({ f, g: { ...g, cita: citaNueva } }); continue; }
       if (!g || nuevo === null || nuevo === g.script) continue;
       if (nuevo.length < 80 || nuevo.length > 3500) throw new Error(`el guion de ${n} debe tener entre 80 y 3500 letras`);
@@ -314,6 +316,22 @@ app.post('/api/rehacer-guion', (req, res) => {
     for (const n of t.nombres) for (const a of ['guion.json', 'puntaje.json', 'carpetas.json', 'distribucion.json']) { try { fs.unlinkSync(path.join(dirNoticia(n), a)); } catch { /* ya no estaba */ } }
     t.fase = 0; t.log += '\n↻ Escribiendo otra versión del guion\n'; seguir(t); ok(res, { id: t.id });
   } catch (e) { mal(res, e); }
+});
+// «Dirígelo»: reescribe con lo que pide la dueña SOLO los videos elegidos (nombres). Lo que tenga editado a mano en pantalla (guiones) es el punto de partida y no se pierde.
+const guardarBorradores = (t, guiones = {}) => { for (const n of t.nombres) { const f = path.join(dirNoticia(n), 'guion.json'), g = leerJ(f), s = typeof guiones[n] === 'string' ? guiones[n].trim() : null; if (g && s && s.length >= 80 && s.length <= 3500 && s !== (g.borrador || require('../envivo/noticiaCita').guionMarcado(g))) fs.writeFileSync(f, JSON.stringify({ ...g, borrador: s }, null, 2)); } };
+const elegidos = (t, b) => { const l = t.nombres.filter(n => (Array.isArray(b.nombres) ? b.nombres : t.nombres).includes(n)); if (!l.length) throw new Error('elige qué video'); return l; };
+app.post('/api/dirigir-guion', (req, res) => {
+  try {
+    const b = req.body || {}, t = pendiente(b.id, 'guion'), l = elegidos(t, b), texto = String(b.texto || '').trim(); if (t.corregir) throw new Error('al corregir un video ya hecho, cambia el texto a mano');
+    if (!texto && !l.some(n => (DG.leer(dirNoticia(n)).quitadas || []).length)) throw new Error('escribe qué quieres cambiar'); if (texto.length > 4000) throw new Error('máximo 4000 letras');
+    guardarBorradores(t, b.guiones); for (const n of l) if (texto || (DG.leer(dirNoticia(n)).quitadas || []).length) DG.pedir(dirNoticia(n), texto);
+    if (t.tg && t.tg.mensajes) t.tg.renovar = '✍️ Reescribiendo con tu indicación (te llega cuando esté)';
+    t.fase = 0; t.log += `\n✍ Reescribiendo ${l.length === t.nombres.length ? 'el guion' : l.join(', ')} con tu indicación: «${texto}»\n`; seguir(t); ok(res, { id: t.id, nombres: l });
+  } catch (e) { mal(res, e); }
+});
+app.post('/api/dirigir-quitar', (req, res) => { try { const t = pendiente(req.body.id, 'guion'), [n] = elegidos(t, { nombres: [req.body.nombre] }); DG.quitar(dirNoticia(n), req.body.indicacion); ok(res, DG.ver(dirNoticia(n))); } catch (e) { mal(res, e); } });
+app.post('/api/guion-anterior', (req, res) => {
+  try { const t = pendiente(req.body.id, 'guion'), [n] = elegidos(t, { nombres: [req.body.nombre] }); guardarBorradores(t, { ...(req.body.guiones || {}), [n]: null }); DG.volver(dirNoticia(n)); if (t.tg && t.tg.mensajes) t.tg.renovar = '↩ Volviste a la versión anterior'; t.log += `\n↩ ${n}: versión anterior del guion\n`; guardarTrabajos(); ok(res, { id: t.id }); } catch (e) { mal(res, e); }
 });
 app.post('/api/descartar-video', (req, res) => {
   try {
@@ -774,7 +792,7 @@ const iniciar = () => {
 const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.length) console.log(`Índice restaurado de Drive: ${t.length} archivos`); }).catch(() => {}).then(respaldarYa); setInterval(respaldarYa, 3600e3).unref(); limpiarCaducadosYa(); setInterval(limpiarCaducadosYa, 3600e3).unref();
   if (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID && !process.env.SIN_TELEGRAM) {
     const bot = botTG = require('./telegramBot').crearBot({ token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID, trabajos, guardar: guardarTrabajos, alBoton: avisosEV.alBoton, alMensaje: avisosEV.alMensaje, estadoArchivo: path.join(G.DM, 'gestor', 'telegram.json'), log: (...a) => anotar(...a),
-      leerGuiones: t => t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); return { nombre: n, canal: g.canal, titulo: g.titulo, script: require('../envivo/noticiaCita').guionMarcado(g), palabras: g.palabras, cita: g.cita ? (g.cita.partes ? 'partes' : true) : false }; }),
+      leerGuiones: t => t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); return { nombre: n, canal: g.canal, titulo: g.titulo, script: g.borrador || require('../envivo/noticiaCita').guionMarcado(g), error: DG.ver(dirNoticia(n)).error, palabras: g.palabras, cita: g.cita ? (g.cita.partes ? 'partes' : true) : false }; }),
       accion: pedirPropio });
     setInterval(() => bot.revisar().catch(e => anotar('Telegram:', e.message)), 5000).unref(); bot.bucle(); console.log('Bot de Telegram activo: los guiones por aprobar llegan también al teléfono');
   }

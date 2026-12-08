@@ -89,12 +89,13 @@ REGLAS:
 1. "cita": copia las palabras EXACTAS de la transcripción (tal como están escritas, sin corregir ni resumir),
    de 8 a 70 palabras, una idea completa que se entienda sola. No unas frases separadas.
 2. "aprox": la marca [mm:ss] del bloque donde empieza.
-3. "tema": de qué habla, en una línea. "motivo": por qué pegaría (qué genera: polémica, sorpresa, ternura…).
+3. "tema": de qué habla, en una línea. "de_que": para quien no vio el video, una frase con quién lo dice, a quién o de quién habla y por qué (si algo
+   no se sabe, dilo). "sugerencias": 2 o 3 maneras cortas (4 a 10 palabras) de enfocar la noticia («céntrate en la deuda», «compara con lo que él dijo»). "motivo": por qué pegaría (qué genera: polémica, sorpresa, ternura…).
 4. "personas": nombres propios de quienes nombra o de quien se habla (vacío si nadie).
 5. "puntaje": 1 a 10 de potencial viral. Sé exigente: saludos, publicidad, lectura de comentarios o charla
    sin contenido no son citas.
 6. Máximo {MAX} citas, ordenadas de mejor a peor. Si no hay nada aprovechable, responde [].
-Responde SOLO un array JSON: [{"cita": "...", "aprox": "12:34", "tema": "...", "motivo": "...", "personas": ["..."], "puntaje": 8}]`;
+Responde SOLO un array JSON: [{"cita": "...", "aprox": "12:34", "tema": "...", "de_que": "...", "sugerencias": ["..."], "motivo": "...", "personas": ["..."], "puntaje": 8}]`;
 
 // Podcast: conversan varias personas y Whisper no las separa. El modelo propone quién habla; confirmarHabla decide si se le cree.
 const PROMPT_PODCAST = PROMPT.replace('transcripción automática de un en vivo', 'transcripción automática de un episodio de podcast ya publicado,\ndonde conversan conductor(es) e invitado(s) SIN separar quién habla')
@@ -160,6 +161,7 @@ async function extraerCitas(transcripcion, { max = 10, nombre = '', pais = '', m
     if (motivoNo) { descartadas.push({ cita: p.cita, motivo: motivoNo }); continue; }
     if (citas.some(c => u.t0 < c.t1 && c.t0 < u.t1)) { descartadas.push({ cita: p.cita, motivo: 'se solapa con otra' }); continue; }
     citas.push({ texto: u.texto, t0: u.t0, t1: u.t1, duracion: +(u.t1 - u.t0).toFixed(2), libreAntes: u.libreAntes, libreDespues: u.libreDespues, tema: String(p.tema || '').trim(),
+      deQue: String(p.de_que || '').replace(/\s+/g, ' ').trim().slice(0, 300), sugerencias: (Array.isArray(p.sugerencias) ? p.sugerencias : []).map(x => String(x || '').trim().slice(0, 90)).filter(Boolean).slice(0, 3),
       motivo: String(p.motivo || '').trim(), personas: Array.isArray(p.personas) ? p.personas.filter(Boolean) : [],
       ...(podcast ? { tiempo: p.tiempo === 'coyuntural' ? 'coyuntural' : 'atemporal', momento: p.tiempo === 'coyuntural' ? limpiarMomento(p.momento, todo) : '', habla: confirmarHabla(p, podcast, u.texto) } : {}), puntaje: Number(p.puntaje) || 0, literal: u.literal, textoModelo: p.cita });
   }

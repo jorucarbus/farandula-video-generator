@@ -27,7 +27,7 @@ module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, o
         const hayVideo = POD.videosDe(path.join(DIR, d)).length > 0;
         return { carpeta: d, tipo: f.tipo || 'envivo', publicado: f.publicado || null, invitado: f.invitado || '', avisoVideo: c.avisoVideo || null, nombre: f.nombre || d, titulo: f.titulo || '', pais: f.pais || 'ecuador', url: f.url || '', calidad: c.calidad || null, hayVideo, usado: Boolean(usado), hechas: (usado && usado.cita) ? [usado.cita] : [],
           ...(NC.esPodcast(f) ? { participantes: VOC.participantesDe(dE, f, vz), grafias: VOC.grafiasDe(dE, f.nombre), voces: ((vz && vz.voces) || []).map(({ huella, ...x }) => x), separadas: Boolean(vz && vz.porPalabra), separando: separando(est), errorVoces: (est && est.error) || '' } : {}),
-          citas: (NC.esPodcast(f) ? VOC.decorar(dE, c.citas || [], vz) : c.citas || []).map(x => ({ id: x.id, dialogo: x.dialogo || null, esDialogo: Boolean(x.esDialogo), tiempo: x.tiempo || 'atemporal', habla: x.habla || null, hayVideo: Boolean(POD.videoDeCita(path.join(DIR, d), x.id)), texto: x.texto, duracion: x.duracion, tema: x.tema, motivo: x.motivo, personas: x.personas || [], recorte: fs.existsSync(path.join(DIR, d, 'recortes', x.id + '.mp4')) })) };
+          citas: (NC.esPodcast(f) ? VOC.decorar(dE, c.citas || [], vz) : c.citas || []).map(x => ({ id: x.id, dialogo: x.dialogo || null, esDialogo: Boolean(x.esDialogo), tiempo: x.tiempo || 'atemporal', habla: x.habla || null, hayVideo: Boolean(POD.videoDeCita(path.join(DIR, d), x.id)), texto: x.texto, duracion: x.duracion, deQue: x.deQue || '', sugerencias: x.sugerencias || [], indicacion: x.indicacion || '', tema: x.tema, motivo: x.motivo, personas: x.personas || [], recorte: fs.existsSync(path.join(DIR, d, 'recortes', x.id + '.mp4')) })) };
       });
       ok(res, out);
     } catch (e) { mal(res, e); }
@@ -56,6 +56,13 @@ module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, o
       x.tiempo = t; fs.writeFileSync(f + '.tmp', JSON.stringify(c, null, 2)); fs.renameSync(f + '.tmp', f); ok(res, { ok: true });
     } catch (e) { mal(res, e); }
   });
+  // «¿Por dónde quieres que vaya?» y «De qué habla», por cita. Se guardan mientras escribe.
+  app.post('/api/envivo-cita-texto', (req, res) => {
+    try {
+      const b = req.body || {}, t = String(b.texto || '').trim().slice(0, 4000); if (!['indicacion', 'deQue'].includes(b.campo)) throw new Error('campo inválido');
+      require('../envivo/temaCita').cambiarCita(carpetaEV(b.envivo), String(b.cita), x => { if (b.campo === 'deQue') { x.deQue = t.slice(0, 400); x.deQueEditado = Boolean(t); } else x.indicacion = t; }); ok(res, { ok: true });
+    } catch (e) { mal(res, e); }
+  });
   app.post('/api/envivo-noticia', (req, res) => {
     try {
       const { envivo, cita: idCita, persona, gemelo = true, revisarGuion = true, revisarCarpetas = true, instruccion } = req.body || {};
@@ -71,8 +78,8 @@ module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, o
       const reality = podcast ? null : FICHA.para(fuente, DM), texto = NC.textoFuente(tr, cita, podcast ? { persona: quien, ventana: 80 } : {});
       const nombre = `gestor-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`, tmpP = path.join(DM, 'tmp'); fs.mkdirSync(tmpP, { recursive: true });
       const fPedido = path.join(tmpP, `pedido-${nombre}.json`), carpeta = 'auto';
-      fs.writeFileSync(fPedido, JSON.stringify({ fuentes: [{ tipo: 'texto', contenido: texto + FICHA.contexto(reality, `${quien} ${cita.texto} ${texto}`, { hasta: fuente.momento ? String(fuente.fecha) : '' }) }], instruccion: String(instruccion || '').slice(0, 400), web: false, canal: ficha.nombre, carpeta, gemelo: Boolean(hermano), revisarGuion: revisarGuion !== false, revisarCarpetas: revisarCarpetas !== false,
-        cita: { envivo: path.basename(dEV), id: cita.id, persona: quien, instruccion: NC.instruccionCita(cita, quien, fuente, undefined, VOC.turnos(VOC.deCita(tr.palabras, cita))), ...(podcast ? { podcast: fuente.nombre, grafias: VOC.grafiasDe(dEV, fuente.nombre), momento: NC.momentoDe(cita, fuente) } : reality ? { grafias: FICHA.grafias(reality) } : {}), texto: cita.texto, duracion: cita.duracion } }));
+      fs.writeFileSync(fPedido, JSON.stringify({ fuentes: [{ tipo: 'texto', contenido: texto + FICHA.contexto(reality, `${quien} ${cita.texto} ${texto}`, { hasta: fuente.momento ? String(fuente.fecha) : '' }) }], instruccion: String(instruccion ?? cita.indicacion ?? '').slice(0, 4000), web: false, canal: ficha.nombre, carpeta, gemelo: Boolean(hermano), revisarGuion: revisarGuion !== false, revisarCarpetas: revisarCarpetas !== false,
+        cita: { envivo: path.basename(dEV), id: cita.id, persona: quien, instruccion: NC.instruccionCita(cita, quien, fuente, undefined, VOC.turnos(VOC.deCita(tr.palabras, cita))), ...(podcast ? { podcast: fuente.nombre, grafias: VOC.grafiasDe(dEV, fuente.nombre), momento: NC.momentoDe(cita, fuente) } : reality ? { grafias: FICHA.grafias(reality), elenco: FICHA.contexto(reality, `${quien} ${cita.texto} ${texto}`, { hasta: fuente.momento ? String(fuente.fecha) : '' }) } : {}), texto: cita.texto, duracion: cita.duracion } }));
       const v = armarVideo({ nombre, fPedido, canalesDe: [ficha].concat(hermano ? [hermano] : []), carpeta, gemelo: Boolean(hermano), revG: revisarGuion !== false, revC: revisarCarpetas !== false });
       const t = encolar(`Video de ${podcast ? 'podcast' : 'en vivo'}: ${ficha.nombre}${hermano ? ' + gemelo' : ''} · ${quien || path.basename(dEV)} · ${cita.id} (${Math.round(cita.duracion)} s)`, v.fases[0].pasos, { fases: v.fases, nombres: v.nombres, carpetaElegida: carpeta, canales: v.canales });
       ok(res, { id: t.id, nombres: v.nombres, canales: v.canales });

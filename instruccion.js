@@ -17,7 +17,7 @@
 // cuando las fuentes casi no hablan de X (ya pasó una vez, con Emilia Mernes en una noticia de
 // Celeste Morán).
 
-const LARGO_MAX = 400;
+const LARGO_MAX = 4000; // era 400: cortaba a la mitad lo que escribía la dueña (2026-12-08)
 
 // Limpia lo que llega del navegador. Devuelve '' si no hay nada útil: todos los bloques de acá
 // abajo se apagan solos con eso, así que "sin instrucción" es exactamente el comportamiento viejo.

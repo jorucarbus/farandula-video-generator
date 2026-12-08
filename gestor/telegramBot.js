@@ -31,8 +31,8 @@ function llamadaReal(token) {
 const esperandoGuion = t => t && t.estado === 'por aprobar' && t.pausa === 'guion' && Array.isArray(t.nombres) && t.nombres.length;
 
 function textoGuion(t, g, i, n) {
-  const cab = `📝 Guion por aprobar · #${t.id}${n > 1 ? ` (${i + 1}/${n})` : ''}\n${g.canal || ''}${g.titulo ? ' · ' + g.titulo : ''}\n\n`;
-  const pie = `\n\n(${g.palabras || '?'} palabras. Para corregirlo, RESPONDE a este mensaje con el texto completo corregido.${g.cita === 'partes' ? ' [GANCHO], [CONTEXTO] y [REMATE] marcan dónde entra cada clip original: puedes moverlos; si borras [CONTEXTO], sale sin él.' : g.cita ? ' [CITA] marca dónde entra el clip del en vivo; si la mueves, entra ahí.' : ''})`;
+  const cab = `${g.error ? `⚠️ No se pudo reescribir (${g.error}); el guion quedó como estaba.\n\n` : ''}📝 Guion por aprobar · #${t.id}${n > 1 ? ` (${i + 1}/${n})` : ''}\n${g.canal || ''}${g.titulo ? ' · ' + g.titulo : ''}\n\n`;
+  const pie = `\n\n(${g.palabras || '?'} palabras. Para corregirlo, RESPONDE a este mensaje con el texto completo corregido. Para pedir cambios, usa «✍️ Dirigir».${g.cita === 'partes' ? ' [GANCHO], [CONTEXTO] y [REMATE] marcan dónde entra cada clip original: puedes moverlos; si borras [CONTEXTO], sale sin él.' : g.cita ? ' [CITA] marca dónde entra el clip del en vivo; si la mueves, entra ahí.' : ''})`;
   const cuerpo = String(g.script || '');
   return cab + (cuerpo.length > MAX_TG - cab.length - pie.length ? cuerpo.slice(0, MAX_TG - cab.length - pie.length - 1) + '…' : cuerpo) + pie;
 }
@@ -64,8 +64,9 @@ function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => 
   async function revisar() {
     for (const t of trabajos) {
       const abierto = t.tg && t.tg.mensajes;
-      if (abierto && !esperandoGuion(t)) { await cerrar(t, t.tg.resultado || resultadoDesdeEstado(t)); continue; }
-      if (!esperandoGuion(t) || abierto) continue;
+      if (abierto && t.tg.renovar) { await cerrar(t, t.tg.renovar); if (!esperandoGuion(t)) continue; } // el texto cambió: se manda otra vez con botones nuevos
+      else if (abierto && !esperandoGuion(t)) { await cerrar(t, t.tg.resultado || resultadoDesdeEstado(t)); continue; }
+      if (!esperandoGuion(t) || (t.tg && t.tg.mensajes)) continue;
       let gs; try { gs = leerGuiones(t); } catch (e) { log('Telegram: no pude leer el guion de #' + t.id + ':', e.message); continue; }
       const vez = ((t.tg && t.tg.vez) || 0) + 1, mensajes = [];
       t.tg = { vez, mensajes, ediciones: {} }; // marcado antes de mandar: si algo falla a medias no se manda dos veces
@@ -79,7 +80,8 @@ function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => 
       guardar();
     }
   }
-  const botones = (id, vez) => ({ inline_keyboard: [[{ text: '✅ Aprobar', callback_data: `a:${id}:${vez}` }, { text: '↻ Otra versión', callback_data: `r:${id}:${vez}` }]] });
+  const botones = (id, vez) => ({ inline_keyboard: [[{ text: '✅ Aprobar', callback_data: `a:${id}:${vez}` }, { text: '↻ Otra versión', callback_data: `r:${id}:${vez}` }], [{ text: '✍️ Dirigir', callback_data: `d:${id}:${vez}` }]] });
+  const CUAL = [['Los dos videos', 't'], ['Solo el 1', '0'], ['Solo el 2', '1']];
 
   async function atender(u) {
     if (u.callback_query) {
@@ -87,8 +89,8 @@ function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => 
       if (de !== CHAT) return;
       const partes = String(q.data || '').split(':'), [op, id, vez] = partes, t = trabajos.find(x => x.id === Number(id));
       const responder = text => tg('answerCallbackQuery', { callback_query_id: q.id, text, show_alert: false }).catch(() => {});
-      if (op !== 'a' && op !== 'r' && alBoton) { try { if (await alBoton(op, partes, q, responder)) return; } catch (e) { return responder(('No se pudo: ' + e.message).slice(0, 190)); } }
-      if (!t || !t.tg || t.tg.vez !== Number(vez) || !t.tg.mensajes || !esperandoGuion(t)) return responder('Ya no está pendiente (se resolvió en otro lado).');
+      if (!['a', 'r', 'd'].includes(op) && alBoton) { try { if (await alBoton(op, partes, q, responder)) return; } catch (e) { return responder(('No se pudo: ' + e.message).slice(0, 190)); } }
+      if (!t || !t.tg || t.tg.vez !== Number(vez) || !t.tg.mensajes || t.tg.renovar || !esperandoGuion(t)) return responder('Ya no está pendiente (se resolvió en otro lado).');
       try {
         // el resultado se anota ANTES de llamar: si el gestor cierra el mensaje mientras tanto, dice lo correcto
         if (op === 'a') {
@@ -100,12 +102,26 @@ function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => 
           t.tg.resultado = '↻ Otra versión pedida desde Telegram (te llega cuando esté)';
           await accion('/api/rehacer-guion', { id: t.id });
           await responder('Escribiendo otra versión'); await cerrar(t, t.tg.resultado);
+        } else if (op === 'd') { // d:<id>:<vez>[:t|0|1] → pregunta; se responde a ESA pregunta (responder al guion sigue siendo «texto completo corregido»)
+          const ms = t.tg.mensajes, cual = partes[3] || (ms.length > 1 ? '' : 't');
+          if (!cual) { await tg('sendMessage', { chat_id: CHAT, text: `¿Qué guion del #${t.id} quieres dirigir?`, reply_markup: { inline_keyboard: CUAL.slice(0, ms.length + 1).map(([x, c]) => [{ text: c === 't' ? x : `${x}: ${ms[c].canal}`, callback_data: `d:${id}:${vez}:${c}` }]) } }); return responder('Elige cuál'); }
+          const l = cual === 't' ? ms : ms.filter((_, i) => String(i) === cual);
+          const p = await tg('sendMessage', { chat_id: CHAT, text: `✍️ ¿Qué cambio en el guion de ${l.map(x => x.canal).join(' y ')} (#${t.id})? Responde a ESTE mensaje con tu indicación: por dónde va, qué quitar, qué tono.`, reply_markup: { force_reply: true } });
+          t.tg.dirigir = { ...(t.tg.dirigir || {}), [p.message_id]: l.map(x => x.nombre) }; guardar(); await responder('Escribe tu indicación');
         } else return responder('Botón desconocido');
       } catch (e) { if (t.tg) delete t.tg.resultado; await responder(('No se pudo: ' + e.message).slice(0, 190)); }
       return;
     }
     const m = u.message; if (!m || String(m.chat && m.chat.id) !== CHAT) return;
     const r = m.reply_to_message;
+    const td = r && trabajos.find(x => x.tg && x.tg.dirigir && x.tg.dirigir[r.message_id]);
+    if (td) {
+      const decir = text => tg('sendMessage', { chat_id: CHAT, reply_to_message_id: m.message_id, text }), texto = String(m.text || '').trim();
+      if (td.tg.renovar || !esperandoGuion(td)) return decir('Ese guion ya no está pendiente: no se cambió nada.');
+      if (texto.length < 3) return decir('Escribe la indicación respondiendo al mismo mensaje.');
+      try { await accion('/api/dirigir-guion', { id: td.id, texto, nombres: td.tg.dirigir[r.message_id], guiones: td.tg.ediciones || {} }); return decir('✍️ Reescribiendo con eso. El guion nuevo te llega aquí para aprobarlo.'); } catch (e) { return decir(('No se pudo: ' + e.message).slice(0, 300)); }
+    }
+    if (r && /^✍️ ¿Qué cambio en el guion/.test(r.text || '')) return tg('sendMessage', { chat_id: CHAT, reply_to_message_id: m.message_id, text: 'Ese guion ya no está pendiente: no se cambió nada.' });
     const t = r && trabajos.find(x => x.tg && x.tg.mensajes && x.tg.mensajes.some(y => y.msg === r.message_id));
     if (!t && alMensaje && await alMensaje(m)) return;
     if (!r || !t) {
