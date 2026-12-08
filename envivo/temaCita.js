@@ -73,8 +73,8 @@ const interes = T => `El tema del video es SOLO este: ${T.tema}.`;
 
 const PROMPT_REVISAR = `Revisas el guion de un video corto de farándula, frase por frase. Te paso el TEMA, los DATOS de lo que se dijo, el COMENTARIO general permitido y las frases numeradas.
 Marca SOLO las frases que: (a) no tratan del TEMA; (b) le atribuyen a alguien algo que los DATOS no dicen de esa persona; (c) presentan un comentario general como dato o como opinión de alguien del episodio;
-(d) recomiendan o nombran un negocio, médico o perfil (contar que alguien opinó algo no es recomendar); (e) inventan reacciones del público, de las redes o de los presentes («encendió la polémica», «desató burlas», «soltó veneno») o exageran lo que se dijo. El comentario general sobre el tema, las preguntas y las frases que presentan un clip están BIEN.
-Para cada una da "nueva": la frase reescrita sobre el tema, del mismo largo y con el mismo tono, sin inventar; o "" si sobra. Responde SOLO JSON: [{"n": 3, "motivo": "...", "nueva": "..."}] o [].`;
+(d) recomiendan o nombran un negocio, médico o perfil (contar que alguien opinó algo no es recomendar); (e) inventan reacciones del público, de las redes o de los presentes («encendió la polémica», «desató burlas», «soltó veneno») o exageran lo que se dijo. El comentario general sobre el tema, las preguntas, las frases que presentan un clip y el lenguaje vivo de chisme («ardió», «se le fue encima», «sin anestesia») sobre algo que sí pasó están BIEN.
+Para cada una da "nueva": la frase reescrita sobre el tema, del mismo largo y con el mismo tono vivo, sin inventar ni sonar a acta, y sin empezar con el nombre de la persona si la frase anterior ya lo dice; o "" si sobra. Responde SOLO JSON: [{"n": 3, "motivo": "...", "nueva": "..."}] o [].`;
 const llamarBarato = (p, t) => { const g = require('../gemini'); return g.llamarJSON(p, t, g.TAREAS.citasEnVivo); };
 const frases = s => String(s).match(/[^.!?:…]+[.!?:…]+["»”]?\s*|[^.!?:…]+$/g) || [];
 // Antes de mostrarlo: cada frase del narrador habla del tema. Devuelve { script, cambios: [{ antes, nueva, motivo }] }.

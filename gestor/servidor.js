@@ -290,6 +290,8 @@ app.get('/api/guion-pendiente', (req, res) => {
 app.post('/api/aprobar-guion', async (req, res) => {
   try {
     const t = pendiente(req.body.id, 'guion'), editados = req.body.guiones || {}, cambios = [], cambiosCita = [];
+    // `vistos`: el texto que la pantalla mostró al abrirse. Si el guion cambió después, aprobar mandaría el viejo: se pide recargar.
+    for (const n of t.nombres) { const v = (req.body.vistos || {})[n], g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (typeof v === 'string' && g && v !== (g.borrador || require('../envivo/noticiaCita').guionMarcado(g))) throw new Error('el guion cambió mientras tenías esta pantalla abierta: recarga la página para ver la versión nueva'); }
     for (const n of t.nombres) {
       const f = path.join(dirNoticia(n), 'guion.json'), g = leerJ(f), NC = require('../envivo/noticiaCita'), crudo = typeof editados[n] === 'string' ? editados[n] : (g && g.borrador) || null, leido = crudo === null ? null : NC.leerGuionMarcado(crudo, g && g.cita), nuevo = leido && leido.script;
       // noticia con cita: las marcas [GANCHO] [CONTEXTO] [REMATE] (o [CITA]) dicen dónde entra cada clip; si las mueve, entran donde las dejó
