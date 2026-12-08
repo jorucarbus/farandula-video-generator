@@ -41,7 +41,8 @@ const reglaTiempo = (cita, f, ahora) => (temporalidad(cita, f, ahora) === 'ubica
   ? `Es una opinión de ese momento (${mesAnio(f.publicado)}): OBLIGATORIO ubicarla UNA vez, en la primera mitad, con una frase corta y natural que empiece con "cuando" o "en ese entonces" y use solo el contexto de la fuente (${propio(cita.momento) ? `por ejemplo «${cita.momento}»` : 'qué vivía entonces'}); si no hay contexto, di "en ${mesAnio(f.publicado)}". Cuenta la situación en pasado, no como algo que sigue ocurriendo. `
   : 'No menciones cuándo se dijo ni se publicó: sin fechas del episodio, sin "hace años" ni "en un episodio antiguo". ') + SIN_ACTUALIDAD;
 // Rótulo sobre el clip: el podcast lleva el nombre del programa; el en vivo, quién habla.
-const rotuloDe = (f, persona) => (esPodcast(f) ? `PODCAST · ${f.nombre || ''}` : `EN VIVO · ${persona || (f || {}).nombre || ''}`).replace(/ · $/, '');
+// Un momento pasado de un reality lleva solo el nombre del programa: ya no es «en vivo».
+const rotuloDe = (f, persona) => (f && f.momento ? String(f.nombre || '') : esPodcast(f) ? `PODCAST · ${f.nombre || ''}` : `EN VIVO · ${persona || (f || {}).nombre || ''}`).replace(/ · $/, '');
 
 // Texto para la lectura: cabecera + transcripción alrededor de la cita (la cita va marcada entre « »).
 function textoFuente(tr, cita, { ventana = 600, maxCaracteres = 19000, persona = '', ahora } = {}) {
@@ -152,12 +153,12 @@ function margenSubtitulos(ancho, alto) {
 }
 
 // Solo el rótulo («PODCAST · …»): los subtítulos son la tarjeta de envivo/enfasis.js, sin nombres de quienes hablan.
-function assCita({ rotulo = 'EN VIVO', dura = 10, fuente = 'Outfit', rotuloY = 250 } = {}) {
+function assCita({ rotulo = 'EN VIVO', dura = 10, fuente = 'Outfit', rotuloY = 250, tramos = null } = {}) { // tramos: [[desde, hasta]] en que se ve el rótulo (no tapa una cara)
   return ['[Script Info]', 'ScriptType: v4.00+', 'PlayResX: 1080', 'PlayResY: 1920', 'WrapStyle: 0', '',
     '[V4+ Styles]', 'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     `Style: Rotulo,${fuente},50,&H00FFFFFF,&H00FFFFFF,&H003F17E5,&H003F17E5,1,0,0,0,100,100,0,0,3,14,0,8,90,90,${rotuloY},1`, '',
     '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
-    `Dialogue: 1,${tiempoASS(0)},${tiempoASS(dura)},Rotulo,,0,0,0,,${limpiarASS(rotulo.toUpperCase())}`].join('\n') + '\n';
+    ...(tramos || [[0, dura]]).map(([a, b]) => `Dialogue: 1,${tiempoASS(a)},${tiempoASS(b)},Rotulo,,0,0,0,,${limpiarASS(rotulo.toUpperCase())}`)].join('\n') + '\n';
 }
 
 // Varios clips (gancho, contexto, remate): narración cortada en cada `tc` y el clip en medio. clips: [{ grabacion, tc, desde, dura, ass, recorte, ganancia }] (ass y fontsdir RELATIVOS al cwd: en Windows «C:» rompe el filtro)

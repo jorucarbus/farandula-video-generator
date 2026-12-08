@@ -53,9 +53,10 @@ const tmp = path.join(RAIZ, 'data-motor', 'tmp', 'cita-' + process.pid); fs.mkdi
     const recorte = bordes[p.grabacion], c = recorte && recorte.match(/crop=(\d+):(\d+)/), ass = `${p.tipo}-${k}.ass`;
     // vertical a pantalla completa, plano por plano; sin detección segura, a lo ancho como siempre
     const dimV = c ? [Number(c[1]), Number(c[2])] : dim, visto = !arg('--sin-encuadre') && dimV ? ENC.mirar(p.grabacion, desde, t.dura, { recorte: recorte || '' }) : null, planos = visto && ENC.planear(visto);
+    if (planos && p.foco) planos.forEach(x => { if (x.modo === 'ancho') x.foco = p.foco; }); // parte de un plano muy abierto que se ve de cerca: { x, y, w, h } de 0 a 1
     if (planos) console.log(`  encuadre: ${planos.map(x => `${x.modo} ${((x.b - x.a) / 30).toFixed(1)} s`).join(' · ')}`);
     const pal = (tr.palabras || []).filter(w => w.s >= p.t0 - 0.25 && w.e <= p.t1 + 0.25 && (w.s + w.e) / 2 > p.t0 && (w.s + w.e) / 2 < p.t1);
-    fs.writeFileSync(path.join(tmp, ass), NC.assCita({ rotulo: NC.rotuloDe(fuente, g.cita.persona), dura: t.dura, rotuloY: planos && planos.some(x => x.modo !== 'ancho') ? 170 : 250 }));
+    fs.writeFileSync(path.join(tmp, ass), NC.assCita({ rotulo: NC.rotuloDe(fuente, g.cita.persona), dura: t.dura, rotuloY: planos && planos.some(x => x.modo !== 'ancho') ? 170 : 250, tramos: planos && planos.map((x, i) => (x.modo === 'uno' && x.cara.y0 * 1920 < 260 ? null : [x.a / 30, i === planos.length - 1 ? t.dura : x.b / 30])).filter(Boolean) }));
     const w = ENF.palabrasDeTarjeta(pal, t.desde), acercamientos = ENF.elegir(w, { gancho: ((g.cita.partes || {}).gancho || {}).texto, persona: g.cita.persona, volumen: ENF.medirVolumen(FFMPEG, p.grabacion, desde, t.dura), dura: t.dura }); let subs = null;
     if (acercamientos.length) console.log(`  énfasis: ${acercamientos.map(e => `${e.t0.toFixed(1)}-${e.t1.toFixed(1)} s ×${e.z}${e.palabra >= 0 ? ` «${w[e.palabra].palabra}»` : ''}`).join(' · ')}`);
     if (w.length) { // tarjeta centrada; con el video a lo ancho, justo debajo de él
