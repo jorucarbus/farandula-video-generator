@@ -109,6 +109,15 @@ if (require.main === module) (async () => {
     for (const [k, ids] of porCarpeta) { try { const h = await require('../edl/clipsDrive').asegurar(k, [...ids], { log: m => log('  ' + m) }); log(`DRIVE: ${h.bajados} clip(s) de ${k} bajados`); } catch (e) { log('no pude bajar clips de ' + k + ': ' + String(e.message).slice(0, 100)); } }
     const aun = cortes.filter(c => !fs.existsSync(c.clip)).map(c => c.id); if (!aun.length) break; aun.forEach(id => faltantes.add(id)); cortes = armar();
   }
+  // PROTECCIÓN del pecho de las carpetas que la tengan activada: cada toma se cambia por su versión lista; la que no se puede proteger se reemplaza por otra
+  const carpetaDeCorte = c => locales.find(l => de(l).clips[c.id]), PROT = require('../edl/proteccion'), prot = PROT.crearSesion({ activas: [...new Set([...planes.values()].flatMap(p => p.tramos.map(t => t.carpeta)))], texto: g.script, log });
+  for (let vuelta = 0; prot; vuelta++) {
+    const mal = new Set(), listos = new Map();
+    for (const c of cortes) { const k = carpetaDeCorte(c); if (!prot.protegida(k)) continue; if (!fs.existsSync(c.clip)) { try { await require('../edl/clipsDrive').asegurar(k, [c.id]); } catch { /* se descarta abajo */ } } if (!fs.existsSync(c.clip)) { mal.add(c.id); continue; } let r; do r = prot.toma({ carpeta: k, id: c.id, ruta: c.clip, ss: c.ss }); while (r && r.estado === 'otra'); if (r === null) mal.add(c.id); else if (r.estado !== 'normal') listos.set(c, r.ruta); }
+    if (!mal.size) { for (const [c, ruta] of listos) { c.clip = ruta; c.ss = 0; } break; }
+    if (vuelta >= 12) throw new Error('no hay suficientes tomas que se puedan proteger: ' + [...mal].join(', '));
+    mal.forEach(id => faltantes.add(id)); cortes = armar();
+  }
   const maxVisto = Math.max(...cortes.map(c => c.t1 - c.t0 + CP.TRANS));
   log(`TOMAS: ${cortes.length} cortes por frase, el más largo se ve ${maxVisto.toFixed(2)} s (tope 3 s) · clips distintos: ${new Set(cortes.map(c => c.id)).size}`);
   if (maxVisto > 3.001) throw new Error('una toma pasa de 3 s: no se renderiza');

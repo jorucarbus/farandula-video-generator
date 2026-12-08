@@ -214,10 +214,15 @@ Lo aprendido (ya aplicado):
 - Medido: 100 titulares en 40 s; de 26 hechos, 3 confirmados. La eliminación de Gaxiola quedó «sin confirmar» porque otros titulares dicen que abandonó: se confirma con un clic.
 - Límite: clasifica mal algunos (un concierto cancelado como «legal»). Las carpetas sugeridas están anotadas, no conectadas.
 
-## Escotes — PRUEBA, falta que la dueña elija sticker o difuminado
-- `herramientas/escote.py <video> medir|sticker|blur <salida> <sticker.png>`: ubica la zona desde el rostro y la sigue por la tela. No está conectado a los videos.
-- Medido en 9 tomas reales: 5 cubiertas y 4 rechazadas (varias personas, sin rostro, rostro perdido); de las 5, 4 bien y 1 se despegó cuando la persona giró de espaldas. ~3 s para medir y ~12 s para cubrir.
-- Decidir solo por color de piel no sirve (ropa con transparencias y ajustada da 0): la opción por carpeta debe cubrir todas las tomas de esa persona.
+## Escotes — cubrir el pecho por carpeta (local y gratis)
+- Gestor → carpeta de la biblioteca → «Cubrir pecho…»: apagado, «Solo si hay escote» o «Siempre que se vea el pecho» (cualquier ropa), con sticker o difuminado. Activas: `Alejandra_Gaxiola` (escote) y `karely_Ruiz` (siempre). Config en `data-motor/biblioteca/proteccion.json`.
+- Orden por toma (`edl/proteccion.js` + `herramientas/escote.py`): elegir otra → encuadre cerrado a cara y hombros → sticker/difuminado que sigue al cuerpo → descartar. Si algo falla se descarta: nunca sale sin proteger. Si se acaban, se repiten las ya listas.
+- Se aplica a las tomas del video (montaje, pedidas, episodio y escenas), a la portada y al compilado. Los círculos ya son solo cara. **NO cubre los clips de cita con audio original** (`scripts/insertar-cita.js`).
+- Con Ollama (`qwen2.5vl:7b`): si la ropa tiene escote, cuántas personas hay y dónde está el pecho (5 cuadros por toma; la imagen va a 672 de ancho o las coordenadas salen corridas). Sin Ollama solo queda el encuadre cerrado; lo demás se descarta.
+- Con varias personas la toma se descarta: no hay reconocimiento de caras.
+- Noticias graves (muerte, salud, violencia): difuminado siempre. Tope de 3 cubiertas seguidas solo con «Solo si hay escote».
+- Stickers propios: PNG transparente en `data-motor/stickers` (`<carpeta>.png` queda fijo para esa persona). Trozos listos en `data-motor/protegidas`, se borran a los 15 días sin uso.
+- Lo hecho en cada video: `noticias/<video>/proteccion.json`; en «Cubrir pecho…» se ve cada toma y se puede cambiar (vale para el próximo render).
 
 ## Propuesta SIN HACER — realitys 24/7 (espera aprobación)
 Con la etapa 10 ya no hace falta grabar video 24 h. Propuesta nueva, apagada por defecto y por canal: cada 2 a 4 h baja solo el audio del bloque, Whisper, prefiltro local, Gemini con lo jugoso, y video únicamente de las citas (±5 min).

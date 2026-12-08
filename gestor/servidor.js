@@ -625,6 +625,11 @@ app.get('/api/sesiones', async (req, res) => {
 // Caché de videos en disco: ver cuánto ocupa, marcar carpetas "recurrentes" (se quedan) y liberar espacio.
 app.get('/api/cache', (req, res) => ok(res, { uso: clipsDrive.uso(), recurrentes: clipsDrive.recurrentes(), manuales: clipsDrive.recurrentesManuales(), ttlHoras: clipsDrive.TTL_HORAS, topeGB: clipsDrive.TOPE_GB }));
 app.post('/api/recurrente', (req, res) => { try { ok(res, { recurrentes: clipsDrive.marcarRecurrente(req.body.carpeta, Boolean(req.body.si)) }); } catch (e) { mal(res, e); } });
+// Protección del pecho por carpeta (edl/proteccion.js): nivel, sticker o difuminado, y lo que se hizo con cada toma
+const PROT = require('../edl/proteccion');
+app.get('/api/proteccion', (req, res) => { try { const c = String(req.query.carpeta || ''), x = PROT.config()[c] || {}; ok(res, { nivel: x.nivel || null, modo: x.modo || 'sticker', tomas: x.tomas || {}, hechas: PROT.resumen(c), stickers: PROT.STICKERS }); } catch (e) { mal(res, e); } });
+app.post('/api/proteccion', (req, res) => { try { const { carpeta, id, cambio, nivel, modo } = req.body; ok(res, id ? { tomas: PROT.cambiarToma(carpeta, id, cambio || null) } : PROT.guardar(carpeta, { nivel: nivel || null, modo })); } catch (e) { mal(res, e); } });
+app.get('/api/proteccion-captura', (req, res) => { const f = path.resolve(PROT.CACHE, String(req.query.jpg || '')); if (!f.startsWith(path.resolve(PROT.CACHE) + path.sep) || !f.endsWith('.jpg') || !fs.existsSync(f)) return res.status(404).end(); res.sendFile(f); });
 app.post('/api/purgar', (req, res) => { try { if (!G.carpetasBiblioteca().includes(req.body.carpeta)) throw new Error('carpeta desconocida'); ok(res, clipsDrive.purgar(req.body.carpeta)); } catch (e) { mal(res, e); } });
 // Mandar clips a la PAPELERA DE DRIVE (recuperable ~30 días) y sacarlos del índice. Solo clips que están en el índice de la carpeta.
 app.post('/api/drive/papelera', async (req, res) => {

@@ -60,13 +60,14 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
       if (!info) { avisos.push('frase ' + (k + 1) + ': el clip ' + e.clip.id + ' no está disponible; se omite'); continue; }
       const gastado = uso.get(e.clip.id) || 0, dur = Math.min(USO_MAX_S - gastado, fin(k) - t0, USO_MAX_S);
       if (dur < 0.5) { avisos.push('frase ' + (k + 1) + ': el clip ' + e.clip.id + ' ya agotó sus ' + USO_MAX_S + ' s de uso; se omite'); continue; }
-      uso.set(e.clip.id, gastado + dur); finClip.set(k, t0 + dur);
-      const marcas = [], m = e.clip.marca && marcaConSentido(info, e.clip.marca.ancla, cfg.alias) ? e.clip.marca : null, cara = m && info.rostro ? rostroEnVentana(info.rostro, info.ancho, info.alto) : null;
+      const pr = cfg.proteger ? cfg.proteger(info, e.clip.ss) : undefined; if (pr === null || (pr && pr.estado === 'otra')) { avisos.push('frase ' + (k + 1) + ': la toma no se pudo proteger; se omite'); continue; }
+      uso.set(e.clip.id, gastado + dur); finClip.set(k, t0 + dur); const listo = pr && pr.estado !== 'normal';
+      const marcas = [], m = !(pr && pr.estado === 'cerca') && e.clip.marca && marcaConSentido(info, e.clip.marca.ancla, cfg.alias) ? e.clip.marca : null, cara = m && info.rostro ? rostroEnVentana(info.rostro, info.ancho, info.alto) : null;
       if (m && cara) { // círculo rojo a mano sobre el rostro, en la palabra ancla (dentro de la ventana del clip)
         const tm = Math.min(t0 + dur - 0.6, Math.max(t0 + 0.3, tPal(k, m.ancla)));
         marcas.push(marcaDeRostro(info, cara, e.clip.ss, dur, tm, k, FORMAS_MARCA[nMarca++ % FORMAS_MARCA.length], cfg.serieDe)); marca(k, m.ancla);
       } else if (e.clip.marca) avisos.push('frase ' + (k + 1) + (!info.rostro ? ': sin coordenadas del rostro; el clip va sin círculo' : ': el círculo no tiene sentido (rostro pequeño o la palabra no habla de ella); el clip va sin marca'));
-      elementos.push(E.ventanaClip({ clip: info.ruta, ss: e.clip.ss, cy: 0.64, t0, t1: t0 + dur, marcas })); cubre.push([t0, t0 + dur]);
+      elementos.push(E.ventanaClip({ clip: listo ? pr.ruta : info.ruta, ss: listo ? 0 : e.clip.ss, cy: 0.64, t0, t1: t0 + dur, marcas })); cubre.push([t0, t0 + dur]);
     }
     if (e.principal === 'video') { cubre.push([t0, t1]); } // solo montaje de tomas (lo arma el paso 4b): el muñeco no aporta aquí
     if (e.principal === 'escenario') { const ta = Math.max(0, tPal(k, e.escenario.ancla) - 0.2); elementos.push(escenario({ tipo: e.escenario.tipo, texto: e.escenario.texto, cx: e.muneco && e.muneco.lado === 'der' ? 0.30 : 0.70, base: M ? 0.86 : 0.90, ancho: 0.56, t0: ta, t1 })); card([ta, t1]); marca(k, e.escenario.ancla); }
@@ -177,7 +178,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
     }
     // COLA tras la voz (mínimo de 60 s): solo tomas de video, sin repetir el dato de la última frase
     if (cfg.cola && cfg.cola.t1 - cfg.cola.t0 > 0.5) { const u = tramos4[tramos4.length - 1]; if (u && u.dato && cfg.cola.t0 <= u.b + 0.2) u.b = Math.max(u.b, cfg.cola.t1); else tramos4.push({ a: cfg.cola.t0, b: cfg.cola.t1, dato: true }); }
-    const pendientes = [...pedidos].sort((p, q) => V[p.k].t0 - V[q.k].t0); let ri = 0;
+    const pendientes = [...pedidos].sort((p, q) => V[p.k].t0 - V[q.k].t0); let ri = 0, nProt = 0; const protegidas = [];
     for (const tr of tramos4) {
       const cortes = []; let cur = tr.a;
       while (tr.b - cur > 0.5) {
@@ -190,20 +191,24 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
           dur = alPalabra(cur + obj, Math.max(cur + 1.0, cur + obj - 0.35), Math.min(cur + MAXC, tope, cur + obj + 0.35)) - cur;
           if (!(dur >= 1.0)) dur = Math.min(MAXC, Math.max(obj, 1.0), tope - cur);
           const cq = colaDe(clv); id = cq.pool.shift();
-          if (!id) { if (!cq.ids.length) { avisos.push('el montaje no tiene clips'); break; } cq.ciclo++; cq.pool.push(...cq.ids); id = cq.pool.shift(); if (cq.ciclo === 1) avisos.push('el montaje reutiliza tomas (otro tramo del mismo clip) a los ' + cur.toFixed(1) + ' s'); }
+          if (!id) { if (!cq.ids.length && clv !== 'protagonista') cq.ids = colaDe('protagonista').ids; if (!cq.ids.length && protegidas.length) { const c = protegidas[nProt++ % protegidas.length]; cortes.push({ ...c, t0: cur, t1: cur + dur, marcas: [], enc: null }); if (nProt === 1) avisos.push('PROTECCIÓN: no quedan tomas que se puedan proteger; se repiten las ya listas'); cur += dur; continue; } if (!cq.ids.length) { avisos.push('el montaje no tiene clips'); break; } cq.ciclo++; cq.pool.push(...cq.ids); id = cq.pool.shift(); if (cq.ciclo === 1) avisos.push('el montaje reutiliza tomas (otro tramo del mismo clip) a los ' + cur.toFixed(1) + ' s'); }
           ciclo = cq.ciclo;
         }
         const info = (cfg.clips || {})[id] || M.info(id); if (!info) { avisos.push('clip ' + id + ' no disponible; se omite'); continue; }
+        // Protección del pecho (edl/proteccion.js): la toma se cambia por su versión encuadrada o cubierta; si no se puede proteger, se usa otra
         const ss = pedido ? pedido.ss : Math.max(0, Math.min(((info.rostro && info.rostro.t) || 0) + (ciclo ? ciclo * 1.1 : 0), Math.max(0, (info.duracion || USO_MAX_S) - dur - E.TRANS))), marcas = []; // al reutilizar un clip se toma otro tramo suyo
-        if (pedido && pedido.marca && (pedido.marca.segura || marcaConSentido(info, pedido.marca.ancla, cfg.alias))) {
+        const ssF = cfg.ajustarSs ? Math.min(cfg.ajustarSs(info.ruta, ss), Math.max(ss, (info.duracion || USO_MAX_S) - dur - E.TRANS)) : ss;
+        const pr = cfg.proteger ? cfg.proteger(info, ssF, tarjetas.some(([a, b]) => a < cur + dur + E.TRANS && b > cur)) : undefined;
+        if (pr === null || (pr && pr.estado === 'otra')) { if (pr === null) for (const c of colas.values()) { c.ids = c.ids.filter(x => x !== id); for (let j; (j = c.pool.indexOf(id)) >= 0;) c.pool.splice(j, 1); } else colaDe(claveBeat(beatEn(cur))).pool.push(id); continue; }
+        const cerca = pr && pr.estado === 'cerca';
+        if (!cerca && pedido && pedido.marca && (pedido.marca.segura || marcaConSentido(info, pedido.marca.ancla, cfg.alias))) {
           const cara = info.rostro && info.ancho ? rostroEnVentana(info.rostro, info.ancho, info.alto) : null;
           if (cara) { const tm = Math.min(cur + dur - 0.6, Math.max(cur + 0.3, tPal(pedido.k, pedido.marca.ancla))); marcas.push(marcaDeRostro(info, cara, ss, dur, tm, pedido.k, FORMAS_MARCA[nMarca++ % FORMAS_MARCA.length], cfg.serieDe)); marca(pedido.k, pedido.marca.ancla); }
           else avisos.push('frase ' + (pedido.k + 1) + ': sin coordenadas del rostro; la toma va sin círculo');
         }
-        const ssF = cfg.ajustarSs ? Math.min(cfg.ajustarSs(info.ruta, ss), Math.max(ss, (info.duracion || USO_MAX_S) - dur - E.TRANS)) : ss;
         // Reencuadre: si una tarjeta tapa la parte baja del video mientras sale este tramo y la cara queda debajo, la toma se sube dentro de su tarjeta (sin círculo de por medio: las marcas van en coordenadas fijas)
-        let enc = null; if (!marcas.length && info.caras && tarjetas.some(([a, b]) => a < cur + dur + E.TRANS && b > cur)) { enc = encuadreParaTarjeta(info.caras, info.ancho, info.alto, ssF, dur + E.TRANS); if (enc) avisos.push('reencuadre de la toma a los ' + cur.toFixed(1) + ' s (una tarjeta tapaba la cara)'); }
-        cortes.push({ clip: info.ruta, ss: ssF, t0: cur, t1: cur + dur, marcas, enc }); rutasUsadas.add(info.ruta); cur += dur;
+        let enc = null; if (!marcas.length && (cerca ? pr.donde : info.caras) && tarjetas.some(([a, b]) => a < cur + dur + E.TRANS && b > cur)) { enc = cerca ? encuadreParaTarjeta([{ t: 0, caras: [{ cx: pr.donde[0], cy: pr.donde[1], w: pr.donde[2] * 2, h: pr.donde[2] * 2 * 9 / 16, p: 1 }] }], 720, 1280, 0, 1) : encuadreParaTarjeta(info.caras, info.ancho, info.alto, ssF, dur + E.TRANS); if (enc) avisos.push('reencuadre de la toma a los ' + cur.toFixed(1) + ' s (una tarjeta tapaba la cara)'); }
+        const listo = pr && pr.estado !== 'normal'; if (pr) protegidas.push({ clip: listo ? pr.ruta : info.ruta, ss: listo ? 0 : ssF }); cortes.push({ clip: listo ? pr.ruta : info.ruta, ss: listo ? 0 : ssF, t0: cur, t1: cur + dur, marcas, enc }); rutasUsadas.add(info.ruta); cur += dur;
       }
       if (cortes.length) { // un resto mínimo se absorbe en la última toma; el montaje de este tramo termina donde termina el dato
         const ult = cortes[cortes.length - 1]; if (tr.b - ult.t1 > 0 && tr.b - ult.t1 < 0.5) ult.t1 = Math.min(tr.b, ult.t0 + MAXC);
@@ -224,8 +229,9 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
         if (!id) { avisos.push('hueco de ' + ha.toFixed(1) + ' a ' + hb.toFixed(1) + ' s sin clips de relleno disponibles'); break; }
         const info = cfg.relleno.info(id), dur = Math.min(USO_MAX_S - (uso.get(id) || 0), hb - a, USO_MAX_S);
         const ss = Math.max(0, Math.min((info.rostro && info.rostro.t) || 0, Math.max(0, (info.duracion || USO_MAX_S) - dur)));
+        const pr = cfg.proteger ? cfg.proteger(info, ss) : undefined, listo = pr && pr.estado !== 'normal'; if (pr === null || (pr && pr.estado === 'otra')) { uso.set(id, USO_MAX_S); continue; }
         uso.set(id, (uso.get(id) || 0) + dur);
-        elementos.push(E.ventanaClip({ clip: info.ruta, ss, cy: 0.64, t0: a, t1: a + dur, marcas: [] }));
+        elementos.push(E.ventanaClip({ clip: listo ? pr.ruta : info.ruta, ss: listo ? 0 : ss, cy: 0.64, t0: a, t1: a + dur, marcas: [] }));
         a += dur;
       }
     }

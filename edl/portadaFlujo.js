@@ -9,14 +9,15 @@ const Tit = require('./portadaTitular');
 // g: guion.json ({ titulo, descripcion, ...}); personas: [{ nombre, foto, alias }] de edl/personas.prepararPersonas (ya con foto de círculo).
 // Foto: 1) la que se pase a mano  2) un cuadro de los cortes de la protagonista QUE SALEN EN ESTE VIDEO (`delVideo`: ids de clips), así la portada
 // cambia en cada video  3) su cara aprobada (siempre la misma: solo si no hubo cuadro del video)  4) el mejor cuadro de su carpeta.
-async function crear({ g, carpeta, canal = '', personas = [], estilo, salida, foto = null, llamarTitular = null, excluir = [], delVideo = [], elegir = Foto.elegirFoto, delVideoFoto = Foto.mejorCuadroDelVideo }) {
+async function crear({ g, carpeta, canal = '', personas = [], estilo, salida, proteger = null, foto = null, llamarTitular = null, excluir = [], delVideo = [], elegir = Foto.elegirFoto, delVideoFoto = Foto.mejorCuadroDelVideo }) {
   let f = null;
   const semilla = (g && g.titulo) || carpeta;
   if (foto && fs.existsSync(foto)) f = { buffer: fs.readFileSync(foto), foco: { x: 0.5, y: 0.35 }, clipId: 'manual' };
-  if (!f && carpeta && delVideo.length) f = await delVideoFoto(carpeta, delVideo, { semilla, excluir }).catch(() => null);
+  const cuidar = x => (x && proteger ? proteger(x) : x); // carpeta con protección: más cerca, cubierta, u otra foto
+  if (!f && carpeta && delVideo.length) { let quedan = delVideo; for (let k = 0; !f && k < (proteger ? 4 : 1) && quedan.length; k++) { const x = await delVideoFoto(carpeta, quedan, { semilla, excluir }).catch(() => null); f = cuidar(x); if (!x) break; quedan = quedan.filter(id => id !== x.clipId); } }
   const ap = !f && carpeta ? require('./personas').fotoAprobada(String(carpeta).replace(/_/g, ' ')) : null; // su cara aprobada (la carpeta puede tener a otras personas)
-  if (!f && ap && ap.an) f = { buffer: fs.readFileSync(ap.ruta), foco: { x: ap.an.rostro.cx, y: ap.an.rostro.cy }, radio: ap.an.rostro.r, clipId: 'aprobada' };
-  if (!f && carpeta) f = await elegir(carpeta, { semilla, excluir });
+  if (!f && ap && ap.an) f = { buffer: fs.readFileSync(ap.ruta), foco: { x: ap.an.rostro.cx, y: ap.an.rostro.cy }, radio: ap.an.rostro.r, clipId: 'aprobada' }; if (f && f.clipId === 'aprobada') f = cuidar(f);
+  for (let k = 0, fuera = [...excluir]; !f && carpeta && k < (proteger ? 5 : 1); k++) { const x = await elegir(carpeta, { semilla, excluir: fuera }); if (!x) break; f = cuidar(x); fuera = [...fuera, x.clipId]; }
   if (!f) return null;
   const t = await Tit.generar({ titulo: (g && g.titulo) || '', descripcion: (g && g.descripcion) || '', llamar: llamarTitular });
   const protag = String(carpeta || '').toLowerCase().replace(/_/g, ' ');
