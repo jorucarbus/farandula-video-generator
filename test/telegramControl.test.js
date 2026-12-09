@@ -58,13 +58,18 @@ test('video listo: llega una vez con su ficha; lo terminado antes de activar el 
   await x.pulsar('v:7:0'); assert.deepEqual(x.acciones[0], ['/api/render-publicado', { nombre: 'n1.mp4', publicado: true }]);
 });
 
-test('fallo: dice el motivo; descartar pide confirmación', async () => {
+test('fallo: dice el motivo; cancelar pide confirmación', async () => {
   const x = armar([trabajo({ estado: 'falló', pausa: null, fin: '2026-12-08T13:00:00Z', log: 'FALLO la tarjeta gráfica está ocupada\n✖ terminó con código 1' })]); await x.c.revisar();
-  assert.match(x.ultimo().text, /tarjeta gráfica está ocupada/); await x.pulsar('z:7'); assert.equal(x.acciones.length, 0); await x.pulsar('z:7:si'); assert.equal(x.acciones[0][0], '/api/descartar-video');
+  assert.match(x.ultimo().text, /tarjeta gráfica está ocupada/); await x.pulsar('z:7'); assert.equal(x.acciones.length, 0); await x.pulsar('z:7:si'); assert.equal(x.acciones[0][0], '/api/cancelar');
   assert.equal(motivoDeFallo(''), 'sin detalle');
 });
 
 test('/estado dice qué corre y deja pararlo', async () => {
   const x = armar([trabajo({ estado: 'corriendo', pausa: null })]); await x.c.alMensaje({ message_id: 1, text: '/estado' });
   assert.match(x.ultimo().text, /Haciendo: #7/); assert.equal(x.ultimo().reply_markup.inline_keyboard[0][0].callback_data, 'k:7');
+});
+
+test('cancelar: el «No» no toca nada y lo ya terminado no se cancela', async () => {
+  const t = trabajo({ estado: 'corriendo', pausa: null }), x = armar([t]); await x.pulsar('z:7'); assert.match(x.ultimo().text, /¿Cancelar #7\?/); await x.pulsar('z:7:no'); assert.equal(x.acciones.length, 0);
+  t.estado = 'listo'; await x.pulsar('z:7'); assert.equal(x.dichos.at(-1), 'Ese ya terminó');
 });

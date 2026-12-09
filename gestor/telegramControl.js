@@ -1,8 +1,8 @@
 // Control remoto del gestor por Telegram (encima de telegramBot.js, que ya trae los guiones por aprobar):
 //  - Mandar un link (o el texto de la noticia) → elegir canal → se crea el video. Lo que se escriba junto al link es la indicación.
 //  - Carpetas y reparto por frase: se aprueban con un toque, o se responde con la carpeta que debe ir.
-//  - Video terminado: llega el archivo, su ficha para copiar y pegar, y «Ya lo publiqué». Si falla: el motivo, Reanudar y Descartar.
-//  - /estado dice qué corre, qué espera y deja parar.
+//  - Video terminado: llega el archivo, su ficha para copiar y pegar, y «Ya lo publiqué». Si falla: el motivo, Reanudar y Cancelar.
+//  - /estado dice qué corre, qué espera y deja parar o cancelar (siempre pregunta antes).
 // Todo pasa por los MISMOS endpoints del gestor, que se niegan si el trabajo ya no espera: lo que se haga primero (PC o teléfono) vale.
 const fs = require('fs');
 const path = require('path');
@@ -36,6 +36,7 @@ function motivoDeFallo(log) {
   return corto([...l].reverse().find(x => /FALLO|error|falló|no pude|no encontr|falta|créditos|⚠/i.test(x)) || l[l.length - 1] || 'sin detalle', 500);
 }
 
+const vivo = t => !['listo', 'descartado'].includes(t.estado);
 const ESPERA = { guion: 'el guion', carpetas: 'las carpetas', distribucion: 'el reparto', compilado: 'el guion del resumen (se aprueba en la PC)' };
 
 // accion(ruta, cuerpo) = POST al gestor; leer(ruta) = GET; canales() = fichas; ficha(nombre) = { titulo, descripcion, hashtags, canal }; renders = carpeta.
@@ -49,7 +50,7 @@ function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, cana
 
   // ---------------------------------------------------------------- carpetas y reparto
   const textoCarpetas = (t, vs) => `📁 Carpetas · #${t.id}\n${corto(t.titulo, 150)}\n\n${vs.map(v => `${v.canal || v.nombre}: ${v.protagonista ? v.protagonista + (v.otras.length ? ' + ' + v.otras.join(', ') : '') + (v.segura ? '' : ' ⚠️ revísala, puede no ser') : '❓ no encontré carpeta'}`).join('\n')}\n\nPara cambiarlas, RESPONDE a este mensaje con la principal y, si quieres, otras separadas por coma.`;
-  const tecladoCarpetas = (t, vs) => teclado(vs.every(v => v.protagonista) ? [[{ text: '✅ Hacer el video', callback_data: `p:${t.id}:${t.tgc.clave}` }]] : []);
+  const tecladoCarpetas = (t, vs) => teclado([[...(vs.every(v => v.protagonista) ? [{ text: '✅ Hacer el video', callback_data: `p:${t.id}:${t.tgc.clave}` }] : []), { text: '✖ Cancelar', callback_data: `z:${t.id}` }]]);
   async function pedirCarpetas(t) {
     const r = await leer(`/api/carpetas-pendiente?id=${t.id}`);
     const videos = r.videos.map(v => ({ nombre: v.nombre, canal: v.canal, protagonista: v.propuesta.protagonista ? v.propuesta.protagonista.carpeta : null, segura: Boolean(v.propuesta.protagonista && v.propuesta.protagonista.segura !== false), otras: (v.propuesta.otras || []).filter(o => o.segura).map(o => o.carpeta) }));
@@ -58,7 +59,7 @@ function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, cana
   async function pedirReparto(t) {
     const r = await leer(`/api/distribucion-pendiente?id=${t.id}`), cuenta = v => Object.entries(v.frases.reduce((o, f) => ({ ...o, [f.carpeta]: (o[f.carpeta] || 0) + 1 }), {})).map(([c, n]) => `${c}: ${n} frase(s)`).join(', ');
     t.tgc = { pausa: 'distribucion', clave: crypto.randomBytes(3).toString('hex') };
-    const m = await decir(`🎞 Reparto de tomas · #${t.id}\n${corto(t.titulo, 150)}\n\n${r.videos.map(v => `${v.canal || v.nombre}: ${cuenta(v)}`).join('\n')}`, teclado([[{ text: '✅ Hacer el video', callback_data: `p:${t.id}:${t.tgc.clave}` }]])); t.tgc.msg = m.message_id; guardar();
+    const m = await decir(`🎞 Reparto de tomas · #${t.id}\n${corto(t.titulo, 150)}\n\n${r.videos.map(v => `${v.canal || v.nombre}: ${cuenta(v)}`).join('\n')}`, teclado([[{ text: '✅ Hacer el video', callback_data: `p:${t.id}:${t.tgc.clave}` }, { text: '✖ Cancelar', callback_data: `z:${t.id}` }]])); t.tgc.msg = m.message_id; guardar();
   }
   const cerrarPregunta = async (t, resultado) => { const c = t.tgc; delete t.tgc; guardar(); if (c && c.msg) await enviar('editMessageText', { message_id: c.msg, text: `📁 #${t.id} · ${resultado}` }).catch(() => {}); };
 
@@ -73,7 +74,7 @@ function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, cana
       const pegar = [x.titulo, x.descripcion, (x.hashtags || []).map(h => (/^#/.test(h) ? h : '#' + h)).join(' ')].filter(Boolean).join('\n\n'); if (pegar) await decir(pegar); // solo: se copia manteniendo apretado
     }
   }
-  const botonesFallo = t => teclado([[{ text: '▶ Reanudar', callback_data: `s:${t.id}` }, { text: 'Descartar', callback_data: `z:${t.id}` }]]);
+  const botonesFallo = t => teclado([[{ text: '▶ Reanudar', callback_data: `s:${t.id}` }, { text: '✖ Cancelar', callback_data: `z:${t.id}` }]]);
 
   async function revisarUno(t) {
     const fin = `${t.estado}:${t.fin || t.inicio || ''}`;
@@ -109,7 +110,7 @@ function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, cana
       const o = opciones()[Number(dato)]; if (!o) { await responder('Opción desconocida'); return true; }
       pedidos.delete(id); // antes de llamar: dos toques no hacen dos videos
       let r; try { r = await accion('/api/crear-video', { fuentes: p.fuentes, canal: o.canal, gemelo: o.gemelo, carpeta: 'auto', instruccion: p.indicacion }); } catch (e) { pedidos.set(id, p); throw e; }
-      await responder('En cola'); await enviar('editMessageText', { message_id: q.message.message_id, text: `🎬 En cola · #${r.id} · ${o.texto}${p.indicacion ? `\nIndicación: «${corto(p.indicacion, 300)}»` : ''}\nEl guion te llega aquí para aprobarlo.` }).catch(() => {});
+      await responder('En cola'); await enviar('editMessageText', { message_id: q.message.message_id, text: `🎬 En cola · #${r.id} · ${o.texto}${p.indicacion ? `\nIndicación: «${corto(p.indicacion, 300)}»` : ''}\nEl guion te llega aquí para aprobarlo.`, ...teclado([[{ text: '✖ Cancelar', callback_data: `z:${r.id}` }]]) }).catch(() => {});
       return true;
     }
     const t = trabajos.find(x => x.id === Number(id)); if (!t) { await apagar(); await responder('Ese trabajo ya no existe'); return true; }
@@ -124,8 +125,14 @@ function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, cana
     if (op === 'v') { const n = (t.nombres || [])[Number(dato)]; await accion('/api/render-publicado', { nombre: n + '.mp4', publicado: true }); await apagar(); await responder('Anotado como publicado'); return true; }
     if (op === 's') { await accion('/api/reanudar', { id: t.id }); await apagar(); await responder('Reanudado'); return true; }
     if (op === 'k') { await accion('/api/parar', { id: t.id }); await apagar(); await responder('Parando'); await decir(`⏸ #${t.id} parado. Lo ya hecho se reutiliza.`, botonesFallo(t)); return true; }
-    if (dato !== 'si') { await enviar('editMessageReplyMarkup', { message_id: q.message.message_id, ...teclado([[{ text: '✖ Sí, descartar', callback_data: `z:${t.id}:si` }, { text: '▶ Mejor reanudar', callback_data: `s:${t.id}` }]]) }); await responder('¿Seguro que lo descarto?'); return true; }
-    await accion('/api/descartar-video', { id: t.id }); await apagar(); await responder('Descartado'); return true;
+// z:<id> pregunta en un mensaje aparte (los botones del original siguen sirviendo si dice que no)
+    if (dato === 'no') { await enviar('editMessageText', { message_id: q.message.message_id, text: `👍 #${t.id} sigue como estaba.` }); await responder('No se canceló'); return true; }
+    if (dato !== 'si') {
+      if (!vivo(t)) { await responder(t.estado === 'listo' ? 'Ese ya terminó' : 'Ese ya está cancelado'); return true; }
+      await decir(`¿Cancelar #${t.id}?\n${corto(t.titulo, 200)}${t.corregir ? '\n(El video ya hecho queda como estaba)' : ''}`, teclado([[{ text: '✖ Sí, cancelar', callback_data: `z:${t.id}:si` }, { text: 'No', callback_data: `z:${t.id}:no` }]])); await responder('¿Seguro?'); return true;
+    }
+    for (const x of [t.tg && t.tg.mensajes && t.tg, t.tgc]) if (x) x.resultado = '✖ Cancelado desde Telegram';
+    await accion('/api/cancelar', { id: t.id }); await responder('Cancelado'); await enviar('editMessageText', { message_id: q.message.message_id, text: `✖ Cancelado · #${t.id}\n${corto(t.titulo, 200)}` }).catch(() => {}); return true;
   }
 
   // ---------------------------------------------------------------- mensajes
@@ -137,9 +144,9 @@ function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, cana
   async function estado() {
     const linea = t => `#${t.id} ${corto(t.titulo, 90)}`, en = e => trabajos.filter(t => t.estado === e), corre = en('corriendo')[0], esperan = en('por aprobar'), cola = en('en cola'), parados = [...en('falló'), ...en('interrumpido'), ...en('pausado')].filter(t => ahora() - new Date(t.fin || t.inicio || t.creado) < 2 * 864e5);
     const partes = [corre ? `▶ Haciendo: ${linea(corre)}${corre.etapa ? `\n   (${corre.etapa})` : ''}` : '💤 Nada corriendo', cola.length && `⏳ En cola:\n${cola.map(linea).join('\n')}`, esperan.length && `✋ Te esperan:\n${esperan.map(t => `${linea(t)} → ${ESPERA[t.pausa] || t.pausa}`).join('\n')}`, parados.length && `⚠️ Parados:\n${parados.map(t => `${linea(t)} (${t.estado})`).join('\n')}`].filter(Boolean);
-    return decir(partes.join('\n\n'), teclado([...(corre ? [[{ text: `⏸ Parar #${corre.id}`, callback_data: `k:${corre.id}` }]] : []), ...parados.slice(-5).map(t => [{ text: `▶ Reanudar #${t.id}`, callback_data: `s:${t.id}` }])]));
+    return decir(partes.join('\n\n'), teclado([...(corre ? [[{ text: `⏸ Parar #${corre.id}`, callback_data: `k:${corre.id}` }, { text: `✖ Cancelar #${corre.id}`, callback_data: `z:${corre.id}` }]] : []), ...[...cola, ...esperan].slice(-6).map(t => [{ text: `✖ Cancelar #${t.id}`, callback_data: `z:${t.id}` }]), ...parados.slice(-5).map(t => [{ text: `▶ Reanudar #${t.id}`, callback_data: `s:${t.id}` }, { text: `✖ Cancelar #${t.id}`, callback_data: `z:${t.id}` }])]));
   }
-  const AYUDA = '📱 Control remoto\n\n• Manda un LINK y elige el canal: se hace el video. Lo que escribas junto al link es la indicación para el guion.\n• También puedes pegar el texto de una noticia.\n• Aquí te llegan el guion, las carpetas y el video terminado.\n\n/estado: qué se está haciendo y qué te espera\n\nLa PC debe estar encendida con la Superapp abierta.';
+  const AYUDA = '📱 Control remoto\n\n• Manda un LINK y elige el canal: se hace el video. Lo que escribas junto al link es la indicación para el guion.\n• También puedes pegar el texto de una noticia.\n• Aquí te llegan el guion, las carpetas y el video terminado.\n\n/estado: qué se está haciendo y qué te espera\n/cancelar: cancelar un trabajo\n\nLa PC debe estar encendida con la Superapp abierta.';
   async function alMensaje(m) {
     const texto = String(m.text || m.caption || '').trim(), r = m.reply_to_message, contestar = { reply_to_message_id: m.message_id };
     const t = r && trabajos.find(x => x.tgc && x.tgc.pausa === 'carpetas' && x.tgc.msg === r.message_id);
@@ -153,14 +160,14 @@ function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, cana
       return true;
     }
     if (r && /^(📁|🎞)/.test(r.text || '')) { await decir('Eso ya no está pendiente: no se cambió nada.', contestar); return true; }
-    if (/^\/(estado|pendientes)\b/i.test(texto)) { await estado(); return true; }
+    if (/^\/(estado|pendientes|cancelar)\b/i.test(texto)) { await estado(); return true; }
     if (/^\//.test(texto)) { await decir(AYUDA); return true; }
     if (r && !/https?:\/\//i.test(texto)) return false; // respuesta a otra cosa (un guion viejo): no es una noticia nueva
     const p = leerPedido(texto); if (!p) { await decir(AYUDA); return true; }
     const k = crypto.randomBytes(3).toString('hex'); pedidos.set(k, p); if (pedidos.size > 30) pedidos.delete(pedidos.keys().next().value);
     await enviar('sendMessage', { ...preguntaCanal(k, p), ...contestar }); return true;
   }
-  const comandos = () => enviar('setMyCommands', { commands: [{ command: 'estado', description: 'Qué se está haciendo y qué te espera' }, { command: 'ayuda', description: 'Cómo pedir un video' }] }).catch(() => {});
+  const comandos = () => enviar('setMyCommands', { commands: [{ command: 'estado', description: 'Qué se está haciendo y qué te espera' }, { command: 'cancelar', description: 'Cancelar un trabajo' }, { command: 'ayuda', description: 'Cómo pedir un video' }] }).catch(() => {});
   return { revisar, alBoton, alMensaje, comandos };
 }
 

@@ -80,7 +80,7 @@ function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => 
       guardar();
     }
   }
-  const botones = (id, vez) => ({ inline_keyboard: [[{ text: '✅ Aprobar', callback_data: `a:${id}:${vez}` }, { text: '↻ Otra versión', callback_data: `r:${id}:${vez}` }], [{ text: '✍️ Dirigir', callback_data: `d:${id}:${vez}` }]] });
+  const botones = (id, vez) => ({ inline_keyboard: [[{ text: '✅ Aprobar', callback_data: `a:${id}:${vez}` }, { text: '↻ Otra versión', callback_data: `r:${id}:${vez}` }], [{ text: '✍️ Dirigir', callback_data: `d:${id}:${vez}` }, { text: '✖ Cancelar', callback_data: `z:${id}` }]] });
   const CUAL = [['Los dos videos', 't'], ['Solo el 1', '0'], ['Solo el 2', '1']];
 
   async function atender(u) {

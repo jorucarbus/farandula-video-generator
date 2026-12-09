@@ -137,6 +137,7 @@ async function bombear() {
       if (code !== 0 && !p.opcional) { t.estado = 'falló'; t.log += `\n✖ terminó con código ${code}\n`; fallo = true; break; }
     }
     t.paso = null;
+    if (t.cancelar) { descartar(t); fallo = true; }
     if (!fallo) { t.fase++; if (f.pausa) { t.estado = 'por aprobar'; t.pausa = f.pausa; } else t.estado = t.fase >= t.fases.length ? 'listo' : 'en cola'; }
   } catch (e) { t.estado = 'falló'; t.paso = null; t.log += String(e); }
   if (t.estado === 'listo' || t.estado === 'falló') { t.fin = new Date().toISOString(); try { const d = path.join(G.DM, 'gestor', 'logs'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `trabajo-${t.id}.log`), t.log); } catch { /* opcional */ } }
@@ -240,13 +241,13 @@ app.post('/api/reanudar', (req, res) => {
   } catch (e) { mal(res, e); }
 });
 // «Parar»: corta el paso que corre (y todo lo que lanzó: ffmpeg, python…) y deja el trabajo en 'pausado'; «Reanudar» lo repite reutilizando lo ya hecho.
+function pararPaso(t) { t.parar = true; const h = hijoActual && hijoActual.t === t ? hijoActual.h : null; if (h && h.pid) execFile('taskkill', ['/PID', String(h.pid), '/T', '/F'], { windowsHide: true }, () => {}); }
 app.post('/api/parar', (req, res) => {
   try {
     const t = trabajos.find(x => x.id === Number(req.body.id)); if (!t) throw new Error('no encuentro ese trabajo');
     if (t.estado === 'en cola') { t.estado = 'pausado'; t.log += '\n⏸ Parado por ti antes de empezar este paso.\n'; guardarTrabajos(); return ok(res, { id: t.id, estado: t.estado }); }
     if (t.estado !== 'corriendo') throw new Error('ese trabajo no está corriendo ni en cola');
-    t.parar = true; const h = hijoActual && hijoActual.t === t ? hijoActual.h : null;
-    if (h && h.pid) execFile('taskkill', ['/PID', String(h.pid), '/T', '/F'], { windowsHide: true }, () => {});
+    pararPaso(t);
     ok(res, { id: t.id, estado: 'parando' });
   } catch (e) { mal(res, e); }
 });
@@ -335,13 +336,25 @@ app.post('/api/dirigir-quitar', (req, res) => { try { const t = pendiente(req.bo
 app.post('/api/guion-anterior', (req, res) => {
   try { const t = pendiente(req.body.id, 'guion'), [n] = elegidos(t, { nombres: [req.body.nombre] }); guardarBorradores(t, { ...(req.body.guiones || {}), [n]: null }); DG.volver(dirNoticia(n)); if (t.tg && t.tg.mensajes) t.tg.renovar = '↩ Volviste a la versión anterior'; t.log += `\n↩ ${n}: versión anterior del guion\n`; guardarTrabajos(); ok(res, { id: t.id }); } catch (e) { mal(res, e); }
 });
+function descartar(t) {
+  t.estado = 'descartado'; t.pausa = null; t.cancelar = false; t.fin = new Date().toISOString();
+  if (t.corregir) { const r = restaurarCorreccion(t.nombres[0]); t.log += `\n✖ Corrección descartada: el video queda como estaba${r ? ` (${r} archivo(s) restaurados)` : ''}\n`; guardarTrabajos(); return; }
+  for (const n of t.nombres || []) { try { fs.writeFileSync(path.join(dirNoticia(n), 'descartado.json'), JSON.stringify({ fecha: t.fin })); } catch { /* la carpeta puede no existir */ } } // para no "recuperarlo" al reiniciar
+  guardarTrabajos();
+}
 app.post('/api/descartar-video', (req, res) => {
   try {
     const t = trabajos.find(x => x.id === Number(req.body.id)); if (!t || !t.fases || !['por aprobar', 'interrumpido', 'falló', 'pausado', 'en cola'].includes(t.estado)) throw new Error('ese trabajo no se puede descartar ahora (si está corriendo, primero páralo)');
-    t.estado = 'descartado'; t.pausa = null; t.fin = new Date().toISOString();
-    if (t.corregir) { const r = restaurarCorreccion(t.nombres[0]); t.log += `\n✖ Corrección descartada: el video queda como estaba${r ? ` (${r} archivo(s) restaurados)` : ''}\n`; guardarTrabajos(); return ok(res, { id: t.id }); }
-    for (const n of t.nombres || []) { try { fs.writeFileSync(path.join(dirNoticia(n), 'descartado.json'), JSON.stringify({ fecha: t.fin })); } catch { /* la carpeta puede no existir */ } } // para no "recuperarlo" al reiniciar
-    guardarTrabajos(); ok(res, { id: t.id });
+    descartar(t); ok(res, { id: t.id });
+  } catch (e) { mal(res, e); }
+});
+// «Cancelar»: descarta el trabajo esté como esté. Si corre, corta el paso y bombear() lo descarta en cuanto el proceso se cierra.
+app.post('/api/cancelar', (req, res) => {
+  try {
+    const t = trabajos.find(x => x.id === Number(req.body.id)); if (!t || !t.fases) throw new Error('no encuentro ese trabajo');
+    if (['listo', 'descartado'].includes(t.estado)) throw new Error(t.estado === 'listo' ? 'ese trabajo ya terminó' : 'ese trabajo ya estaba cancelado');
+    if (t.estado === 'corriendo') { t.cancelar = true; pararPaso(t); } else descartar(t);
+    ok(res, { id: t.id });
   } catch (e) { mal(res, e); }
 });
 

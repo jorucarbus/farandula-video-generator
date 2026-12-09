@@ -481,6 +481,7 @@ function pintarProgreso(p) {
     const m = el('span', { style: 'font-size:12px' }), b = (txt, url, clase, titulo, confirmar) => el('button', { className: 'b' + (clase ? ' ' + clase : ''), style: 'padding:3px 10px;font-size:12px', textContent: txt, title: titulo || '', onclick: ev => { if (confirmar && !confirm(confirmar)) return; ocupado(ev.currentTarget, txt + '…', () => api(url, { id: j.id })).then(actualizarCrear).catch(e => { m.textContent = '⚠ ' + e.message; }); } });
     const fila = [];
     if (j.estado === 'corriendo' || j.estado === 'en cola') fila.push(b('⏸ Parar', '/api/parar', 'r', 'Corta lo que está haciendo. Luego «Reanudar» sigue desde este paso reutilizando lo ya hecho.'));
+    if ((j.estado === 'corriendo' || j.estado === 'en cola') && j.etapas && j.etapas.length) fila.push(b('✖ Cancelar', '/api/cancelar', 'r', 'Lo corta y lo descarta', '¿Cancelar este trabajo?'));
     if (j.estado === 'pausado') fila.push(b('▶ Reanudar', '/api/reanudar', 'p', 'Sigue desde el paso donde lo paraste'));
     if (j.atras) fila.push(b('← Volver a ' + (NOMBRE_PAUSA[j.atras.pausa] || j.atras.pausa), '/api/atras', '', 'Vuelve a la aprobación anterior. Si cambias el guion, la voz se rehace sola.'));
     if (j.estado === 'pausado' && j.etapas && j.etapas.length) fila.push(b('Descartar', '/api/descartar-video', 'r', '', '¿Descartar este video?'));
