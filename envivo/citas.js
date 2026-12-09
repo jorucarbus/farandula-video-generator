@@ -142,7 +142,10 @@ const llamarGemini = (prompt, texto) => { const g = require('../gemini'); return
 // transcripcion: { duracion, palabras: [{w,s,e}] } (salida de whisper_palabras.py)
 async function extraerCitas(transcripcion, { max = 10, nombre = '', pais = '', minSeg = 2.5, maxSeg = 75, literalMin = 0.7, podcast = null, elenco = '',
   llamar = llamarGemini, log = () => {} } = {}) {
-  const palabras = (transcripcion.palabras || []).filter(p => p.w && Number.isFinite(p.s));
+  let palabras = (transcripcion.palabras || []).filter(p => p.w && Number.isFinite(p.s));
+  // Podcast: el adelanto del inicio (frases cortadas que se repiten completas después) no da citas.
+  const adelanto = podcast ? require('./adelanto').finAdelanto(palabras) : 0;
+  if (adelanto) { palabras = palabras.filter(p => p.s >= adelanto); log(`  adelanto del inicio: se saltan los primeros ${adelanto} s`); }
   if (palabras.length < 20) return { citas: [], descartadas: [], aviso: 'la transcripción casi no tiene voz' };
   const contexto = podcast ? [`Podcast: ${nombre}`, podcast.titulo && `Episodio: ${podcast.titulo}`, podcast.invitado && `Invitado: ${podcast.invitado}`, podcast.publicado && `Publicado: ${podcast.publicado}`, pais && `País: ${pais}`, podcast.descripcion && `Descripción: ${podcast.descripcion.slice(0, 1200)}`].filter(Boolean).join('\n') : [nombre && `En vivo de: ${nombre}`, pais && `País: ${pais}`, elenco].filter(Boolean).join('. ');
   const propuestas = [];
@@ -168,7 +171,7 @@ async function extraerCitas(transcripcion, { max = 10, nombre = '', pais = '', m
   citas.sort((a, b) => b.puntaje - a.puntaje || a.t0 - b.t0);
   const top = citas.slice(0, max).map((c, i) => ({ id: `cita-${String(i + 1).padStart(2, '0')}`, ...c }));
   log(`  ${propuestas.length} propuestas, ${top.length} citas ubicadas, ${descartadas.length} descartadas`);
-  return { citas: top, descartadas };
+  return { citas: top, descartadas, ...(adelanto ? { adelanto } : {}) };
 }
 
 module.exports = { extraerCitas, ubicarCita, inicioReal, finReal, bloquesDeTexto, textoConMarcas, ventanas, mmss, aSegundos, PROMPT, PROMPT_PODCAST, PROMPT_VOCES, confirmarHabla, limpiarMomento };
