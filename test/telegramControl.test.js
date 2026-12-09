@@ -2,12 +2,12 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const { crearControl, leerPedido, buscarCarpetas, motivoDeFallo } = require('../gestor/telegramControl');
 
 const CANALES = [{ clave: 'chismexpicante', nombre: 'Chismex Picante', hermano: 'supelupe', monetiza: true }, { clave: 'supelupe', nombre: 'Supe Lupe', hermano: 'chismexpicante', monetiza: false }];
-function armar(trabajos = [], falla = {}) {
+function armar(trabajos = [], falla = {}, yt = null, agenda = { cola: [], grabaciones: [] }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tgc-')), enviados = [], acciones = [], dichos = []; let n = 10, reloj = Date.parse('2026-12-08T12:00:00Z');
-  const c = crearControl({ trabajos, renders: dir, estadoArchivo: path.join(dir, 'e.json'), ahora: () => reloj, canales: () => CANALES, ficha: () => ({ canal: 'Chismex Picante', titulo: 'Título', descripcion: 'Desc', hashtags: ['chisme'] }),
+  const c = crearControl({ trabajos, renders: dir, estadoArchivo: path.join(dir, 'e.json'), info: async () => { if (yt instanceof Error) throw yt; return yt; }, ahora: () => reloj, canales: () => CANALES, ficha: () => ({ canal: 'Chismex Picante', titulo: 'Título', descripcion: 'Desc', hashtags: ['chisme'] }),
     enviar: async (m, x) => { enviados.push([m, x]); return { message_id: ++n }; },
-    accion: async (r, b) => { acciones.push([r, b]); if (falla[r]) throw new Error(falla[r]); const t = trabajos.find(x => x.id === b.id); if (r === '/api/aprobar-carpetas') t.pausa = 'distribucion'; if (r === '/api/aprobar-distribucion') { t.estado = 'en cola'; t.pausa = null; } return { id: b.id || 60 }; },
-    leer: async r => (/carpetas/.test(r) ? { todas: ['BELLAKATH', 'Alejandra_Gaxiola', 'Alejandra_Jaramillo'].map(nombre => ({ nombre })), videos: [{ nombre: 'n1', canal: 'Chismex Picante', propuesta: { protagonista: { carpeta: 'BELLAKATH', segura: true }, otras: [{ carpeta: 'Alejandra_Gaxiola', segura: true }, { carpeta: 'Alejandra_Jaramillo', segura: false }] } }] } : { videos: [{ nombre: 'n1', canal: 'Chismex Picante', frases: [{ carpeta: 'BELLAKATH' }] }] }) });
+    accion: async (r, b) => { acciones.push([r, b]); if (falla[r]) throw new Error(falla[r]); const t = trabajos.find(x => x.id === b.id); if (r === '/api/aprobar-carpetas') t.pausa = 'distribucion'; if (r === '/api/aprobar-distribucion') { t.estado = 'en cola'; t.pausa = null; } return { id: b.id || 60, encolados: 1 }; },
+    leer: async r => r === '/api/agenda' ? agenda : (/carpetas/.test(r) ? { todas: ['BELLAKATH', 'Alejandra_Gaxiola', 'Alejandra_Jaramillo'].map(nombre => ({ nombre })), videos: [{ nombre: 'n1', canal: 'Chismex Picante', propuesta: { protagonista: { carpeta: 'BELLAKATH', segura: true }, otras: [{ carpeta: 'Alejandra_Gaxiola', segura: true }, { carpeta: 'Alejandra_Jaramillo', segura: false }] } }] } : { videos: [{ nombre: 'n1', canal: 'Chismex Picante', frases: [{ carpeta: 'BELLAKATH' }] }] }) });
   const pulsar = data => { const p = data.split(':'); return c.alBoton(p[0], p, { message: { message_id: 1 } }, async t => { dichos.push(t); }); };
   return { c, dir, enviados, acciones, dichos, pulsar, pasar: ms => { reloj += ms; }, ultimo: () => enviados.at(-1)[1], textos: () => enviados.map(e => e[1].text || e[1].caption || '') };
 }
@@ -72,4 +72,26 @@ test('/estado dice qué corre y deja pararlo', async () => {
 test('cancelar: el «No» no toca nada y lo ya terminado no se cancela', async () => {
   const t = trabajo({ estado: 'corriendo', pausa: null }), x = armar([t]); await x.pulsar('z:7'); assert.match(x.ultimo().text, /¿Cancelar #7\?/); await x.pulsar('z:7:no'); assert.equal(x.acciones.length, 0);
   t.estado = 'listo'; await x.pulsar('z:7'); assert.equal(x.dichos.at(-1), 'Ese ya terminó');
+});
+
+const POD = { id: 'abcdefghijk', titulo: 'EL HUECO CON X', canal: 'Estrada Producciones ', duracion: 4387, enVivo: false }, LINK = 'https://www.youtube.com/watch?v=abcdefghijk';
+test('podcast: lo reconoce, se corrige el nombre respondiendo y saca citas; recuerda el nombre', async () => {
+  const x = armar([], {}, POD); await x.c.alMensaje({ message_id: 5, text: LINK }); assert.match(x.ultimo().text, /Dura 73 min: parece un podcast/);
+  await x.c.alMensaje({ message_id: 6, text: 'El Hueco | Juan Fernando Velasco', reply_to_message: { message_id: 11, text: '🎙 Dura' } });
+  const b = x.enviados[1][1].reply_markup.inline_keyboard[0][0]; await x.pulsar(b.callback_data);
+  assert.deepEqual(x.acciones, [['/api/podcast/analizar', { links: LINK, invitado: 'Juan Fernando Velasco', nombre: 'El Hueco', pais: 'ecuador' }]]);
+  assert.equal(x.ultimo().reply_markup.inline_keyboard[0][0].callback_data, 'g:abcdefghijk');
+  await x.c.alMensaje({ message_id: 7, text: LINK }); assert.match(x.ultimo().text, /Podcast: El Hueco/);
+});
+
+test('en vivo: graba; video corto o link ilegible: pregunta el canal y deja elegir citas', async () => {
+  const x = armar([], {}, { ...POD, enVivo: true, duracion: null }); await x.c.alMensaje({ message_id: 5, text: LINK }); await x.pulsar(x.ultimo().reply_markup.inline_keyboard[0][1].callback_data);
+  assert.deepEqual([x.acciones[0][0], x.acciones[0][1].pais], ['/api/agenda/grabar', 'mexico']);
+  for (const yt of [{ ...POD, duracion: 90 }, new Error('x')]) { const z = armar([], {}, yt); await z.c.alMensaje({ message_id: 5, text: LINK }); assert.match(z.ultimo().text, /Para qué canal/); await z.pulsar(z.ultimo().reply_markup.inline_keyboard.flat().find(b => /citas/.test(b.text)).callback_data); assert.ok(z.ultimo().reply_markup.inline_keyboard[0][0].text.includes('Citas · Ecuador')); }
+});
+
+test('cancelar un podcast pregunta antes, esté en cola o analizándose', async () => {
+  for (const [agenda, ruta] of [[{ cola: [{ id: 'q', videoId: 'abcdefghijk' }], grabaciones: [] }, '/api/podcast/quitar'], [{ cola: [], grabaciones: [{ id: 'q', videoId: 'abcdefghijk', estado: 'grabando' }] }, '/api/agenda/cancelar']]) {
+    const x = armar([], {}, null, agenda); await x.pulsar('g:abcdefghijk'); assert.equal(x.acciones.length, 0); await x.pulsar('g:abcdefghijk:si'); assert.deepEqual(x.acciones, [[ruta, { id: 'q' }]]);
+  }
 });
