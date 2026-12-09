@@ -1,6 +1,7 @@
 // Narrador local y gratis (Qwen3-TTS 1.7B directo, herramientas/qwen_voz.py) para los videos de CITAS y para TODO lo de los canales que no
 // monetizan (regla de la dueña, 2026-12-08: esos canales ya no hacen videos cortos, se narran gratis). Las noticias de los canales que
 // monetizan siguen en ElevenLabs. La voz se copia de data-motor/voz-local/muestra.mp3 (+ muestra.txt con lo que dice), elegida en prueba ciega.
+// También es el RESPALDO: si ElevenLabs se queda sin créditos, el resto del mes se narra acá (cada video prueba antes ElevenLabs, así vuelve solo al renovarse).
 // Si falla, falla: nunca cae a ElevenLabs por su cuenta (eso gastaría créditos sin permiso). VOZ_LOCAL=no en .env vuelve todo a ElevenLabs.
 const fs = require('fs'), path = require('path'), os = require('os');
 const { execFile, execFileSync, spawnSync } = require('child_process');
@@ -121,4 +122,13 @@ async function narrar(script, audio, { log = console.log, intentos = 3, tope = 0
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
-module.exports = { toca, paraDecir, enTrozos, errorDeLectura, ajustarASilencios, conPausas, narrar };
+// Corre `pedir` (ElevenLabs); SOLO si se acabaron los créditos narra con la voz local → { pago } o { local }. Cualquier otro error (clave, red) se muestra tal cual.
+async function conRespaldo(pedir, script, audio, { env = process.env, log = console.log, leerLocal = narrar } = {}) {
+  try { return { pago: await pedir() }; } catch (e) {
+    if (!e.cuotaAgotada || env.VOZ_LOCAL === 'no') throw e;
+    log('AVISO: se acabaron los créditos de ElevenLabs; este video se narra con la voz gratis (Qwen)');
+    return { local: await leerLocal(script, audio, { log }) };
+  }
+}
+
+module.exports = { conRespaldo, toca, paraDecir, enTrozos, errorDeLectura, ajustarASilencios, conPausas, narrar };

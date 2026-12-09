@@ -12,7 +12,8 @@ const g = JSON.parse(fs.readFileSync(arg('--guion'), 'utf8')), AUDIO = arg('--au
   }
   const el = require('../elevenlabs'), modelo = require('../ajustes').obtener().modeloVoz;
   console.log('voz:', g.script.length, 'caracteres, modelo', modelo);
-  const a = await el.generarAudioConTiempos(g.script, modelo);
+  const { pago: a, local } = await VL.conRespaldo(() => el.generarAudioConTiempos(g.script, modelo), g.script, AUDIO);
+  if (local) { fs.writeFileSync(PAL, JSON.stringify(local, null, 1)); console.log('audio', AUDIO, local.duracion.toFixed(1) + ' s,', local.palabras.length, 'palabras'); return; }
   fs.mkdirSync(path.dirname(AUDIO), { recursive: true }); fs.copyFileSync(a.audioPath, AUDIO);
   const ch = a.caracteres, st = a.inicios, fi = a.fines || st.slice(1).concat([st[st.length - 1] + 0.3]), pal = []; let ini = -1;
   for (let i = 0; i <= ch.length; i++) { const esp = i === ch.length || /\s/.test(ch[i]); if (!esp && ini < 0) ini = i; if (esp && ini >= 0) { pal.push({ w: ch.slice(ini, i).join(''), s: +st[ini].toFixed(3), e: +fi[i - 1].toFixed(3) }); ini = -1; } }

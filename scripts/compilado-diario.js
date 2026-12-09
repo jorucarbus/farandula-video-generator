@@ -51,11 +51,14 @@ if (require.main === module) (async () => {
   const fVoz = path.join(dir, 'voz.mp3'), fPal = path.join(dir, 'palabras.json');
   if (!(fs.existsSync(fVoz) && fs.existsSync(fPal)) || bandera('--rehacer-voz')) {
     log(`Voz: ${g.script.length} caracteres (se cobra una vez)…`);
-    const el = require('../elevenlabs'), a = await el.generarAudioConTiempos(g.script, require('../ajustes').obtener().modeloVoz);
-    fs.copyFileSync(a.audioPath, fVoz);
+    const el = require('../elevenlabs'), { pago: a, local } = await require('../vozLocal').conRespaldo(() => el.generarAudioConTiempos(g.script, require('../ajustes').obtener().modeloVoz), g.script, fVoz);
+    if (local) fs.writeFileSync(fPal, JSON.stringify(local, null, 1));
+    else {
+      fs.copyFileSync(a.audioPath, fVoz);
     const ch = a.caracteres, st = a.inicios, fi = a.fines || st.slice(1).concat([st[st.length - 1] + 0.3]), pal = []; let ini = -1;
     for (let i = 0; i <= ch.length; i++) { const esp = i === ch.length || /\s/.test(ch[i]); if (!esp && ini < 0) ini = i; if (esp && ini >= 0) { pal.push({ w: ch.slice(ini, i).join(''), s: +st[ini].toFixed(3), e: +fi[i - 1].toFixed(3) }); ini = -1; } }
     fs.writeFileSync(fPal, JSON.stringify({ duracion: await require('../video').obtenerDuracion(fVoz), modelo: a.modelo, palabras: pal }, null, 1));
+    }
   } else log('Voz ya generada; se reutiliza');
   const W = leerJ(fPal), palabras = W.palabras.map(p => ({ palabra: p.w, t0: p.s, t1: p.e })), durVoz = W.duracion, dur = durVoz + 1.0;
   log(`VOZ: ${durVoz.toFixed(1)} s (estimada ${g.estimadaSeg.toFixed(0)} s) → video de ${dur.toFixed(1)} s`);

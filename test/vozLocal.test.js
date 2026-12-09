@@ -37,3 +37,12 @@ test('el corte de frase cae en el silencio real', () => {
   assert.deepEqual([r[1].e, r[2].s, r[3].e], [1.0, 1.3, 2.4]);
   assert.equal(r[0].e, 0.5);
 });
+
+test('respaldo: la voz gratis entra solo cuando ElevenLabs se queda sin créditos', async () => {
+  const EL = require('../elevenlabs'), sin = EL.errorLegible({ response: { data: { detail: { status: 'quota_exceeded', message: '0 credits' } } } }, 'x'), red = EL.errorLegible(new Error('sin internet'), 'x');
+  const o = { env: {}, log: () => {}, leerLocal: async () => 'gratis' };
+  assert.deepEqual(await V.conRespaldo(async () => 'pago', '', '', o), { pago: 'pago' });
+  assert.deepEqual(await V.conRespaldo(async () => { throw sin; }, '', '', o), { local: 'gratis' });
+  await assert.rejects(V.conRespaldo(async () => { throw red; }, '', '', o), /sin internet/);
+  await assert.rejects(V.conRespaldo(async () => { throw sin; }, '', '', { ...o, env: { VOZ_LOCAL: 'no' } }), /créditos/);
+});

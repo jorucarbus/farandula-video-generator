@@ -20,8 +20,10 @@ function esCuotaAgotada(err) {
 function errorLegible(err, prefijo) {
   const { codigo, mensaje } = detalleDeElevenLabs(err);
   if (codigo === 'quota_exceeded') {
-    return new Error(`${prefijo}: se acabaron los créditos de ElevenLabs. Recarga en https://elevenlabs.io/app/subscription `
+    const e = new Error(`${prefijo}: se acabaron los créditos de ElevenLabs. Recarga en https://elevenlabs.io/app/subscription `
       + `(dijo: ${(mensaje || '').slice(0, 160)})`);
+    e.cuotaAgotada = true; // vozLocal.conRespaldo lo mira para terminar el mes con la voz gratis
+    return e;
   }
   return new Error(`${prefijo}: ${mensaje || err.message}`);
 }
@@ -262,6 +264,7 @@ async function verificarVoz() {
 }
 
 module.exports = {
+  errorLegible,
   MODELOS,
   generarAudio,
   generarAudioConTiempos,
