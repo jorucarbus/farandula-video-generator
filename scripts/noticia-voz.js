@@ -1,4 +1,4 @@
-// Genera la voz (ElevenLabs con tiempos por carácter; los videos de CITAS usan la voz local gratis, vozLocal.js) de un guion y deja los tiempos por palabra en el formato de Whisper.
+// Genera la voz (ElevenLabs con tiempos por carácter; las CITAS y los canales que no monetizan usan la voz local gratis, vozLocal.js) de un guion y deja los tiempos por palabra en el formato de Whisper.
 // Uso: node scripts/noticia-voz.js --guion data-motor/noticias/dalia/guion.json --audio "data-motor/audios/2026-11-24 Dalia.mp3" --palabras data-motor/noticias/dalia/palabras.json
 require('dotenv').config();
 const fs = require('fs'), path = require('path');
@@ -6,8 +6,8 @@ const arg = (n, d) => { const i = process.argv.indexOf(n); return i >= 0 ? proce
 const g = JSON.parse(fs.readFileSync(arg('--guion'), 'utf8')), AUDIO = arg('--audio'), PAL = arg('--palabras');
 (async () => {
   const VL = require('../vozLocal');
-  if (VL.toca(g)) {
-    console.log('voz local (gratis, video de cita):', g.script.length, 'caracteres');
+  if (VL.toca(g, arg('--canal'))) {
+    console.log('voz local (gratis):', g.script.length, 'caracteres');
     const r = await VL.narrar(g.script, AUDIO); fs.writeFileSync(PAL, JSON.stringify(r, null, 1)); console.log('audio', AUDIO, r.duracion.toFixed(1) + ' s,', r.palabras.length, 'palabras'); return;
   }
   const el = require('../elevenlabs'), modelo = require('../ajustes').obtener().modeloVoz;

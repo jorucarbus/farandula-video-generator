@@ -431,7 +431,7 @@ function pintarFormulario(p) {
   const fuentes = el('textarea', { rows: 5, style: 'width:100%', placeholder: 'https://… (un link por línea)\n\nTambién puedes pegar aquí un texto o lo que sepas; separa cada bloque con una línea en blanco.' });
   const instr = el('textarea', { rows: 3, maxLength: 4000, style: 'width:100%;resize:vertical', placeholder: 'ej. céntrate en la pelea, no en el concurso; tono más serio' });
   const web = el('input', { type: 'checkbox' }), gem = el('input', { type: 'checkbox' }), revG = el('input', { type: 'checkbox', checked: true }), revC = el('input', { type: 'checkbox', checked: true });
-  const canal = el('select', {}, ...r.canales.map(c => el('option', { value: c.nombre, textContent: c.nombre + (c.monetiza ? '' : ' (corto)') })));
+  const canal = el('select', {}, ...r.canales.map(c => el('option', { value: c.nombre, textContent: c.nombre + (c.monetiza ? '' : ' (voz gratis)') })));
   const carpeta = el('input', { type: 'text', value: 'auto', autocomplete: 'off', style: 'min-width:260px' }); carpeta.setAttribute('list', 'dlCarpetas');
   const msg = el('div', {}), chk = (inp, txt, nota) => el('div', { className: 'fila' }, el('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, inp, txt, nota ? el('span', { className: 'chip gris' }, nota) : ''));
   const ir = el('button', { className: 'b p', textContent: 'Crear video' });
@@ -452,7 +452,7 @@ function pintarFormulario(p) {
     el('div', { className: 'fila' }, el('label', {}, 'Canal', canal), el('label', {}, 'Carpeta de clips (Drive)', carpeta), el('span', { className: 'chip gris', style: 'align-self:end', title: 'Lee las carpetas de Drive y elige la del artista más mencionado en la noticia' }, 'auto = detectar desde la noticia'), el('label', { style: 'flex-direction:row;align-items:center;gap:6px;margin-top:16px' }, gem, ' también el gemelo (canal hermano)')),
     chk(revG, ' aprobar el guion antes de grabar la voz', 'lo lees, lo editas y recién ahí sigue'),
     chk(revC, ' aprobar las carpetas y la distribución por guion antes de renderizar', 'corriges o sumas carpetas y eliges qué carpeta pone las tomas de cada frase'),
-    el('div', { className: 'fila' }, ir, el('span', { className: 'chip gris' }, 'usa Gemini y ElevenLabs: cuesta unos centavos por video')), msg));
+    el('div', { className: 'fila' }, ir, el('span', { className: 'chip gris' }, 'usa Gemini y voz: ElevenLabs en noticias de canales que monetizan, gratis en los demás')), msg));
 }
 
 // Barra de etapas: qué ya pasó, qué está corriendo y qué espera tu visto bueno.

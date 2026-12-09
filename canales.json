@@ -1,5 +1,5 @@
 {
-  "_nota": "Una ficha por canal. Clave = nombre normalizado (minúsculas, sin tildes ni espacios). Campos vacíos (null) = usar el valor de siempre. 'monetiza:false' = guion corto de ~30 s (solo si el interruptor videosCortos está encendido).",
+  "_nota": "Una ficha por canal. Clave = nombre normalizado (minúsculas, sin tildes ni espacios). Campos vacíos (null) = usar el valor de siempre. 'monetiza:false' = se narra con la voz local gratis (en la app vieja: guion corto de ~30 s si videosCortos está encendido).",
   "chismexpicante": {
     "nombre": "Chismex Picante",
     "hermano": "supelupe",

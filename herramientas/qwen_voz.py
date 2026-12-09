@@ -1,0 +1,24 @@
+# Narra con Qwen3-TTS 1.7B (local, gratis), copiando la voz de una muestra. Directo, sin Voicebox.
+# Uso: python qwen_voz.py pedido.json   pedido = {trozos:[texto...], muestra:wav, muestraTexto, semilla, salida:wav}
+# Cada trozo (varias frases) se lee por separado y se une con 0,15 s de aire. faster-qwen3-tts = mismo modelo con grafos de CUDA.
+import json, sys, time
+t0 = time.time()
+import numpy as np, soundfile as sf, torch
+from faster_qwen3_tts import FasterQwen3TTS
+
+p = json.load(open(sys.argv[1], encoding='utf8'))
+try:
+    m = FasterQwen3TTS.from_pretrained('Qwen/Qwen3-TTS-12Hz-1.7B-Base', local_files_only=True)
+except OSError:  # primera vez en una PC: baja el modelo (4,3 GB)
+    m = FasterQwen3TTS.from_pretrained('Qwen/Qwen3-TTS-12Hz-1.7B-Base')
+t1 = time.time()
+torch.manual_seed(p['semilla'])
+partes, sr = [], 24000
+for texto in p['trozos']:
+    # 12,5 cuadros por segundo: tope holgado por si el modelo no encuentra el final
+    a, sr = m.generate_voice_clone(text=texto, language='Spanish', ref_audio=p['muestra'], ref_text=p['muestraTexto'], non_streaming_mode=True,
+                                   max_new_tokens=min(1500, 60 + int(len(texto) * 1.6)))
+    partes += [np.asarray(a[0], dtype=np.float32).reshape(-1), np.zeros(int(sr * 0.15), dtype=np.float32)]
+onda = np.concatenate(partes[:-1])
+sf.write(p['salida'], onda, sr)
+print(json.dumps({'duracion': len(onda) / sr, 'carga': round(t1 - t0, 1), 'voz': round(time.time() - t1, 1), 'vramMB': torch.cuda.max_memory_reserved() // 1048576}))

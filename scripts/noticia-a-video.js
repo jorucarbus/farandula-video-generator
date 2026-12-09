@@ -8,7 +8,7 @@
 //   node scripts/noticia-a-video.js --texto "texto de la noticia" ...        (o --archivo ruta.txt)
 //   Lo que venga después de "--" se pasa tal cual a scripts/video-narrativo.js (p. ej. -- --tono emotivo --sin-musica).
 // --hasta-guion: se detiene con el guion escrito (para aprobarlo o editarlo en guion.json); al volver a correr sin la bandera sigue desde ahí.
-// El canal decide el largo: los que no monetizan (interruptor videosCortos de la app) salen cortos y SIN el mínimo de 60 s.
+// Todos los canales salen de más de un minuto (2026-12-08). Los que no monetizan ya no hacen videos cortos: se narran con la voz local gratis (vozLocal.js).
 require('dotenv').config();
 const fs = require('fs'), path = require('path'), { spawnSync } = require('child_process');
 const RAIZ = path.join(__dirname, '..'), DM = path.join(RAIZ, 'data-motor');
@@ -22,7 +22,7 @@ const log = (...a) => console.log(...a);
 
 (async () => {
   const largos = require('../largos'), gemini = require('../gemini'), ajustes = require('../ajustes').obtener();
-  const canal = arg('--canal', 'Chismex Picante'), ficha = require('../canales').obtener(canal), objetivo = largos.objetivoPara(canal, ajustes.videosCortos);
+  const canal = arg('--canal', 'Chismex Picante'), ficha = require('../canales').obtener(canal), objetivo = largos.NORMAL;
   const dosTiempos = Boolean(ajustes.guionDosTiempos) && objetivo.id === 'normal';
   log(`Canal "${canal}" → guion ${objetivo.id} (${objetivo.min}-${objetivo.max} palabras${dosTiempos ? ', en dos tiempos' : ''})`);
 
@@ -275,7 +275,7 @@ ${citaPedido.instruccion}
   const audio = arg('--audio', path.join(DM, 'audios', voces.length && !rehacer ? voces[voces.length - 1] : `${new Date().toISOString().slice(0, 10)} ${nombre}.mp3`));
   const correr = (script, a) => { const r = spawnSync(process.execPath, [path.join(__dirname, script), ...a], { stdio: 'inherit', cwd: RAIZ, env: { ...process.env, ...(ficha && ficha.vozId ? { ELEVENLABS_VOICE_ID: ficha.vozId } : {}) } }); if (r.status !== 0) throw new Error(`${script} falló (código ${r.status})`); };
   if (fs.existsSync(audio) && fs.existsSync(fPal) && !rehacer) log('Voz ya generada; se reutiliza');
-  else { log(`Voz: ${g.script.length} caracteres…`); correr('noticia-voz.js', ['--guion', fGuion, '--audio', audio, '--palabras', fPal]); }
+  else { log(`Voz: ${g.script.length} caracteres…`); correr('noticia-voz.js', ['--canal', canal, '--guion', fGuion, '--audio', audio, '--palabras', fPal]); }
 
   // Gemelos: la portada del otro canal NO debe usar la misma foto. `render.json` recuerda de cuál video se hizo el gemelo (`desde`) para que también valga al re-renderizar.
   const leerJ = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
@@ -286,9 +286,9 @@ ${citaPedido.instruccion}
   const excluirPortada = hermanos.map(d => (leerJ(path.join(DM, 'noticias', d, 'portada.json')) || {}).clipId).filter(Boolean);
   if (excluirPortada.length) log(`Portada: se evita la foto del video hermano (${excluirPortada.join(', ')})`);
   try { fs.writeFileSync(path.join(DM, 'noticias', nombre, 'render.json'), JSON.stringify({ carpeta, canal, ...(desdeEfectivo ? { desde: desdeEfectivo } : {}), actualizado: new Date().toISOString() }, null, 1)); } catch { /* opcional: sin esto el re-render detecta la carpeta solo */ }
-  // ---- 5) director + ensamblador + render (motor sin muñeco). Mínimo de 60 s solo si el canal NO es corto.
+  // ---- 5) director + ensamblador + render (motor sin muñeco). Mínimo de 60 s, salvo un guion corto de antes (al re-renderizarlo quedaría medio minuto de pura música).
   const salida = arg('--salida', path.join(DM, 'renders', `${nombre}.mp4`));
-  const minimo = objetivo.id === 'corto' || (g.cita && g.cita.partes) ? ['--minimo', '0'] : []; // con la cita en partes el video termina en el remate: sin cola de relleno
+  const guionCorto = contarPalabras(g.script) < 120, minimo = guionCorto || (g.cita && g.cita.partes) ? ['--minimo', '0'] : []; // con la cita en partes el video termina en el remate: sin cola de relleno
   // Índice del artista (primera vez: baja, etiqueta con Gemini y mide SOLO los clips sin etiqueta; después no hace nada). Va ANTES de medir: una carpeta nueva todavía no tiene lista de clips.
   spawnSync(process.execPath, [path.join(__dirname, 'biblioteca-indexar-nuevos.js'), carpeta], { stdio: 'inherit', cwd: RAIZ });
   if (fs.existsSync(path.join(DM, 'biblioteca', carpeta + '.clips.json'))) { // si el índice no se pudo armar (sin Drive), se sigue sin medir en vez de caerse
@@ -299,7 +299,7 @@ ${citaPedido.instruccion}
   if (g.cita) correr('insertar-cita.js', ['--guion', fGuion, '--palabras', fPal, '--video', salida]); // la cita del en vivo con su audio original, tras la frase que la presenta
   // ---- 6) juez: una mirada barata (1 llamada, 1 imagen) a lo que se ve mal. Nunca rompe el flujo; --sin-juez lo salta.
   if (!bandera('--sin-juez') && !process.env.SIN_JUEZ) {
-    try { await require('../edl/juezVideo').juzgar({ video: salida, guion: g, dir, minimo: objetivo.id === 'corto' ? 0 : 60, log }); }
+    try { await require('../edl/juezVideo').juzgar({ video: salida, guion: g, dir, minimo: guionCorto ? 0 : 60, log }); }
     catch (e) { log('(el juez no pudo revisar el video: ' + String(e.message).slice(0, 100) + ')'); }
   }
   log(`\nListo: ${salida}\nTítulo: ${g.titulo}\nDescripción: ${g.descripcion || ''}\n${(g.hashtags || []).join(' ')}`);
