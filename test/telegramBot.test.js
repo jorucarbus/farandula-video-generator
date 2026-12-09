@@ -66,7 +66,7 @@ test('corregir respondiendo: guarda la corrección del guion respondido y la man
   await x.bot.atender({ message: { message_id: 901, chat: { id: 55 }, text: 'muy corto', reply_to_message: { message_id: 101 } } });
   assert.match(x.enviados.at(-1).text, /No se guardó/);
   await x.pulsar('a');
-  assert.deepEqual(x.acciones[0][1], { id: 7, guiones: { 'n1-gemelo': corregido } });
+  assert.deepEqual(x.acciones[0][1], { id: 7, guiones: { 'n1-gemelo': corregido }, vistos: { n1: SCRIPT, 'n1-gemelo': SCRIPT } });
   assert.match(x.editados[0].text, /con 1 corrección/);
 });
 
@@ -75,4 +75,11 @@ test('ignora otros chats', async () => {
   await x.bot.atender({ callback_query: { id: 'q', data: 'a:7:1', message: { chat: { id: 999 } } } });
   await x.bot.atender({ message: { message_id: 5, chat: { id: 999 }, text: SCRIPT, reply_to_message: { message_id: 101 } } });
   assert.equal(x.acciones.length, 0); assert.equal(x.enviados.length, 2);
+});
+
+test('si el guion cambió en el PC, Aprobar no manda el viejo: llega la versión nueva', async () => {
+  const x = armar(); const t = x.trabajos[0]; await x.bot.revisar();
+  t.tg.mensajes[0].visto = SCRIPT; const bot2 = crearBot({ token: 'T', chat: 55, trabajos: x.trabajos, leerGuiones: () => [], llamar: async (m, c) => { if (m === 'answerCallbackQuery') x.respuestas.push(c.text); return {}; }, accion: async () => { throw new Error('el guion cambió mientras tenías esta pantalla abierta'); } });
+  await bot2.atender({ callback_query: { id: 'q', data: 'a:7:1', message: { chat: { id: 55 } } } });
+  assert.match(x.respuestas.at(-1), /versión nueva/); assert.ok(t.tg.renovar);
 });

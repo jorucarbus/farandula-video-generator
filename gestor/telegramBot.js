@@ -74,7 +74,7 @@ function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => 
         for (let i = 0; i < gs.length; i++) {
           const texto = textoGuion(t, gs[i], i, gs.length), ultimo = i === gs.length - 1;
           const m = await tg('sendMessage', { chat_id: CHAT, text: texto, ...(ultimo ? { reply_markup: botones(t.id, vez) } : {}) });
-          mensajes.push({ msg: m.message_id, nombre: gs[i].nombre, canal: gs[i].canal || gs[i].nombre, texto });
+          mensajes.push({ msg: m.message_id, nombre: gs[i].nombre, canal: gs[i].canal || gs[i].nombre, texto, visto: gs[i].script });
         }
       } catch (e) { log('Telegram: no pude mandar el guion de #' + t.id + ':', e.message); if (!mensajes.length) t.tg = { vez }; }
       guardar();
@@ -96,7 +96,7 @@ function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => 
         if (op === 'a') {
           const ed = t.tg.ediciones || {}, n = Object.keys(ed).length;
           t.tg.resultado = '✔ Aprobado desde Telegram' + (n ? ` (con ${n} corrección(es) tuya(s))` : '');
-          await accion('/api/aprobar-guion', { id: t.id, guiones: ed });
+          await accion('/api/aprobar-guion', { id: t.id, guiones: ed, vistos: Object.fromEntries(t.tg.mensajes.filter(x => typeof x.visto === 'string').map(x => [x.nombre, x.visto])) });
           await responder('Aprobado'); await cerrar(t, t.tg.resultado);
         } else if (op === 'r') {
           t.tg.resultado = '↻ Otra versión pedida desde Telegram (te llega cuando esté)';
@@ -109,7 +109,7 @@ function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => 
           const p = await tg('sendMessage', { chat_id: CHAT, text: `✍️ ¿Qué cambio en el guion de ${l.map(x => x.canal).join(' y ')} (#${t.id})? Responde a ESTE mensaje con tu indicación: por dónde va, qué quitar, qué tono.`, reply_markup: { force_reply: true } });
           t.tg.dirigir = { ...(t.tg.dirigir || {}), [p.message_id]: l.map(x => x.nombre) }; guardar(); await responder('Escribe tu indicación');
         } else return responder('Botón desconocido');
-      } catch (e) { if (t.tg) delete t.tg.resultado; await responder(('No se pudo: ' + e.message).slice(0, 190)); }
+      } catch (e) { if (t.tg) delete t.tg.resultado; if (/el guion cambió/.test(e.message) && t.tg && t.tg.mensajes) { t.tg.renovar = '✎ El guion cambió en el PC: te mando la versión nueva'; return responder('El guion cambió en el PC: te mando la versión nueva'); } await responder(('No se pudo: ' + e.message).slice(0, 190)); }
       return;
     }
     const m = u.message; if (!m || String(m.chat && m.chat.id) !== CHAT) return;
