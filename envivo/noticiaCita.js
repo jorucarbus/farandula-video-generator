@@ -161,24 +161,34 @@ function assCita({ rotulo = 'EN VIVO', dura = 10, fuente = 'Outfit', rotuloY = 2
     ...(tramos || [[0, dura]]).map(([a, b]) => `Dialogue: 1,${tiempoASS(a)},${tiempoASS(b)},Rotulo,,0,0,0,,${limpiarASS(rotulo.toUpperCase())}`)].join('\n') + '\n';
 }
 
-// Varios clips (gancho, contexto, remate): narración cortada en cada `tc` y el clip en medio. clips: [{ grabacion, tc, desde, dura, ass, recorte, ganancia }] (ass y fontsdir RELATIVOS al cwd: en Windows «C:» rompe el filtro)
-// en orden; `fin` = dónde acaba la narración (el video termina con el último clip si entra justo ahí). componer(c, k) permite otro encuadre.
-function argsEmpalmeVarios({ narrado, clips, fin, fontsdir, salida, nivel = -16, fps = 30, componer = null }) {
+// Varios clips (gancho, contexto, remate): narración cortada en cada `tc` y el clip en medio. clips: [{ grabacion, tc, desde, dura, ass, recorte, ganancia, subs }]
+// (ass y fontsdir RELATIVOS al cwd: en Windows «C:» rompe el filtro), en orden; `fin` = dónde acaba la narración. componer(c, k) permite otro encuadre.
+// Se arma POR PIEZAS: cada tramo de narración y cada clip es un ffmpeg aparte (1-4 s cada uno) y al final solo se pegan.
+// Todo en un único comando (muchas entradas, split, overlay y concat) dejaba a ffmpeg 8 trabado para siempre en algunos videos
+// (#63 de La Naple: cuadro 902, media hora, sin error). Cada pieza dura un número exacto de cuadros y su audio lo mismo: al pegar no se corre.
+// Devuelve { piezas: [{ nombre, args }], unir: (lista, salida) => args }: los args de cada pieza no llevan el archivo de salida (va `nombre`).
+function piezasEmpalme({ narrado, clips, fin, fontsdir, fps = 30, componer = null }) {
   const v = `fps=${fps},scale=1080:1920,setsar=1,format=yuv420p`, a = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo', esc = p => p.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
-  const f = [], orden = [], ent = []; let t = 0;
-  const voz = (x, y, n) => { const d = y - x; if (d < 0.015) return; f.push(`[0:v]trim=${x.toFixed(3)}:${y.toFixed(3)},setpts=PTS-STARTPTS,${v}[nv${n}]`, `[0:a]atrim=${x.toFixed(3)}:${y.toFixed(3)},asetpts=PTS-STARTPTS,${a}${d > 0.2 ? `,afade=t=in:d=0.04,afade=t=out:st=${(d - 0.04).toFixed(3)}:d=0.04` : ',volume=0'}[na${n}]`); orden.push(`[nv${n}][na${n}]`); };
+  const cod = n => ['-frames:v', String(n), '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-r', String(fps), '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2'];
+  const cuadros = d => Math.max(1, Math.round(d * fps)), seg = n => (n / fps).toFixed(4), piezas = [];
+  const voz = (x, y) => {
+    const d = y - x; if (d < 0.015) return; const n = cuadros(d), D = seg(n);
+    piezas.push({ nombre: `pieza-${piezas.length}.mkv`, args: ['-y', '-v', 'error', '-ss', x.toFixed(3), '-t', (d + 0.2).toFixed(3), '-i', narrado,
+      '-filter_complex', `[0:v]trim=0:${d.toFixed(4)},setpts=PTS-STARTPTS,${v},tpad=stop_mode=clone:stop=-1[v];[0:a]atrim=0:${d.toFixed(4)},asetpts=PTS-STARTPTS,${a}${d > 0.2 ? `,afade=t=in:d=0.04,afade=t=out:st=${(d - 0.04).toFixed(3)}:d=0.04` : ',volume=0'},apad,atrim=0:${D}[a]`,
+      '-map', '[v]', '-map', '[a]', ...cod(n)] });
+  };
+  let t = 0;
   clips.forEach((c, k) => {
-    voz(t, c.tc, k); t = c.tc; ent.push('-ss', String(c.desde), '-t', String(c.dura), '-i', c.grabacion);
-    const base = componer && componer(c, k);
-    f.push(...(base || [`[${k + 1}:v]setpts=PTS-STARTPTS${c.recorte ? ',' + c.recorte : ''},split[p${k}][q${k}]`, `[p${k}]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:4,eq=brightness=-0.14[f${k}]`, `[q${k}]scale=1080:1920:force_original_aspect_ratio=decrease[e${k}]`, `[f${k}][e${k}]overlay=(W-w)/2:max(0\\,(H-h)/2-140)[b${k}]`]),
-      ...(c.subs ? [`[b${k}][${1 + clips.length + clips.slice(0, k).filter(x => x.subs).length}:v]overlay=${c.subs.x}:${c.subs.y}:eof_action=pass[d${k}]`] : []),
-      `[${c.subs ? 'd' : 'b'}${k}]ass='${esc(c.ass)}':fontsdir='${esc(fontsdir)}',${v}[cv${k}]`,
-      `[${k + 1}:a]asetpts=PTS-STARTPTS,volume=${(c.ganancia || 0).toFixed(1)}dB,alimiter=limit=0.84:level=false,${a},apad,atrim=0:${c.dura},afade=t=in:d=0.05,afade=t=out:st=${Math.max(0, c.dura - 0.08).toFixed(3)}:d=0.08[ca${k}]`);
-    orden.push(`[cv${k}][ca${k}]`);
+    voz(t, c.tc); t = c.tc;
+    const n = cuadros(c.dura), D = seg(n), local = s => s.replace(new RegExp(`\\[${k + 1}:([va])\\]`, 'g'), '[0:$1]');
+    const base = (componer && componer(c, k)) || [`[${k + 1}:v]setpts=PTS-STARTPTS${c.recorte ? ',' + c.recorte : ''},split[p${k}][q${k}]`, `[p${k}]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:4,eq=brightness=-0.14[f${k}]`, `[q${k}]scale=1080:1920:force_original_aspect_ratio=decrease[e${k}]`, `[f${k}][e${k}]overlay=(W-w)/2:max(0\\,(H-h)/2-140)[b${k}]`];
+    const f = [...base.map(local), ...(c.subs ? [`[b${k}][1:v]overlay=${c.subs.x}:${c.subs.y}:eof_action=pass[d${k}]`] : []),
+      `[${c.subs ? 'd' : 'b'}${k}]ass='${esc(c.ass)}':fontsdir='${esc(fontsdir)}',${v},tpad=stop_mode=clone:stop=-1[v]`,
+      `[0:a]asetpts=PTS-STARTPTS,volume=${(c.ganancia || 0).toFixed(1)}dB,alimiter=limit=0.84:level=false,${a},apad,atrim=0:${D},afade=t=in:d=0.05,afade=t=out:st=${Math.max(0, n / fps - 0.08).toFixed(3)}:d=0.08[a]`];
+    piezas.push({ nombre: `pieza-${piezas.length}.mkv`, args: ['-y', '-v', 'error', '-ss', String(c.desde), '-t', String(c.dura), '-i', c.grabacion, ...(c.subs ? ['-i', c.subs.ruta] : []), '-filter_complex', f.join(';'), '-map', '[v]', '-map', '[a]', ...cod(n)] });
   });
-  voz(t, fin, 'z'); for (const c of clips) if (c.subs) ent.push('-i', c.subs.ruta); // tarjetas de subtítulos: entradas después de los clips
-  f.push(`${orden.join('')}concat=n=${orden.length}:v=1:a=1[v][a]`);
-  return ['-y', '-v', 'error', '-i', narrado, ...ent, '-filter_complex', f.join(';'), '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', salida];
+  voz(t, fin);
+  return { piezas, unir: (lista, salida) => ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', lista, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', salida] };
 }
 
 // Bordes negros de la grabación (p. ej. un video vertical dentro de un en vivo horizontal): 'crop=w:h:x:y' o null si no hay.
@@ -204,4 +214,4 @@ function datosCita(dirEnVivo, idCita) {
   return { cita, tr, fuente: f, video: v ? v.ruta : null, base: v ? v.base : 0 };
 }
 
-module.exports = { guionMarcado, leerGuionMarcado, argsEmpalmeVarios, reglaTiempo, momentoDe, asegurarMomento, temporalidad, fechaLarga, esPodcast, rotuloDe, marcarCita, quitarMarca, MARCA, textoFuente, instruccionCita, puntoDeInsercion, asegurarDosPuntos, tiempoDeCorte, assCita, recorteDeBordes, argsCropdetect, margenSubtitulos, datosCita };
+module.exports = { guionMarcado, leerGuionMarcado, piezasEmpalme, reglaTiempo, momentoDe, asegurarMomento, temporalidad, fechaLarga, esPodcast, rotuloDe, marcarCita, quitarMarca, MARCA, textoFuente, instruccionCita, puntoDeInsercion, asegurarDosPuntos, tiempoDeCorte, assCita, recorteDeBordes, argsCropdetect, margenSubtitulos, datosCita };

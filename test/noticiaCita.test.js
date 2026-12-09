@@ -52,13 +52,19 @@ test('recorteDeBordes toma el último crop y descarta casi todo el cuadro', () =
   assert.equal(NC.recorteDeBordes('crop=1818:958:102:122', 1920, 1080, 0.7), null, 'estudio oscuro de un podcast');
 });
 
-test('argsEmpalmeVarios: un clip en medio, o gancho al abrir y remate al cerrar sin cola', () => {
-  const c = { grabacion: 'g.mkv', desde: 100, dura: 7, ass: 'c.ass', ganancia: -3 }, f = a => a[a.indexOf('-filter_complex') + 1], base = { narrado: 'n.mp4', fontsdir: 'x', salida: 's.mp4' };
-  const a = NC.argsEmpalmeVarios({ ...base, fin: 60, clips: [{ ...c, tc: 12.5, recorte: 'crop=10:10:0:0' }] });
-  assert.match(f(a), /\[nv0\]\[na0\]\[cv0\]\[ca0\]\[nvz\]\[naz\]concat=n=3/); assert.match(f(a), /crop=10:10:0:0,split/); assert.match(f(a), /volume=-3.0dB/);
-  assert.deepEqual(a.slice(a.indexOf('-ss'), a.indexOf('-ss') + 4), ['-ss', '100', '-t', '7']);
-  const b = f(NC.argsEmpalmeVarios({ ...base, fin: 40, clips: [{ ...c, tc: 1 / 30 }, { ...c, tc: 20 }, { ...c, tc: 40 }] }));
-  assert.match(b, /\[nv0\]\[na0\]\[cv0\]\[ca0\]\[nv1\]\[na1\]\[cv1\]\[ca1\]\[nv2\]\[na2\]\[cv2\]\[ca2\]concat=n=6/);
+test('piezasEmpalme: una pieza por tramo de narración y por clip, con cuadros exactos; se pegan sin recodificar el video', () => {
+  const c = { grabacion: 'g.mkv', desde: 100, dura: 7, ass: 'c.ass', ganancia: -3 }, base = { narrado: 'n.mp4', fontsdir: 'x' }, fc = p => p.args[p.args.indexOf('-filter_complex') + 1];
+  const a = NC.piezasEmpalme({ ...base, fin: 60, clips: [{ ...c, tc: 12.5, recorte: 'crop=10:10:0:0', subs: { ruta: 's.mov', x: 1, y: 2 } }] });
+  assert.deepEqual(a.piezas.map(p => p.nombre), ['pieza-0.mkv', 'pieza-1.mkv', 'pieza-2.mkv']);
+  const [v0, clip, v1] = a.piezas;
+  assert.deepEqual(v0.args.slice(v0.args.indexOf('-ss'), v0.args.indexOf('-ss') + 6), ['-ss', '0.000', '-t', '12.700', '-i', 'n.mp4']); assert.equal(v0.args[v0.args.indexOf('-frames:v') + 1], '375');
+  assert.match(fc(clip), /^\[0:v\]setpts=PTS-STARTPTS,crop=10:10:0:0,split/); assert.match(fc(clip), /\[b0\]\[1:v\]overlay=1:2/); assert.match(fc(clip), /volume=-3.0dB/); assert.doesNotMatch(fc(clip), /\[[2-9]:/);
+  assert.deepEqual(clip.args.slice(clip.args.indexOf('-ss'), clip.args.indexOf('-ss') + 8), ['-ss', '100', '-t', '7', '-i', 'g.mkv', '-i', 's.mov']);
+  assert.equal(clip.args[clip.args.indexOf('-frames:v') + 1], '210'); assert.match(fc(clip), /atrim=0:7.0000/);
+  assert.match(fc(v1), /\[0:v\]trim=0:47.5000/); assert.equal(v1.args[v1.args.indexOf('-ss') + 1], '12.500');
+  assert.match(a.unir('l.txt', 's.mp4').join(' '), /-f concat -safe 0 -i l\.txt -c:v copy -c:a aac .* s\.mp4$/);
+  const b = NC.piezasEmpalme({ ...base, fin: 40, clips: [{ ...c, tc: 1 / 30 }, { ...c, tc: 20 }, { ...c, tc: 40 }] });
+  assert.equal(b.piezas.length, 6, 'gancho al abrir y remate al cerrar: sin tramo vacío al final'); assert.equal(b.piezas[0].args[b.piezas[0].args.indexOf('-frames:v') + 1], '1');
 });
 
 test('instruccionCita pide dos puntos y no repetir la cita', () => {

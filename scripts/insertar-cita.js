@@ -68,7 +68,10 @@ const tmp = path.join(RAIZ, 'data-motor', 'tmp', 'cita-' + process.pid); fs.mkdi
     clips.push({ tipo: p.tipo, grabacion: path.resolve(p.grabacion), tc: p.tc, desde, dura: t.dura, ass, recorte, planos, acercamientos, subs, dim: dimV, ganancia: suena === null ? 0 : Math.max(-20, Math.min(20, nivel - suena)) });
   }
   if (fin === null) fin = Number(ffprobe(video, 'format=duration', null));
-  execFileSync(FFMPEG, NC.argsEmpalmeVarios({ componer: (x, k) => (x.planos ? ENC.filtros(x, k) : null), narrado: path.resolve(video), clips, fin, fontsdir: path.relative(tmp, path.join(RAIZ, 'assets', 'fuentes')), salida }), { cwd: tmp, stdio: ['ignore', 'inherit', 'inherit'], timeout: 1800000, windowsHide: true });
+  const E = NC.piezasEmpalme({ componer: (x, k) => (x.planos ? ENC.filtros(x, k) : null), narrado: path.resolve(video), clips, fin, fontsdir: path.relative(tmp, path.join(RAIZ, 'assets', 'fuentes')) });
+  for (const p of E.piezas) execFileSync(FFMPEG, [...p.args, p.nombre], { cwd: tmp, stdio: ['ignore', 'inherit', 'inherit'], timeout: 300000, windowsHide: true }); // cada pieza tarda segundos
+  fs.writeFileSync(path.join(tmp, 'piezas.txt'), E.piezas.map(p => `file '${p.nombre}'`).join('\n') + '\n');
+  execFileSync(FFMPEG, E.unir('piezas.txt', salida), { cwd: tmp, stdio: ['ignore', 'inherit', 'inherit'], timeout: 300000, windowsHide: true });
   fs.copyFileSync(salida, video);
   fs.writeFileSync(marca, JSON.stringify({ tam: fs.statSync(video).size, cita: cita.id, clips: clips.map(c => ({ tipo: c.tipo, tc: c.tc, dura: c.dura })), fecha: new Date().toISOString() }, null, 1));
   // ya se usó: el archivador puede guardar la grabación en Telegram cuando la dueña lo pida
