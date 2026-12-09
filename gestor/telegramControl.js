@@ -16,9 +16,16 @@ const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ
 const corto = (t, n) => (String(t).length > n ? String(t).slice(0, n - 1) + '…' : String(t));
 
 // Mensaje suelto → { fuentes, indicacion } o null si no alcanza para un video.
+const LINK = /(?:https?:\/\/|www\.)\S+|(?<![\w@.-])(?:[a-z0-9-]+\.)+[a-z]{2,}\/\S+/gi, hayLink = t => (String(t).match(LINK) || []).length > 0; // también «youtu.be/…» sin https
+// Texto del mensaje + los links que Telegram trae aparte (texto con enlace, vista previa, botones de un reenviado). Un comando delante de un link sobra.
+function textoDe(m) {
+  let t = String(m.text || m.caption || '').trim();
+  if (!hayLink(t)) { const u = [...(m.entities || m.caption_entities || []).map(e => e.url), m.link_preview_options && m.link_preview_options.url, ...((m.reply_markup && m.reply_markup.inline_keyboard) || []).flat().map(b => b.url)].find(x => /^https?:\/\//i.test(x || '')); if (u) t = `${u}\n${t}`; }
+  return hayLink(t) ? t.replace(/^\/(?:[a-z_]+(?:@\w+)?\s+|\s*(?=https?:|www\.))/i, '').trim() : t;
+}
 function leerPedido(texto) {
-  const t = String(texto || '').trim(), links = [...new Set(t.match(/https?:\/\/\S+/gi) || [])];
-  if (links.length) return { fuentes: links.join('\n'), n: links.length, indicacion: t.replace(/https?:\/\/\S+/gi, ' ').replace(/\s+/g, ' ').trim() };
+  const t = String(texto || '').trim(), links = [...new Set((t.match(LINK) || []).map(u => (/^https?:/i.test(u) ? u : 'https://' + u).replace(/[)\],.;»"']+$/, '')))];
+  if (links.length) return { fuentes: links.join('\n'), n: links.length, indicacion: t.replace(LINK, ' ').replace(/\s+/g, ' ').trim() };
   return t.length >= 80 ? { fuentes: t, n: 0, indicacion: '' } : null;
 }
 
@@ -43,9 +50,9 @@ const ESPERA = { guion: 'el guion', carpetas: 'las carpetas', distribucion: 'el 
 
 // accion(ruta, cuerpo) = POST al gestor; leer(ruta) = GET; canales() = fichas; ficha(nombre) = { titulo, descripcion, hashtags, canal }; renders = carpeta.
 function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, canales, ficha, renders, estadoArchivo, info = async () => null, log = () => {}, ahora = () => Date.now() }) {
-  const pedidos = new Map(), visto = new Map();
-  let desde = null, nombres = {}; try { ({ desde, nombres = {} } = JSON.parse(fs.readFileSync(estadoArchivo, 'utf8'))); } catch { /* primera vez */ } // nombres: canal de YouTube → cómo se llama su podcast
-  const guardarEstado = () => { try { fs.writeFileSync(estadoArchivo, JSON.stringify({ desde, nombres })); } catch { /* sin estado */ } };
+  let pedidos = new Map(); const visto = new Map();
+  let desde = null, nombres = {}; try { const e = JSON.parse(fs.readFileSync(estadoArchivo, 'utf8')); ({ desde, nombres = {} } = e); pedidos = new Map(e.pedidos || []); } catch { /* primera vez */ } // nombres: canal de YouTube → cómo se llama su podcast
+  const guardarEstado = () => { try { fs.writeFileSync(estadoArchivo, JSON.stringify({ desde, nombres, pedidos: [...pedidos] })); } catch { /* sin estado */ } };
   if (!desde) { desde = new Date(ahora()).toISOString(); guardarEstado(); } // solo se avisa de lo que termine de aquí en adelante
   const decir = (text, extra = {}) => enviar('sendMessage', { text: corto(text, 4000), disable_web_page_preview: true, ...extra });
   const teclado = filas => ({ reply_markup: { inline_keyboard: filas } });
@@ -109,19 +116,19 @@ function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, cana
     const apagar = () => enviar('editMessageReplyMarkup', { message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
     if (op === 'c') { // c:<pedido>:<opción | x | i>
       const p = pedidos.get(id); if (!p) { await apagar(); await responder('Ese pedido ya se usó o se perdió: manda el link otra vez'); return true; }
-      if (dato === 'x') { pedidos.delete(id); await apagar(); await responder('Cancelado'); return true; }
+      if (dato === 'x') { pedidos.delete(id); guardarEstado(); await apagar(); await responder('Cancelado'); return true; }
       if (dato === 'i') { p.indicacion = ''; await enviar('editMessageText', { message_id: q.message.message_id, ...preguntaCanal(id, p) }); await responder('Sin indicación'); return true; }
       if (dato === 'n' || dato === 't') { if (dato === 't' && !p.yt) p.yt = {}; const m = { message_id: q.message.message_id, ...(dato === 'n' ? preguntaCanal(id, p) : preguntaTipo(id, p)) }; p.msg = m.message_id; await enviar('editMessageText', m); await responder(''); return true; }
       if (dato === 'e' || dato === 'm') {
-        const y = p.yt || {}, pais = dato === 'm' ? 'mexico' : 'ecuador', nombre = y.nombre || ''; pedidos.delete(id); let r;
-        try { r = y.enVivo ? await accion('/api/agenda/grabar', { url: p.fuentes, nombre, pais }) : await accion('/api/podcast/analizar', { links: p.fuentes, invitado: y.invitado || '', nombre, pais }); } catch (e) { pedidos.set(id, p); throw e; }
+        const y = p.yt || {}, pais = dato === 'm' ? 'mexico' : 'ecuador', nombre = y.nombre || ''; pedidos.delete(id); guardarEstado(); let r;
+        try { r = y.enVivo ? await accion('/api/agenda/grabar', { url: p.fuentes, nombre, pais }) : await accion('/api/podcast/analizar', { links: p.fuentes, invitado: y.invitado || '', nombre, pais }); } catch (e) { pedidos.set(id, p); guardarEstado(); throw e; }
         const no = !y.enVivo && !r.encolados, vid = y.id || r.videoId;
         await responder(no ? 'No se agregó' : 'En marcha'); await enviar('editMessageText', { message_id: q.message.message_id, text: no ? `🎙 No se agregó: ${(r.omitidos || []).join(', ')}. Sus citas están en la PC, en «En vivos y podcasts».` : `${y.enVivo ? '🔴 Grabando' : '🎙 Analizando'}: ${corto(y.titulo || nombre || 'podcast', 150)} · ${pais === 'mexico' ? 'México' : 'Ecuador'}\nCuando termine te mando las mejores citas y eliges de cuáles hacer noticia.`, ...(no || !vid ? {} : teclado([[...(y.enVivo ? [{ text: '⏹ Parar y sacar citas', callback_data: `g:${vid}:fin` }] : []), { text: '✖ Cancelar', callback_data: `g:${vid}` }]])) }).catch(() => {});
         return true;
       }
       const o = opciones()[Number(dato)]; if (!o) { await responder('Opción desconocida'); return true; }
-      pedidos.delete(id); // antes de llamar: dos toques no hacen dos videos
-      let r; try { r = await accion('/api/crear-video', { fuentes: p.fuentes, canal: o.canal, gemelo: o.gemelo, carpeta: 'auto', instruccion: p.indicacion }); } catch (e) { pedidos.set(id, p); throw e; }
+      pedidos.delete(id); guardarEstado(); // antes de llamar: dos toques no hacen dos videos
+      let r; try { r = await accion('/api/crear-video', { fuentes: p.fuentes, canal: o.canal, gemelo: o.gemelo, carpeta: 'auto', instruccion: p.indicacion }); } catch (e) { pedidos.set(id, p); guardarEstado(); throw e; }
       await responder('En cola'); await enviar('editMessageText', { message_id: q.message.message_id, text: `🎬 En cola · #${r.id} · ${o.texto}${p.indicacion ? `\nIndicación: «${corto(p.indicacion, 300)}»` : ''}\nEl guion te llega aquí para aprobarlo.`, ...teclado([[{ text: '✖ Cancelar', callback_data: `z:${r.id}` }]]) }).catch(() => {});
       return true;
     }
@@ -176,7 +183,7 @@ function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, cana
   }
   const AYUDA = '📱 Control remoto\n\n• Manda un LINK y elige el canal: se hace el video. Lo que escribas junto al link es la indicación para el guion.\n• Si es un PODCAST o un EN VIVO de YouTube, lo reconozco y te ofrezco sacar las mejores citas.\n• También puedes pegar el texto de una noticia.\n• Aquí te llegan el guion, las carpetas y el video terminado.\n\n/estado: qué se está haciendo y qué te espera\n/cancelar: cancelar un trabajo\n\nLa PC debe estar encendida con la Superapp abierta.';
   async function alMensaje(m) {
-    const texto = String(m.text || m.caption || '').trim(), r = m.reply_to_message, contestar = { reply_to_message_id: m.message_id };
+    const texto = textoDe(m), r = m.reply_to_message, contestar = { reply_to_message_id: m.message_id };
     const t = r && trabajos.find(x => x.tgc && x.tgc.pausa === 'carpetas' && x.tgc.msg === r.message_id);
     if (t) {
       try {
@@ -188,22 +195,23 @@ function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, cana
       return true;
     }
     const kp = r && [...pedidos.keys()].find(k => pedidos.get(k).msg === r.message_id && pedidos.get(k).yt), esTipo = kp && !/¿Para qué canal/.test(r.text || '');
-    if (esTipo && !/https?:\/\//i.test(texto)) {
+    if (esTipo && !hayLink(texto)) {
       const p = pedidos.get(kp), [n, inv] = texto.split('|').map(x => x.trim().slice(0, 60)); if (n) { p.yt.nombre = n; if (p.yt.canal) { nombres[p.yt.canal] = n; guardarEstado(); } } if (inv) p.yt.invitado = inv;
-      const m = await enviar('sendMessage', { ...preguntaTipo(kp, p), ...contestar }), vieja = p.msg; p.msg = m.message_id; await enviar('editMessageReplyMarkup', { message_id: vieja, reply_markup: { inline_keyboard: [] } }).catch(() => {}); return true;
+      const m = await enviar('sendMessage', { ...preguntaTipo(kp, p), ...contestar }), vieja = p.msg; p.msg = m.message_id; guardarEstado(); await enviar('editMessageReplyMarkup', { message_id: vieja, reply_markup: { inline_keyboard: [] } }).catch(() => {}); return true;
     }
     if (r && /^(📁|🎞)/.test(r.text || '')) { await decir('Eso ya no está pendiente: no se cambió nada.', contestar); return true; }
     if (/^\/(estado|pendientes|cancelar)\b/i.test(texto)) { await estado(); return true; }
     if (/^\//.test(texto)) { await decir(AYUDA); return true; }
-    if (r && !/https?:\/\//i.test(texto)) return false; // respuesta a otra cosa (un guion viejo): no es una noticia nueva
-    const p = leerPedido(texto); if (!p) { await decir(AYUDA); return true; }
+    if (r && !hayLink(texto)) return false; // respuesta a otra cosa (un guion viejo): no es una noticia nueva
+    const p = leerPedido(texto); if (!p) { log(`Telegram: mensaje sin link reconocible (${Object.keys(m).join(', ')}): «${corto(texto, 120)}»`); await decir(`No encontré un link en tu mensaje${texto ? ` («${corto(texto, 80)}»)` : ''}.\n\n${AYUDA}`); return true; }
+    enviar('sendChatAction', { action: 'typing' }).catch(() => {}); // mirar el link tarda unos segundos
     const k = crypto.randomBytes(3).toString('hex'); pedidos.set(k, p); if (pedidos.size > 30) pedidos.delete(pedidos.keys().next().value);
     let y = null; if (p.n === 1 && YT.test(p.fuentes)) { let reloj; try { y = await Promise.race([info(p.fuentes), new Promise((_, no) => { reloj = setTimeout(() => no(new Error('tardó demasiado')), 25000); })]); } catch (e) { log('Telegram: no pude mirar el link: ' + e.message); } finally { clearTimeout(reloj); } }
     if (y) { const canal = String(y.canal || '').trim(); p.yt = { id: y.id, titulo: y.titulo, canal, duracion: y.duracion, enVivo: y.enVivo, nombre: y.enVivo ? canal : nombres[canal] || canal }; }
-    const env = await enviar('sendMessage', { ...(y && (y.enVivo || y.duracion >= MIN_PODCAST) ? preguntaTipo(k, p) : preguntaCanal(k, p)), ...contestar }); p.msg = env.message_id; return true;
+    const env = await enviar('sendMessage', { ...(y && (y.enVivo || y.duracion >= MIN_PODCAST) ? preguntaTipo(k, p) : preguntaCanal(k, p)), ...contestar }); p.msg = env.message_id; guardarEstado(); return true; // guardado: un reinicio del gestor no inutiliza los botones
   }
   const comandos = () => enviar('setMyCommands', { commands: [{ command: 'estado', description: 'Qué se está haciendo y qué te espera' }, { command: 'cancelar', description: 'Cancelar un trabajo' }, { command: 'ayuda', description: 'Cómo pedir un video' }] }).catch(() => {});
   return { revisar, alBoton, alMensaje, comandos };
 }
 
-module.exports = { crearControl, leerPedido, buscarCarpetas, motivoDeFallo };
+module.exports = { crearControl, textoDe, leerPedido, buscarCarpetas, motivoDeFallo };

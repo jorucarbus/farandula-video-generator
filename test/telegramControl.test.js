@@ -1,11 +1,11 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('fs'), os = require('os'), path = require('path');
-const { crearControl, leerPedido, buscarCarpetas, motivoDeFallo } = require('../gestor/telegramControl');
+const { crearControl, textoDe, leerPedido, buscarCarpetas, motivoDeFallo } = require('../gestor/telegramControl');
 
 const CANALES = [{ clave: 'chismexpicante', nombre: 'Chismex Picante', hermano: 'supelupe', monetiza: true }, { clave: 'supelupe', nombre: 'Supe Lupe', hermano: 'chismexpicante', monetiza: false }];
 function armar(trabajos = [], falla = {}, yt = null, agenda = { cola: [], grabaciones: [] }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tgc-')), enviados = [], acciones = [], dichos = []; let n = 10, reloj = Date.parse('2026-12-08T12:00:00Z');
   const c = crearControl({ trabajos, renders: dir, estadoArchivo: path.join(dir, 'e.json'), info: async () => { if (yt instanceof Error) throw yt; return yt; }, ahora: () => reloj, canales: () => CANALES, ficha: () => ({ canal: 'Chismex Picante', titulo: 'Título', descripcion: 'Desc', hashtags: ['chisme'] }),
-    enviar: async (m, x) => { enviados.push([m, x]); return { message_id: ++n }; },
+    enviar: async (m, x) => { if (m === 'sendChatAction') return {}; enviados.push([m, x]); return { message_id: ++n }; },
     accion: async (r, b) => { acciones.push([r, b]); if (falla[r]) throw new Error(falla[r]); const t = trabajos.find(x => x.id === b.id); if (r === '/api/aprobar-carpetas') t.pausa = 'distribucion'; if (r === '/api/aprobar-distribucion') { t.estado = 'en cola'; t.pausa = null; } return { id: b.id || 60, encolados: 1 }; },
     leer: async r => r === '/api/agenda' ? agenda : (/carpetas/.test(r) ? { todas: ['BELLAKATH', 'Alejandra_Gaxiola', 'Alejandra_Jaramillo'].map(nombre => ({ nombre })), videos: [{ nombre: 'n1', canal: 'Chismex Picante', propuesta: { protagonista: { carpeta: 'BELLAKATH', segura: true }, otras: [{ carpeta: 'Alejandra_Gaxiola', segura: true }, { carpeta: 'Alejandra_Jaramillo', segura: false }] } }] } : { videos: [{ nombre: 'n1', canal: 'Chismex Picante', frases: [{ carpeta: 'BELLAKATH' }] }] }) });
   const pulsar = data => { const p = data.split(':'); return c.alBoton(p[0], p, { message: { message_id: 1 } }, async t => { dichos.push(t); }); };
@@ -94,4 +94,17 @@ test('cancelar un podcast pregunta antes, esté en cola o analizándose', async 
   for (const [agenda, ruta] of [[{ cola: [{ id: 'q', videoId: 'abcdefghijk' }], grabaciones: [] }, '/api/podcast/quitar'], [{ cola: [], grabaciones: [{ id: 'q', videoId: 'abcdefghijk', estado: 'grabando' }] }, '/api/agenda/cancelar']]) {
     const x = armar([], {}, null, agenda); await x.pulsar('g:abcdefghijk'); assert.equal(x.acciones.length, 0); await x.pulsar('g:abcdefghijk:si'); assert.deepEqual(x.acciones, [[ruta, { id: 'q' }]]);
   }
+});
+
+test('el link se reconoce sin https, tras un comando, o escondido en el mensaje', () => {
+  const f = m => leerPedido(textoDe(m)), y = 'https://youtu.be/abcdefghijk?si=x';
+  for (const m of [{ text: 'youtu.be/abcdefghijk?si=x' }, { text: '/ayuda ' + y }, { text: '/' + y }, { text: 'mira', entities: [{ type: 'text_link', url: y }] }, { text: '', link_preview_options: { url: y } }, { caption: y }, { text: 'Mira esto ' + y + '.' }]) assert.equal((f(m) || {}).fuentes, y, JSON.stringify(m));
+  assert.equal(f({ text: 'm.youtube.com/watch?v=abcdefghijk' }).fuentes, 'https://m.youtube.com/watch?v=abcdefghijk');
+  assert.equal(f({ text: '/estado' }), null); assert.equal(f({ text: 'hola. qué tal y/o no' }), null);
+});
+
+test('reiniciar el gestor no inutiliza los botones de un pedido', async () => {
+  const x = armar(); await x.c.alMensaje({ message_id: 5, text: 'https://x.com/a' }); const d = x.ultimo().reply_markup.inline_keyboard[0][0].callback_data, hechas = [];
+  const c2 = crearControl({ trabajos: [], renders: x.dir, estadoArchivo: path.join(x.dir, 'e.json'), canales: () => CANALES, enviar: async () => ({ message_id: 1 }), accion: async r => { hechas.push(r); return { id: 1 }; } });
+  await c2.alBoton('c', d.split(':'), { message: { message_id: 1 } }, async () => {}); assert.deepEqual(hechas, ['/api/crear-video']);
 });
