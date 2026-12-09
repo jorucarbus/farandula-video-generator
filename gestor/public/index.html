@@ -139,6 +139,19 @@ function avisoGestor(caido) {
   if (!b) { b = el('div', { id: 'avisoGestor', style: 'position:sticky;top:0;z-index:50;background:#d1495b;color:#fff;padding:8px 14px;font-weight:600;text-align:center' }); document.body.prepend(b); }
   b.textContent = '⚠ ' + SIN_GESTOR; b.style.display = caido ? '' : 'none';
 }
+// Abierta por el control remoto (Railway): los videos no se reproducen aquí; se mandan a Telegram o a la carpeta temporal de Drive.
+const REMOTO = !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname);
+if (REMOTO) {
+  const tapar = v => {
+    const src = v.getAttribute('src'); if (!src || v.dataset.tapado === src) return; v.dataset.tapado = src; v.removeAttribute('src'); try { v.load(); } catch { /* sin video */ } v.style.display = 'none';
+    if (v.nextSibling && v.nextSibling.classList && v.nextSibling.classList.contains('remoto-video')) v.nextSibling.remove();
+    const m = el('span', { style: 'font-size:12px' }), boton = (txt, url) => el('button', { className: 'b', style: 'padding:3px 10px;font-size:12px', textContent: txt, onclick: async ev => { const b = ev.currentTarget; b.disabled = true; m.textContent = 'Enviando…'; try { const r = await api(url, { src, titulo: document.title }); m.textContent = r.nombre ? `✔ En Drive: ${r.carpeta} / ${r.nombre} (se borra en 3 días)` : '✔ Enviado a tu Telegram'; } catch (e) { m.textContent = e.message; } b.disabled = false; } });
+    v.after(el('div', { className: 'remoto-video fila', style: 'gap:6px;flex-wrap:wrap;padding:8px;border:1px dashed var(--suave);border-radius:8px' }, el('span', { style: 'font-size:12px' }, '🎬 Video'), boton('📲 Enviar a Telegram', '/api/video-a-telegram'), boton('☁ Pasar a Drive', '/api/video-a-drive'), m));
+  };
+  const revisarVideos = r => r.querySelectorAll && [...(r.tagName === 'VIDEO' ? [r] : []), ...r.querySelectorAll('video')].forEach(tapar);
+  new MutationObserver(ms => { for (const x of ms) { if (x.type === 'attributes') tapar(x.target); else x.addedNodes.forEach(revisarVideos); } }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+  addEventListener('DOMContentLoaded', () => { revisarVideos(document); const s = $('#iframeSel'); if (s) s.replaceWith(el('div', { className: 'msg' }, 'El Selector solo se abre en la PC.')); document.title = 'Superapp (remota)'; });
+}
 const api = async (url, cuerpo) => {
   let r;
   for (let intento = 0; ; intento++) {
@@ -157,7 +170,7 @@ function pestana(id) {
   for (const [k] of PESTANAS) $('#t-' + k).classList.toggle('oculto', k !== id);
   [...$('#nav').children].forEach((b, i) => b.classList.toggle('on', PESTANAS[i][0] === id));
   guardar('pestana', id);
-  if (id === 'descargar' && !$('#iframeSel').src) $('#iframeSel').src = 'http://127.0.0.1:8765';
+  if (id === 'descargar' && $('#iframeSel') && !$('#iframeSel').src) $('#iframeSel').src = 'http://127.0.0.1:8765';
   if (id === 'redes') pintarRedes();
   if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras(); if (id === 'archivo') cargarArchivo(); if (id === 'envivos') { cargarEnVivos(), cargarRealitys(); cargarAgenda(); } if (id === 'costos') cargarCostos();
 }
@@ -325,7 +338,7 @@ async function pintarServicios() {
 }
 $('#bIniciarTodo').onclick = async () => {
   const b = $('#bIniciarTodo'); b.disabled = true; b.textContent = '⏳ Encendiendo…';
-  try { const r = await api('/api/iniciar-todo', {}); if (r.selector !== 'encendido') alert('El descargador ' + r.selector); else $('#iframeSel').src = 'http://127.0.0.1:8765'; } catch (e) { alert(e.message); }
+  try { const r = await api('/api/iniciar-todo', {}); if (r.selector !== 'encendido') alert('El descargador ' + r.selector); else if ($('#iframeSel')) $('#iframeSel').src = 'http://127.0.0.1:8765'; } catch (e) { alert(e.message); }
   b.disabled = false; b.textContent = '▶ Iniciar todo'; pintarServicios();
 };
 pintarServicios(); setInterval(pintarServicios, 20000);

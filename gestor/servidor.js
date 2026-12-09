@@ -73,6 +73,11 @@ app.get('/video', (req, res) => {
   res.sendFile(path.resolve(ruta));
 });
 
+// ---------------------------------------------------------------- ver un video fuera de casa: a Telegram o a la carpeta temporal de Drive
+const compartir = require('./compartirVideo').crearCompartir({ puerto: PUERTO, carpetaDrive: process.env.REMOTO_DRIVE || 'G:\\Mi unidad\\Superapp remoto (temporal)', enviarTelegram: (m, c) => { if (!botTG) throw new Error('el bot de Telegram no está activo'); return botTG.enviar(m, c); }, log: (...a) => anotar(...a) });
+app.post('/api/video-a-telegram', async (req, res) => { try { ok(res, await compartir.aTelegram(String((req.body || {}).src || ''), (req.body || {}).titulo)); } catch (e) { mal(res, e); } });
+app.post('/api/video-a-drive', async (req, res) => { try { ok(res, await compartir.aDrive(String((req.body || {}).src || ''))); } catch (e) { mal(res, e); } });
+
 // ---------------------------------------------------------------- acciones en grupo
 app.post('/api/papelera', (req, res) => { try { ok(res, G.aPapelera(Array.isArray(req.body.rutas) ? req.body.rutas : [], { motivo: req.body.motivo || 'manual' })); } catch (e) { mal(res, e); } });
 app.post('/api/restaurar', (req, res) => { try { ok(res, G.restaurar(Array.isArray(req.body.rutas) ? req.body.rutas : [])); } catch (e) { mal(res, e); } });
@@ -818,6 +823,9 @@ const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.
   if (!process.env.SIN_AGENDA) { const tickEV = () => agendaEV.tick().catch(e => anotar('Agenda:', e.message)).then(() => despiertoEV.poner(agendaEV.necesitaDespierta())); setTimeout(tickEV, 15000).unref(); setInterval(tickEV, 60e3).unref(); process.on('exit', () => despiertoEV.poner(false)); }
   if (!process.env.SIN_DISCO) { setTimeout(() => archivoTG.encender().catch(() => {}), 8000).unref(); setInterval(() => archivoTG.encender().catch(() => {}), 120e3).unref(); }
   if (!process.env.SIN_SELECTOR) { setTimeout(() => encenderSelector().catch(() => {}), 5000).unref(); setInterval(() => encenderSelector().catch(() => {}), 30e3).unref(); }
+  // Control remoto por Railway (remoto/servidor.js): la PC se conecta hacia el puente; sin REMOTO_URL no hace nada.
+  if (process.env.REMOTO_URL) require('./remoto').conectar({ url: process.env.REMOTO_URL, token: process.env.REMOTO_TOKEN, puerto: PUERTO, log: (...a) => anotar(...a) });
+  setInterval(() => compartir.limpiar(), 6 * 3600e3).unref();
   const srv = app.listen(PUERTO, '127.0.0.1', () => console.log(`Superapp lista: http://127.0.0.1:${PUERTO}  (Selector en http://127.0.0.1:8765)`));
   srv.on('error', e => { anotar('No pude abrir el puerto', PUERTO, e); console.error(e.code === 'EADDRINUSE' ? `El puerto ${PUERTO} ya está ocupado: ¿hay otro gestor abierto?` : e); process.exit(1); });
   return srv; };
