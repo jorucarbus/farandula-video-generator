@@ -56,6 +56,8 @@ if %errorlevel%==0 (
 )
 echo.
 echo Superapp en marcha. Puedes cerrar esta ventana; para apagarla usa DETENER-SUPERAPP.bat
+rem "auto" = arranque con Windows (tarea programada): sin pausa al final
+if /i "%~1"=="auto" exit /b 0
 pause
 exit /b 0
 
