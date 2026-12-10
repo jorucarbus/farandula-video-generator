@@ -14,26 +14,37 @@ const AJ = require('../envivo/ajusteCita');
 const POD = require('../envivo/podcast');
 
 const MAX_TARJETAS = 5;
+// Reparto de citas (decisión de la dueña, 2026-12-09): cada cita va a UN canal, no a los dos. Las más impactantes (mayor puntaje)
+// al canal que monetiza; las demás a su gemelo. «↔ Mejor a …» la cambia de canal antes de pedirla.
+const PRINCIPAL = { ecuador: 'Embajadores del Chisme', mexico: 'Chismex Picante' };
+function canalesDe(pais) {
+  try { const C = require('../canales'), p = C.obtener(PRINCIPAL[pais] || PRINCIPAL.ecuador), h = p && C.hermanoDe(p.nombre); return p ? { p: p.nombre, g: h ? h.nombre : null } : null; } catch { return null; }
+}
+// citas ya ordenadas de la más impactante a la menos: la primera mitad (redondeando hacia arriba) al monetizado
+function repartir(citas, conGemelo) { const n = Math.ceil(citas.length / 2); return Object.fromEntries(citas.map((c, i) => [c.id, conGemelo && i >= n ? 'g' : 'p'])); }
 const NC = () => require('../envivo/noticiaCita');
 const recortar = (t, n) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
 
 // Nombres posibles para una cita de podcast, el más probable primero.
 const candidatos = (c, f = {}) => [...new Set([c.habla && c.habla.nombre, ...(c.dialogo || []).map(t => t.n), ...String(f.invitado || '').split(/,|&| y /i)].map(x => String(x || '').trim()).filter(Boolean))].slice(0, 3);
 
-function tarjeta(c, k, f = {}) {
+function tarjeta(c, k, f = {}, dest = null) {
   const texto = `🗣 ${c.id} · ${Math.round(c.duracion)} s${c.ajustada ? ' (ajustada)' : ''} · ${recortar(String(c.tema || ''), 120)}\n💬 De qué habla: ${recortar(c.deQue || 'no se sabe; escucha el audio', 180)}\n${c.esDialogo ? recortar(VOC.textoDialogo(c.dialogo), 420) : `«${recortar(String(c.texto || ''), f.tipo === 'podcast' ? 380 : 600)}»`}${c.motivo ? '\n\n' + recortar(c.motivo, 200) : ''}`;
   const n = c.id.replace(/^cita-/, ''), dirigir = [{ text: '✍️ Decir por dónde va', callback_data: `i:${k}:${n}` }];
+  const canal = dest && dest.canales && (dest.lado === 'g' ? dest.canales.g : dest.canales.p), otro = dest && dest.canales && dest.canales.g ? (dest.lado === 'g' ? dest.canales.p : dest.canales.g) : null;
+  const destino = canal ? `\n📺 Va a ${canal}${dest.lado === 'p' ? ' (monetiza)' : ''}` : '', cambiar = otro ? [[{ text: recortar(`↔ Mejor a ${otro}`, 60), callback_data: `w:${k}:${n}` }]] : [];
   const largo = [[{ text: '➕ Agregar antes', callback_data: `l:${k}:${n}:i-` }, { text: '✂ Quitar del inicio', callback_data: `l:${k}:${n}:i+` }], [{ text: '✂ Quitar del final', callback_data: `l:${k}:${n}:f-` }, { text: '➕ Agregar después', callback_data: `l:${k}:${n}:f+` }]];
   if (f.tipo === 'podcast') {
     const h = c.habla || {}, quien = candidatos(c, f);
     const cuando = require('../envivo/noticiaCita').fechaLarga(f.publicado);
-    return { texto: texto + `\n\n🕒 ${c.tiempo === 'coyuntural' ? 'Coyuntural (si ya no es reciente, se ubica en su momento)' : 'Atemporal (sin fecha en el video)'}${cuando ? `. Episodio del ${cuando}` : ''}\n👤 ${h.seguro ? `${c.esDialogo ? 'Lo principal parece decirlo' : 'Parece que habla'} ${h.nombre}` : `No está claro quién habla${h.rol && h.rol !== 'no_claro' ? ` (parece ${h.rol})` : ''}`}. Escucha el audio y confírmalo al elegir.`,
-      botones: { inline_keyboard: [...quien.map((q, i) => [{ text: recortar(`🎬 Lo dijo ${q}`, 60), callback_data: `n:${k}:${n}:${i}` }]), [{ text: quien.length ? '✍️ Otra persona' : '🎬 Escribir quién habla', callback_data: `q:${k}:${n}` }, { text: 'Descartar', callback_data: `x:${k}:${n}` }], ...largo, dirigir] } };
+    return { texto: texto + `\n\n🕒 ${c.tiempo === 'coyuntural' ? 'Coyuntural (si ya no es reciente, se ubica en su momento)' : 'Atemporal (sin fecha en el video)'}${cuando ? `. Episodio del ${cuando}` : ''}\n👤 ${h.seguro ? `${c.esDialogo ? 'Lo principal parece decirlo' : 'Parece que habla'} ${h.nombre}` : `No está claro quién habla${h.rol && h.rol !== 'no_claro' ? ` (parece ${h.rol})` : ''}`}. Escucha el audio y confírmalo al elegir.${destino}`,
+      botones: { inline_keyboard: [...quien.map((q, i) => [{ text: recortar(`🎬 Lo dijo ${q}`, 60), callback_data: `n:${k}:${n}:${i}` }]), [{ text: quien.length ? '✍️ Otra persona' : '🎬 Escribir quién habla', callback_data: `q:${k}:${n}` }, { text: 'Descartar', callback_data: `x:${k}:${n}` }], ...cambiar, ...largo, dirigir] } };
   }
-  return { texto, botones: { inline_keyboard: [[{ text: '🎬 Hacer noticia', callback_data: `n:${k}:${n}` }, { text: 'Descartar', callback_data: `x:${k}:${n}` }], ...largo, dirigir] } };
+  return { texto: texto + destino, botones: { inline_keyboard: [[{ text: canal ? recortar(`🎬 Hacer noticia → ${canal}`, 60) : '🎬 Hacer noticia', callback_data: `n:${k}:${n}` }, { text: 'Descartar', callback_data: `x:${k}:${n}` }], ...cambiar, ...largo, dirigir] } };
 }
 
-function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {} }) {
+function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {}, canales = canalesDe }) {
+  const dest = (m, id) => (m && m.reparto ? { canales: m.reparto.canales, lado: m.reparto.lado[id] || 'p' } : null);
   const DIR = path.join(DM, 'en-vivos');
   const mapa = () => { const st = estado(); st.tg = st.tg || {}; return st.tg; };
 
@@ -44,7 +55,7 @@ function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {} }) {
   }
   // Tarjeta = nota de voz con el tramo exacto + texto y botones. Sin video, solo el texto.
   async function mandarTarjeta(dir, x, k, f) {
-    const t = tarjeta(x, k, f), v = POD.videoDeCita(dir, x.id), ogg = path.join(dir, 'recortes', x.id + '.ogg');
+    const t = tarjeta(x, k, f, dest(mapa()[k], x.id)), v = POD.videoDeCita(dir, x.id), ogg = path.join(dir, 'recortes', x.id + '.ogg');
     try {
       if (v) { await AJ.audioCita(v.ruta, v.base, x, ogg); return await enviar('sendVoice', { caption: t.texto.slice(0, 1024), reply_markup: t.botones, _archivo: { campo: 'voice', ruta: ogg } }); }
     } catch (e) { log('Telegram: no pude mandar el audio de ' + x.id + ': ' + e.message); }
@@ -60,7 +71,8 @@ function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {} }) {
     if (!(c.citas || []).length && pod) return enviar('sendMessage', { text: `🎙 Analicé el podcast ${quien} (${pais}): no salió ninguna cita aprovechable.` });
     const citas = (pod ? VOC.decorar(dir, c.citas) : c.citas || []).slice().sort((a, b) => (b.puntaje || 0) - (a.puntaje || 0)).slice(0, MAX_TARJETAS);
     await enviar('sendMessage', { text: `${pod ? '🎙 Listo el podcast' : '📺 Terminó el en vivo de'} ${quien} (${pais})${pod && f.publicado ? `, publicado el ${require('../envivo/noticiaCita').fechaLarga(f.publicado)}` : ''}. ${c.citas.length} cita(s)${citas.length < c.citas.length ? `; te mando las ${citas.length} mejores` : ''}. Elige cuál se vuelve noticia.` });
-    const k = crypto.randomBytes(3).toString('hex'); mapa()[k] = { carpeta: g.carpeta, hechas: [], ...(pod ? { quien: Object.fromEntries(citas.map(x => [x.id, candidatos(x, f)])) } : {}) }; guardar();
+    const k = crypto.randomBytes(3).toString('hex'), cs = canales(g.pais === 'mexico' ? 'mexico' : 'ecuador');
+    mapa()[k] = { carpeta: g.carpeta, hechas: [], ...(cs ? { reparto: { canales: cs, lado: repartir(citas, Boolean(cs.g)) } } : {}), ...(pod ? { quien: Object.fromEntries(citas.map(x => [x.id, candidatos(x, f)])) } : {}) }; guardar();
     for (const x of citas) {
       try { await mandarTarjeta(dir, x, k, f); } catch (e) { log('Telegram: no pude mandar la tarjeta de ' + x.id + ': ' + e.message); }
     }
@@ -68,11 +80,20 @@ function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {} }) {
 
   // Botones de las tarjetas (para crearBot({ alBoton })).
   async function alBoton(op, [, k, n, i], q, responder) {
-    if (!['n', 'x', 'q', 'i', 'l'].includes(op)) return false;
+    if (!['n', 'x', 'q', 'i', 'l', 'w'].includes(op)) return false;
     const m = mapa()[k], idCita = 'cita-' + String(n || '').replace(/\D/g, '').padStart(2, '0');
     const apagar = () => enviar('editMessageReplyMarkup', { message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
     if (!m) { await responder('Esa tarjeta ya no sirve'); return true; }
     if (m.hechas.includes(idCita)) { await responder('Ya la pediste'); await apagar(); return true; }
+    if (op === 'w') {
+      if (m.hechas.includes(idCita)) { await responder('Esa cita ya se pidió o se descartó'); return true; }
+      if (!m.reparto || !m.reparto.canales.g) { await responder('No hay otro canal'); return true; }
+      m.reparto.lado[idCita] = m.reparto.lado[idCita] === 'g' ? 'p' : 'g'; guardar();
+      const { f, citas } = cargar(m.carpeta), x = citas.find(y => y.id === idCita), t = tarjeta(x, k, f, dest(m, idCita));
+      if (q.message.voice || q.message.audio) await enviar('editMessageCaption', { message_id: q.message.message_id, caption: t.texto.slice(0, 1024), reply_markup: t.botones });
+      else await enviar('editMessageText', { message_id: q.message.message_id, text: t.texto, reply_markup: t.botones });
+      const d = dest(m, idCita); await responder('Ahora va a ' + (d.lado === 'g' ? d.canales.g : d.canales.p)); return true;
+    }
     if (op === 'l') {
       if (m.hechas.includes(idCita)) { await responder('Esa cita ya se pidió o se descartó'); return true; }
       const lado = String(i || '').startsWith('i') ? 'ini' : 'fin', paso = String(i || '').endsWith('-') ? -1 : 1;
@@ -103,7 +124,8 @@ function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {} }) {
   async function pedirNoticia(m, idCita, msg, persona) {
     if (m.hechas.includes(idCita)) return;
     m.hechas.push(idCita); // antes de llamar: dos toques seguidos no hacen dos videos
-    let r; try { r = await accion('/api/envivo-noticia', { envivo: m.carpeta, cita: idCita, ...(persona ? { persona } : {}) }); } catch (e) { m.hechas = m.hechas.filter(x => x !== idCita); throw e; }
+    const d = dest(m, idCita), canal = d && (d.lado === 'g' ? d.canales.g : d.canales.p);
+    let r; try { r = await accion('/api/envivo-noticia', { envivo: m.carpeta, cita: idCita, ...(persona ? { persona } : {}), ...(canal ? { canal, gemelo: false } : {}) }); } catch (e) { m.hechas = m.hechas.filter(x => x !== idCita); throw e; }
     guardar(); await enviar('editMessageReplyMarkup', { message_id: msg, reply_markup: { inline_keyboard: [] } }).catch(() => {});
     await enviar('sendMessage', { reply_to_message_id: msg, text: `🎬 Noticia en cola (trabajo #${r.id}: ${(r.canales || []).join(' + ')}). ${persona ? `La frase va como dicha por ${persona}. ` : ''}El guion te llega aquí para aprobarlo.` });
   }
@@ -127,4 +149,4 @@ function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {} }) {
   return { avisar, alBoton, alMensaje };
 }
 
-module.exports = { crearAvisos, tarjeta, MAX_TARJETAS };
+module.exports = { crearAvisos, tarjeta, repartir, canalesDe, MAX_TARJETAS };

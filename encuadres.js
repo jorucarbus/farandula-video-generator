@@ -18,6 +18,11 @@
 // La misma pelea contada desde el que atacó, desde el que respondió o desde el tercero que quedó en
 // el medio son tres notas distintas con los mismos hechos.
 //
+// VERSUS (decisión de la dueña, 2026-12-09): si la noticia es un enfrentamiento y las DOS partes dieron su versión, el canal
+// principal (el que monetiza, primer video) cuenta la versión del protagonista y el gemelo la del antagonista. Cada uno
+// toma partido por su lado, pero atribuyendo («según ella», «él asegura»): nada de lo que dice una parte se cuenta como
+// hecho probado. Si el antagonista no dijo nada, no se le inventa una versión: se usan dos marcos normales.
+//
 // LA REGLA DURA: los dos encuadres tienen que ser de FAMILIAS distintas. Dos variantes de
 // "conflicto" no son dos ángulos, son el mismo ángulo con otras palabras — que es exactamente el
 // problema que se está tratando de arreglar.
@@ -35,7 +40,10 @@ const MARCOS = {
   protagonista: 'La misma historia contada desde OTRA persona: el que respondió, el tercero que quedó en el medio, el entorno.',
   cronologia: 'Lo que vino después: no el hecho, sino sus consecuencias y las reacciones que destapó.',
   antecedente: 'Lo que pasó antes: la historia previa que explica por qué esto no salió de la nada.',
+  version_protagonista: 'SOLO en un versus: la versión del PROTAGONISTA (la persona de la que trata la noticia o con la que el público simpatiza): lo que dijo, sus argumentos, cómo lo vive. Se pone de su lado, atribuyendo lo que afirma.',
+  version_antagonista: 'SOLO en un versus: la versión de la OTRA parte: lo que dijo, publicó o lo que dicen quienes la defienden, según los hechos. Se pone de su lado, atribuyendo lo que afirma.',
 };
+const BANDOS = ['version_protagonista', 'version_antagonista'];
 
 const PROMPT_ENCUADRES = `Rol: Editor de un canal de farándula que maneja DOS canales hermanos.
 
@@ -51,15 +59,21 @@ MARCOS DISPONIBLES:
 
 REGLAS:
 1. Los dos encuadres TIENEN que ser de marcos distintos. Dos variantes del mismo marco no sirven.
-2. Elegí por lo que ESTOS hechos aguantan, no por lo que suena mejor en general. Si no hay nada de
+2. Elige por lo que ESTOS hechos aguantan, no por lo que suena mejor en general. Si no hay nada de
    plata en juego, no elijas el marco económico; si nadie más está involucrado, no elijas
    protagonista alterno.
 3. Cada encuadre tiene que responder al menos una de estas preguntas: qué cambia, por qué importa,
    a quién afecta, qué lo demuestra, por qué ahora. Si no responde ninguna, no es un ángulo.
 4. PROHIBIDO inventar hechos para sostener un encuadre. Si un ángulo necesita algo que los hechos no
-   dicen, ese ángulo no sirve: elegí otro.
-5. Si los hechos son tan pocos que no dan para dos ángulos honestos, decilo: poné "suficiente" en
-   false y proponé UNO solo bien hecho. Forzar el segundo produce relleno, y eso se nota.
+   dicen, ese ángulo no sirve: elige otro.
+5. Si los hechos son tan pocos que no dan para dos ángulos honestos, dilo: pon "suficiente" en
+   false y propón UNO solo bien hecho. Forzar el segundo produce relleno, y eso se nota.
+6. VERSUS: si la noticia es un enfrentamiento entre dos personas o bandos Y en los hechos aparece la
+   versión de LOS DOS (lo que dijo cada uno, o lo que dicen quienes defienden a cada uno), los dos
+   encuadres son OBLIGATORIAMENTE: primero "version_protagonista" y segundo "version_antagonista".
+   Protagonista: la persona de la que trata principalmente la noticia, o con la que el público
+   simpatiza. Si una de las partes no tiene versión en los hechos, NO uses esos dos marcos.
+   Fuera de un versus, esos dos marcos están prohibidos.
 
 Responde ÚNICAMENTE con un objeto JSON válido (sin markdown, sin bloques de código):
 {
@@ -71,6 +85,7 @@ Responde ÚNICAMENTE con un objeto JSON válido (sin markdown, sin bloques de c�
       "instruccion": "Cómo narrar la crónica con este encuadre: qué se pone adelante, qué queda de fondo, con qué se abre. 2-4 frases dirigidas a quien escribe."
     }
   ],
+  "versus": { "hay": true o false, "protagonista": "nombre o vacío", "antagonista": "nombre o vacío", "dosVersiones": true o false (las dos partes dieron su versión según los hechos) },
   "porque": "Una frase: por qué estos dos ángulos y no otros"
 }`;
 
@@ -108,10 +123,23 @@ async function proponerDos(gemini, actas, instruccionUsuario = '') {
     if (!unicos.some(u => u.marco === e.marco)) unicos.push(e);
   }
 
+  return ordenarBandos(unicos, datos);
+}
+
+// Versus verificado en código: los dos bandos van juntos y en orden (protagonista al canal principal). Un bando suelto o sin
+// las dos versiones confirmadas se descarta, porque contar una sola parte como «bando» sería inventarle postura a la otra.
+function ordenarBandos(unicos, datos = {}) {
+  const v = datos.versus || {}, dos = Boolean(v.hay && v.dosVersiones), b = unicos.filter(e => BANDOS.includes(e.marco));
+  let lista = unicos;
+  if (dos && b.length === 2) lista = BANDOS.map(m => unicos.find(e => e.marco === m));
+  else if (b.length) lista = unicos.filter(e => !BANDOS.includes(e.marco));
+  if (!lista.length) throw new Error('el modelo no devolvió encuadres utilizables');
+  const versus = dos && b.length === 2 ? { protagonista: String(v.protagonista || '').trim(), antagonista: String(v.antagonista || '').trim() } : null;
   return {
-    suficiente: Boolean(datos.suficiente) && unicos.length >= 2,
-    encuadres: unicos.slice(0, 2),
+    suficiente: Boolean(datos.suficiente) && lista.length >= 2,
+    encuadres: lista.slice(0, 2),
     porque: (datos.porque || '').trim(),
+    ...(versus ? { versus } : {}),
   };
 }
 
@@ -119,10 +147,11 @@ async function proponerDos(gemini, actas, instruccionUsuario = '') {
 // recordatorio de no inventar viaje pegado al encuadre, siempre.
 function instruccionPara(encuadre) {
   if (!encuadre?.instruccion) return '';
-  return `ENCUADRE OBLIGATORIO DE ESTA CRÓNICA: ${encuadre.instruccion}\n`
+  const bando = BANDOS.includes(encuadre.marco) ? `ESTE VIDEO TOMA PARTIDO por esa versión: la cuenta como suya y con empatía, pero ATRIBUYE lo que esa parte afirma («según ella», «él asegura», «su entorno dice»): lo que dice una parte no se cuenta como hecho probado. La otra parte puede aparecer, sin burla ni insulto.\n` : '';
+  return `ENCUADRE OBLIGATORIO DE ESTA CRÓNICA: ${encuadre.instruccion}\n${bando}`
     + `Esto decide QUÉ se pone adelante y qué queda de fondo — no habilita agregar ni un solo hecho `
     + `que las fuentes no digan. Si el encuadre pide algo que los hechos no tienen, se cuenta lo que `
     + `sí hay desde ese ángulo.`;
 }
 
-module.exports = { MARCOS, proponerDos, instruccionPara, bloqueDeMarcos, PROMPT_ENCUADRES };
+module.exports = { MARCOS, BANDOS, proponerDos, ordenarBandos, instruccionPara, bloqueDeMarcos, PROMPT_ENCUADRES };

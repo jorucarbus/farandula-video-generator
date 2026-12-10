@@ -76,7 +76,9 @@ test('avisos de Telegram: tarjetas con botones, «Hacer noticia» una sola vez',
   assert.equal(enviados.length, 3); assert.match(enviados[1].c.text, /cita-02/, 'la mejor primero');
   const datos = enviados[1].c.reply_markup.inline_keyboard[0][0].callback_data, [op, k, n] = datos.split(':');
   const respuestas = [], q = { message: { message_id: 2 } }, resp = t => respuestas.push(t);
-  assert.ok(await av.alBoton(op, [op, k, n], q, resp)); assert.deepEqual(llamadas, [{ envivo: 'ev1', cita: 'cita-02' }]);
+  assert.ok(await av.alBoton(op, [op, k, n], q, resp)); assert.deepEqual(llamadas, [{ envivo: 'ev1', cita: 'cita-02', canal: 'Chismex Picante', gemelo: false }]);
+  assert.match(enviados[1].c.text, /Va a Chismex Picante \(monetiza\)/); assert.match(enviados[2].c.text, /Va a Supe Lupe/, 'la menos impactante al gemelo');
+  const w = enviados[2].c.reply_markup.inline_keyboard.flat().find(b => b.callback_data.startsWith('w:')).callback_data.split(':'); assert.ok(await av.alBoton('w', w, { message: { message_id: 3 } }, resp)); assert.match(enviados.at(-1).c.text, /Va a Chismex Picante/); assert.equal(enviados.at(-1).m, 'editMessageText');
   await av.alBoton(op, [op, k, n], q, resp); assert.equal(llamadas.length, 1); assert.equal(respuestas.at(-1), 'Ya la pediste');
   assert.equal(await av.alBoton('a', ['a', '1', '1'], q, resp), false);
   assert.ok(tarjeta({ id: 'cita-03', texto: 'x'.repeat(2000), duracion: 3 }, 'k').texto.length < 900);
