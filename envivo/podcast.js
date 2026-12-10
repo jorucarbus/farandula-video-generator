@@ -13,7 +13,8 @@ const IDIOMA = ['--extractor-args', 'youtube:lang=es']; // sin esto YouTube devu
 const FORMATO = 'bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b'; // el video final mide 1080 de ancho: 4K solo ocupa disco
 // Tramos: HLS primero (10 s por tramo). Pidiendo un tramo de los formatos directos, YouTube frena a ffmpeg y se queda colgado (medido 2026-12-07).
 const FORMATO_TRAMO = 'bv*[height<=1080][protocol^=m3u8]+ba[protocol^=m3u8]/b[height<=1080][protocol^=m3u8]/' + FORMATO;
-const ANTES = 10, DESPUES = 4, HZ = 2000, PARECIDO_MIN = 0.6;
+const ANTES = 25, DESPUES = 20, // margen del tramo: deja alargar la cita una o dos frases
+   HZ = 2000, PARECIDO_MIN = 0.6;
 
 // Al vencer el plazo corta todo el árbol: matar solo a yt-dlp deja a su ffmpeg huérfano.
 const correr = (bin, args, { timeout = 3600000, ...op } = {}) => new Promise((resolve, reject) => {

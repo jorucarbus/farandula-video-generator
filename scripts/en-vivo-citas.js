@@ -117,14 +117,13 @@ const log = (...a) => console.log(...a);
     r.calidad = cal = await calidadDe(POD.videoDeCita(carpeta, r.citas[0].id).ruta);
   }
 
-  // 4) Recortes de prueba
+  // 4) Audio de cada cita para elegir (nota de voz: rápido y liviano; el video se corta recién al pedir la noticia, con el tramo ya ajustado)
   const n = Number(op('recortes', 3));
   for (const c of r.citas.slice(0, n)) {
-    const sal = path.join(carpeta, 'recortes', `${c.id}.mp4`);
-    if (fs.existsSync(sal)) continue;
-    const v = podcast ? POD.videoDeCita(carpeta, c.id) : { ruta: video, base: 0 };
-    const x = await recortar(v.ruta, sal, c.t0, c.t1, { base: v.base, duracionTotal: podcast ? trans.duracion : cal && cal.duracion, libreAntes: c.libreAntes, libreDespues: c.libreDespues });
-    log(`  recorte ${path.basename(sal)}: ${x.dura} s desde ${x.desde} s`);
+    const sal = path.join(carpeta, 'recortes', `${c.id}.ogg`);
+    if (fs.existsSync(sal) || fs.existsSync(path.join(carpeta, 'recortes', `${c.id}.mp4`))) continue;
+    const v = podcast ? POD.videoDeCita(carpeta, c.id) : { ruta: video, base: 0 }; if (!v || !v.ruta) continue;
+    try { const x = await require('../envivo/ajusteCita').audioCita(v.ruta, v.base, c, sal, { duracionTotal: podcast ? trans.duracion : cal && cal.duracion }); log(`  audio ${path.basename(sal)}: ${x.dura} s desde ${x.desde} s`); } catch (e) { log(`  audio ${c.id}: ${e.message}`); }
   }
   if (podcast) { fs.writeFileSync(fCitas, JSON.stringify(r, null, 2)); for (const f of ['audio.wav', 'citas.parcial.json']) fs.rmSync(path.join(carpeta, f), { force: true }); }
   log(`Listo en ${Math.round((Date.now() - t0) / 1000)} s.`);

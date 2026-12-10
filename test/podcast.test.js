@@ -59,8 +59,8 @@ test('ubicar y bajarTramos: el inicio se mide; si el audio no calza el tramo no 
   const r = P.ubicar(ruido.subarray(1234, 2234), ruido); assert.equal(r.pos, 1234); assert.ok(r.parecido > 0.99);
   const dir = tmp(), citas = [{ id: 'cita-01', t0: 100, t1: 110 }, { id: 'cita-02', t0: 5, t1: 9 }], pedidos = [];
   const malas = await P.bajarTramos('u', dir, citas, 'a.wav', { bajar: async (u, base, a, b) => { pedidos.push([a, b]); fs.writeFileSync(base + '.mkv', 'x'); }, medir: async (f, w, c, a) => (c.id === 'cita-01' ? { desde: a - 2.5, parecido: 0.98 } : { desde: 3, parecido: 0.2 }) });
-  assert.deepEqual(pedidos, [[90, 114], [0, 13], [0, 13]]); assert.deepEqual(malas.map(x => x.id), ['cita-02']);
-  assert.equal(P.videoDeCita(dir, 'cita-01').base, 87.5); assert.equal(P.videoDeCita(dir, 'cita-02'), null); assert.equal(P.videosDe(dir).length, 1);
+  assert.deepEqual(pedidos, [[75, 130], [0, 29], [0, 29]]); assert.deepEqual(malas.map(x => x.id), ['cita-02']);
+  assert.equal(P.videoDeCita(dir, 'cita-01').base, 72.5); assert.equal(P.videoDeCita(dir, 'cita-02'), null); assert.equal(P.videosDe(dir).length, 1);
   fs.writeFileSync(path.join(dir, 'video.mkv'), 'x'); assert.equal(P.videoDeCita(dir, 'cita-01').base, 0);
 });
 
@@ -108,7 +108,7 @@ test('Telegram: el botón confirma quién habla; «otra persona» se responde co
   const av = crearAvisos({ DM, estado: () => st, guardar: () => {}, enviar: async (m, c) => { env.push({ m, c }); return { message_id: env.length }; }, accion: async (u, b) => { pedidos.push(b); return { id: 1, canales: ['A'] }; } });
   await av.avisar({ tipo: 'podcast', carpeta: 'p1', nombre: 'Pod', pais: 'ecuador', estado: 'listo' });
   assert.match(env[0].c.text, /podcast Pod.*publicado el 1 de noviembre/); const b1 = env[1].c.reply_markup.inline_keyboard, b2 = env[2].c.reply_markup.inline_keyboard;
-  assert.equal(b1[0][0].text, '🎬 Lo dijo Gina'); assert.match(env[2].c.text, /No está claro quién habla/); assert.equal(b2.length, 2); assert.match(env[1].c.text, /Coyuntural/); assert.match(env[2].c.text, /Atemporal.*Episodio del 1 de noviembre de 2026/);
+  assert.equal(b1[0][0].text, '🎬 Lo dijo Gina'); assert.match(env[2].c.text, /No está claro quién habla/); assert.equal(b2.length, 4); assert.equal(b2[1][0].callback_data.split(":")[3], "i-"); assert.match(env[1].c.text, /Coyuntural/); assert.match(env[2].c.text, /Atemporal.*Episodio del 1 de noviembre de 2026/);
   const tocar = (b, id) => { const p = b.callback_data.split(':'); return av.alBoton(p[0], p, { message: { message_id: id } }, resp); };
   await tocar(b1[0][0], 2); assert.deepEqual(pedidos[0], { envivo: 'p1', cita: 'cita-01', persona: 'Gina' });
   await tocar(b2[0][0], 3); assert.equal(pedidos.length, 1); const preg = env.length; assert.ok(env[preg - 1].c.reply_markup.force_reply);

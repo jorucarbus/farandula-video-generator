@@ -27,13 +27,13 @@ module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, o
         const hayVideo = POD.videosDe(path.join(DIR, d)).length > 0;
         return { carpeta: d, tipo: f.tipo || 'envivo', publicado: f.publicado || null, invitado: f.invitado || '', avisoVideo: c.avisoVideo || null, nombre: f.nombre || d, titulo: f.titulo || '', pais: f.pais || 'ecuador', url: f.url || '', calidad: c.calidad || null, hayVideo, usado: Boolean(usado), hechas: (usado && usado.cita) ? [usado.cita] : [],
           ...(NC.esPodcast(f) ? { participantes: VOC.participantesDe(dE, f, vz), grafias: VOC.grafiasDe(dE, f.nombre), voces: ((vz && vz.voces) || []).map(({ huella, ...x }) => x), separadas: Boolean(vz && vz.porPalabra), separando: separando(est), errorVoces: (est && est.error) || '' } : {}),
-          citas: (NC.esPodcast(f) ? VOC.decorar(dE, c.citas || [], vz) : c.citas || []).map(x => ({ id: x.id, dialogo: x.dialogo || null, esDialogo: Boolean(x.esDialogo), tiempo: x.tiempo || 'atemporal', habla: x.habla || null, hayVideo: Boolean(POD.videoDeCita(path.join(DIR, d), x.id)), texto: x.texto, duracion: x.duracion, deQue: x.deQue || '', sugerencias: x.sugerencias || [], indicacion: x.indicacion || '', tema: x.tema, motivo: x.motivo, personas: x.personas || [], recorte: fs.existsSync(path.join(DIR, d, 'recortes', x.id + '.mp4')) })) };
+          citas: (NC.esPodcast(f) ? VOC.decorar(dE, c.citas || [], vz) : c.citas || []).map(x => ({ id: x.id, dialogo: x.dialogo || null, esDialogo: Boolean(x.esDialogo), tiempo: x.tiempo || 'atemporal', habla: x.habla || null, hayVideo: Boolean(POD.videoDeCita(path.join(DIR, d), x.id)), texto: x.texto, duracion: x.duracion, deQue: x.deQue || '', sugerencias: x.sugerencias || [], indicacion: x.indicacion || '', tema: x.tema, motivo: x.motivo, personas: x.personas || [], recorte: fs.existsSync(path.join(DIR, d, 'recortes', x.id + '.mp4')) || fs.existsSync(path.join(DIR, d, 'recortes', x.id + '.ogg')), ajustada: Boolean(x.ajustada) })) };
       });
       ok(res, out);
     } catch (e) { mal(res, e); }
   });
   app.get('/api/envivo-recorte', (req, res) => {
-    try { const c = carpetaEV(req.query.d), id = String(req.query.id || ''); if (!/^cita-\d{2}$/.test(id)) throw new Error('cita inválida'); const f = path.join(c, 'recortes', id + '.mp4'); if (!fs.existsSync(f)) throw new Error('sin recorte'); res.sendFile(f); } catch (e) { mal(res, e, 404); }
+    try { const c = carpetaEV(req.query.d), id = String(req.query.id || ''); if (!/^cita-\d{2}$/.test(id)) throw new Error('cita inválida'); const f = ['.ogg', '.mp4'].map(x => path.join(c, 'recortes', id + x)).find(x => fs.existsSync(x)); if (!f) throw new Error('sin recorte'); res.sendFile(f); } catch (e) { mal(res, e, 404); }
   });
   // ---- voces de un podcast: participantes, muestras, nombres y correcciones (envivo/voces.js)
   const podcastDe = d => { const c = carpetaEV(d); if (!NC.esPodcast(VOC.fuenteDe(c))) throw new Error('no es un podcast'); return c; };
@@ -61,6 +61,17 @@ module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, o
     try {
       const b = req.body || {}, t = String(b.texto || '').trim().slice(0, 4000); if (!['indicacion', 'deQue'].includes(b.campo)) throw new Error('campo inválido');
       require('../envivo/temaCita').cambiarCita(carpetaEV(b.envivo), String(b.cita), x => { if (b.campo === 'deQue') { x.deQue = t.slice(0, 400); x.deQueEditado = Boolean(t); } else x.indicacion = t; }); ok(res, { ok: true });
+    } catch (e) { mal(res, e); }
+  });
+  // Alargar o acortar la cita de frase en frase (lado ini|fin, paso -1|1) y rehacer su audio: lo que se oye es lo que se corta.
+  app.post('/api/envivo-cita-ajustar', async (req, res) => {
+    try {
+      const b = req.body || {}, dEV = carpetaEV(b.envivo), id = String(b.cita || ''), AJ = require('../envivo/ajusteCita'), v = POD.videoDeCita(dEV, id); if (!v) throw new Error('la grabación ya no está');
+      const tr = JSON.parse(fs.readFileSync(path.join(dEV, 'transcripcion.json'), 'utf8')), c = JSON.parse(fs.readFileSync(path.join(dEV, 'citas.json'), 'utf8')).citas.find(x => x.id === id); if (!c) throw new Error('cita desconocida');
+      const nuevo = AJ.ajustar(tr.palabras || [], c, b.lado === 'ini' ? 'ini' : 'fin', Number(b.paso) < 0 ? -1 : 1, AJ.cobertura(v.ruta, v.base));
+      const x = require('../envivo/temaCita').cambiarCita(dEV, id, y => AJ.aplicar(y, nuevo));
+      fs.rmSync(path.join(dEV, 'recortes', id + '.mp4'), { force: true }); await AJ.audioCita(v.ruta, v.base, x, path.join(dEV, 'recortes', id + '.ogg'));
+      ok(res, { texto: x.texto, duracion: x.duracion });
     } catch (e) { mal(res, e); }
   });
   app.post('/api/envivo-noticia', (req, res) => {

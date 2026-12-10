@@ -1,5 +1,5 @@
 """Mira un trozo de video en local (gratis): cortes de plano y rostros, para encuadrarlo en vertical y elegir capturas clave.
-Uso: python herramientas/encuadre.py <video> <desde> <dura> [filtro de recorte]  → JSON {ancho, alto, fps, n, cortes:[cuadro], muestras:[{f, nitidez, luz, caras:[{cx,cy,w,h,p,boca}]}]}
+Uso: python herramientas/encuadre.py <video> <desde> <dura> [filtro de recorte]  → JSON {ancho, alto, fps, n, cortes:[cuadro], muestras:[{f, nitidez, luz, caras:[{cx,cy,w,h,p,boca,nx,ny}]}]} (nx,ny = punta de la nariz)
 Lee los cuadros con el MISMO ffmpeg -ss/-t/fps=30 que el render, así los números de cuadro coinciden. Coordenadas 0-1."""
 import json, os, subprocess, sys
 import cv2, numpy as np, mediapipe as mp
@@ -30,7 +30,8 @@ def caras(rgb):
                     b = d.bounding_box
                     # cortado por el borde de la ventana: otra ventana lo ve entero
                     if (b.origin_x <= 2 and x > 0) or (b.origin_x + b.width >= w - 2 and x + w < W) or (b.origin_y + b.height >= h - 2 and y + h < H) or (b.origin_y <= 2 and y > 0): continue
-                    out.append([x + b.origin_x, y + b.origin_y, b.width, b.height, d.categories[0].score])
+                    k = d.keypoints[2] if d.keypoints and len(d.keypoints) > 2 else None  # punta de la nariz (BlazeFace)
+                    out.append([x + b.origin_x, y + b.origin_y, b.width, b.height, d.categories[0].score, (x + k.x * w, y + k.y * h) if k else None])
     out.sort(key=lambda c: -c[4]); bien = []
     for c in out:
         if all(abs(c[0] + c[2] / 2 - q[0] - q[2] / 2) > max(c[2], q[2]) * .6 or abs(c[1] + c[3] / 2 - q[1] - q[3] / 2) > max(c[3], q[3]) * .6 for q in bien): bien.append(c)
@@ -47,13 +48,13 @@ while True:
     difs.append(0.0 if ant is None else float(np.abs(ch - ant).mean())); ant = ch
     if n % CADA == 0 or difs[-1] > 18:
         g = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY); lista = []
-        for x, y, w, h, s in caras(rgb):
+        for x, y, w, h, s, nz in caras(rgb):
             boca = 0.0
             if antg is not None:  # cuánto se mueve la zona de la boca frente a la de los ojos
                 q = lambda a, z: (slice(max(0, int(y + h * a)), max(1, int(y + h * z))), slice(max(0, int(x + w * .2)), max(1, int(x + w * .8))))
                 d = lambda r: float(cv2.absdiff(g[r], antg[r]).mean()) if g[r].size else 0.0
                 boca = d(q(.6, 1)) - d(q(.1, .5))
-            lista.append({'cx': round((x + w / 2) / W, 4), 'cy': round((y + h / 2) / H, 4), 'w': round(w / W, 4), 'h': round(h / H, 4), 'p': round(float(s), 2), 'boca': round(boca, 2)})
+            lista.append({'cx': round((x + w / 2) / W, 4), 'cy': round((y + h / 2) / H, 4), 'w': round(w / W, 4), 'h': round(h / H, 4), 'p': round(float(s), 2), 'boca': round(boca, 2), **({'nx': round(nz[0] / W, 4), 'ny': round(nz[1] / H, 4)} if nz else {})})
         muestras.append({'f': n, 'nitidez': round(float(cv2.Laplacian(g, cv2.CV_64F).var()), 1), 'luz': round(float(g.mean()), 1), 'firma': cv2.resize(rgb, (8, 4), interpolation=cv2.INTER_AREA).flatten().tolist(), 'caras': lista})
     if n % CADA == max(0, CADA - 2): antg = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     n += 1
