@@ -75,7 +75,7 @@ function crearPuente({ clave, token, ahora = () => Date.now(), log = (...a) => c
 }
 
 if (require.main === module) {
-  const p = crearPuente({ clave: process.env.CLAVE, token: process.env.TOKEN_PC });
+  const p = crearPuente({ clave: process.env.CLAVE, token: process.env.TOKEN_PC || process.env.REMOTO_TOKEN });
   p.servidor.listen(Number(process.env.PORT) || 8080, () => console.log('Puente listo'));
 }
 
