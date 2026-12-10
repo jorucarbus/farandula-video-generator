@@ -26,7 +26,7 @@ function urlEnVivo(url) {
 }
 const validarUrl = u => { if (!/^https?:\/\/\S+$/i.test(String(u || '').trim())) throw new Error('pon un link que empiece con https://'); return String(u).trim(); };
 
-function crearAgenda({ DM, infoDe, lanzar, vivo, detener, alTerminar = async () => {}, log = () => {}, ahora = () => Date.now(), maxSimultaneas = 2, horasTope = 6, listar = POD.listarEpisodios }) {
+function crearAgenda({ DM, infoDe, lanzar, vivo, detener, alTerminar = async () => {}, log = () => {}, ahora = () => Date.now(), maxSimultaneas = 2, horasTope = 6, alPasoSeg = 180, listar = POD.listarEpisodios }) {
   const DIR = path.join(DM, 'en-vivos'), F = path.join(DIR, 'agenda.json');
   let st = { canales: [], programados: [], grabaciones: [], vistos: {}, cola: [] };
   try { st = { ...st, ...JSON.parse(fs.readFileSync(F, 'utf8')) }; } catch { /* primera vez */ }
@@ -47,7 +47,7 @@ function crearAgenda({ DM, infoDe, lanzar, vivo, detener, alTerminar = async () 
       log: path.join(DIR, 'logs', `${path.basename(carpeta)}.log`), parar: path.join(DIR, 'logs', `${id}.parar`), inicio: new Date(ahora()).toISOString(), estado: 'grabando' };
     // Un directo que empezó hace más de horasTope (reality 24/7) se graba desde AHORA: desde el inicio bajaría horas de hace días.
     g.desdeAhora = Boolean(info.enVivo && info.inicio && ahora() - info.inicio > horasTope * 3600e3);
-    const args = [url, '--nombre', nombre, '--pais', g.pais, '--carpeta', carpeta, '--recortes', '5', '--parar-si', g.parar, ...(info.enVivo ? [...(g.desdeAhora ? [] : ['--desde-inicio']), '--hasta-minutos', String(horasTope * 60)] : [])];
+    const args = [url, '--nombre', nombre, '--pais', g.pais, '--carpeta', carpeta, '--recortes', '5', '--parar-si', g.parar, ...(info.enVivo ? ['--al-paso', String(alPasoSeg)] : []), ...(info.enVivo ? [...(g.desdeAhora ? [] : ['--desde-inicio']), '--hasta-minutos', String(horasTope * 60)] : [])];
     g.pid = lanzar(args, g.log);
     st.grabaciones.push(g); st.vistos[info.id] = g.inicio; recortarLista(); guardar();
     log(`Agenda: grabando ${nombre} — ${g.titulo} (${g.enVivo ? 'en vivo' + (g.desdeAhora ? ', desde ahora' : '') : 'video'})`);

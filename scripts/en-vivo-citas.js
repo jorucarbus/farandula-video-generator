@@ -4,6 +4,7 @@
 //        [--max 10] [--modelo large-v3-turbo] [--hasta-minutos N] [--desde-inicio] [--vad] [--carpeta <ruta>] [--sin-citas] [--parar-si <archivo>]
 // --podcast [--invitado "X"]: episodio YA publicado. Baja solo el audio, saca las citas y baja en video únicamente el tramo de cada una
 // (envivo/podcast.js); si algún tramo no calza con el audio del episodio, baja el video completo (hasta 1080p).
+// --al-paso <s>: en un directo, cada <s> segundos transcribe lo nuevo y avisa al gestor las citas fuertes (envivo/alPaso.js).
 // --momento <ISO con zona> --minutos N: tramo PASADO de un directo que sigue al aire (envivo/rebobinar.js); luego, igual que un en vivo.
 // --momento … --minutos N --buscar "tema": solo el audio de esa ventana; deja en momentos.json los minutos que hablan del tema.
 // Cada paso se salta si su archivo ya existe (se puede volver a correr tras un corte). Deja todo en
@@ -64,17 +65,40 @@ const log = (...a) => console.log(...a);
   // 1) Grabar (podcast: solo el audio, si aún hace falta)
   if (momento && !archivoGrabado(path.join(carpeta, 'video'))) { log(`Bajando ${minutos} min desde ${momento}…`); await REB.bajarVideo(url, momento, minutos, carpeta, { log }); }
   const hasta = op('hasta-minutos') ? Number(op('hasta-minutos')) : null;
+  const modeloW = op('modelo', process.env.WHISPER_MODELO_ENVIVO || 'large-v3-turbo'), dispW = process.env.WHISPER_DEVICE || 'auto';
+  const fuenteViva = { url, titulo: info.titulo, canal: info.canal, nombre, pais };
+  // Al paso: solo en un directo que se está grabando ahora (no podcast, ni momento pasado, ni búsqueda).
+  const alPaso = info.enVivo && !podcast && !momento && Number(op('al-paso', 0)) > 0 && !archivoGrabado(path.join(carpeta, 'video')) ? require('../envivo/alPaso').crearAlPaso({
+    carpeta, cada: Number(op('al-paso')), fuente: fuenteViva, log,
+    archivo: () => archivoGrabado(path.join(carpeta, 'video')),
+    transcribir: wav => ejecutarWhisper(wav, { modelo: modeloW, dispositivo: dispW, vad: true, timeout: 900000 }).then(t => ({ palabras: ficha ? VOC.grafiasEnPalabras(t.palabras, FICHA.grafias(ficha)) : t.palabras })),
+    buscar: t => extraerCitas(t, { max: 4, nombre, pais, elenco: FICHA.paraModelo(ficha) }),
+    avisar: ids => fetch(`http://127.0.0.1:${process.env.GESTOR_PUERTO || 3100}/api/envivo-al-paso`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ carpeta: path.basename(carpeta), ids }), signal: AbortSignal.timeout(60000) }).then(r => { if (!r.ok) throw new Error('gestor ' + r.status); }),
+  }).empezar() : null;
+  if (alPaso) log(`Citas al paso: cada ${op('al-paso')} s se revisa lo nuevo`);
   let video = archivoGrabado(path.join(carpeta, 'video')) || (podcast ? null : await grabar(url, path.join(carpeta, 'video'),
     { enVivo: info.enVivo, desdeInicio: tiene('desde-inicio'), hastaMinutos: hasta, log, parar: op('parar-si') ? () => fs.existsSync(op('parar-si')) : null }));
+  if (alPaso) await alPaso.parar();
   let cal = video ? await calidadDe(video) : null;
   if (video) log(`Video: ${path.basename(video)}${cal ? ` — ${cal.ancho}x${cal.alto} ${cal.fps} fps ${cal.codec}, ${Math.round(cal.duracion || 0)} s` : ''}`);
 
   // 2) Audio + Whisper (GPU si carga; si no, CPU)
   const fTrans = path.join(carpeta, 'transcripcion.json');
   const audio = () => { if (!podcast || video) return extraerAudio(video, path.join(carpeta, 'audio.wav')); log('Bajando el audio…'); return POD.bajarAudio(url, carpeta); };
-  const wav = podcast && fs.existsSync(fTrans) ? null : await audio();
+  const previa = fs.existsSync(fTrans) ? JSON.parse(fs.readFileSync(fTrans, 'utf8')) : null;
+  const wav = (podcast || (previa && previa.parcial)) && previa ? null : await audio();
   let trans;
-  if (fs.existsSync(fTrans)) trans = JSON.parse(fs.readFileSync(fTrans, 'utf8'));
+  if (previa && previa.parcial && video) {
+    // lo acumulado al paso + solo lo que faltó al final (no se vuelve a transcribir el directo entero)
+    const AP = require('../envivo/alPaso'), cola = path.join(carpeta, 'cola.wav');
+    await new Promise((ok, mal) => require('child_process').execFile(process.env.FFMPEG_GRABAR || 'ffmpeg', AP.argsTrozo(video, previa.hasta, cola), { timeout: 600000 }, e => (e ? mal(e) : ok())));
+    const dura = Math.max(0, (fs.statSync(cola).size - 44) / 32000), t = dura > 1 ? await ejecutarWhisper(cola, { modelo: modeloW, dispositivo: dispW, vad: true, timeout: 3600000 }) : { palabras: [] };
+    const r = AP.sumarTrozo(previa.palabras, (ficha ? VOC.grafiasEnPalabras(t.palabras, FICHA.grafias(ficha)) : t.palabras), previa.hasta, dura + 1);
+    fs.rmSync(cola, { force: true });
+    trans = { ...previa, palabras: r.palabras, duracion: cal && cal.duracion || r.hasta, fuente: { ...fuenteViva, ...(previa.fuente || {}) }, dispositivo: t.dispositivo || previa.dispositivo };
+    delete trans.parcial; delete trans.hasta; fs.writeFileSync(fTrans, JSON.stringify(trans));
+    log(`  transcripción al paso + cola de ${Math.round(dura)} s: ${trans.palabras.length} palabras`);
+  } else if (previa) trans = previa;
   else {
     const tw = Date.now(); log(`Transcribiendo con Whisper (${op('modelo', process.env.WHISPER_MODELO_ENVIVO || 'large-v3-turbo')})…`);
     trans = await ejecutarWhisper(wav, { modelo: op('modelo', process.env.WHISPER_MODELO_ENVIVO || 'large-v3-turbo'), dispositivo: process.env.WHISPER_DEVICE || 'auto',
@@ -89,7 +113,8 @@ const log = (...a) => console.log(...a);
   // podcast: las citas esperan en citas.parcial.json hasta tener su video (si se corta, los tramos ya bajados siguen siendo de esas citas)
   const fCitas = path.join(carpeta, 'citas.json'), fParcial = path.join(carpeta, 'citas.parcial.json');
   let r;
-  if (fs.existsSync(fCitas) || (podcast && fs.existsSync(fParcial))) r = JSON.parse(fs.readFileSync(fs.existsSync(fCitas) ? fCitas : fParcial, 'utf8'));
+  const yaCitas = fs.existsSync(fCitas) ? JSON.parse(fs.readFileSync(fCitas, 'utf8')) : null;
+  if ((yaCitas && !yaCitas.alPaso) || (podcast && !yaCitas && fs.existsSync(fParcial))) r = yaCitas || JSON.parse(fs.readFileSync(fParcial, 'utf8'));
   else {
     // Podcast: quién habla en cada parte, en la PC y gratis. Si no está instalado o falla, el análisis sigue sin voces.
     if (podcast && !(VOC.leer(carpeta) || {}).porPalabra) {
@@ -100,6 +125,7 @@ const log = (...a) => console.log(...a);
     log('Buscando citas (Gemini, solo texto)…');
     const x = await extraerCitas(trans, { max: Number(op('max', 10)), nombre, pais, log, elenco: FICHA.paraModelo(ficha), podcast: podcast ? { invitado, titulo: info.titulo, descripcion: info.descripcion, publicado: info.publicado } : null });
     r = { fuente: trans.fuente, video: video ? path.basename(video) : null, calidad: cal, creado: new Date().toISOString(), ...x };
+    if (yaCitas && yaCitas.alPaso) { r.citas = require('../envivo/alPaso').unirFinal(yaCitas.citas, x.citas, Number(op('max', 10))); log(`  ${yaCitas.citas.length} ya avisada(s) durante el directo; total ${r.citas.length}`); }
     fs.writeFileSync(podcast ? fParcial : fCitas, JSON.stringify(r, null, 2));
   }
   r.citas.forEach(c => log(`  ${c.id} [${mmss(c.t0)}-${mmss(c.t1)}] (${c.puntaje}) ${c.habla ? `[${c.habla.rol}${c.habla.nombre ? ': ' + c.habla.nombre : ''}${c.habla.seguro ? '' : ', por confirmar'}] ` : ''}${c.tema}\n      «${c.texto.slice(0, 160)}»`));

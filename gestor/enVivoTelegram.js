@@ -69,12 +69,32 @@ function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {}, cana
     const quien = `${g.nombre}${g.titulo ? ' — ' + g.titulo : ''}`, pais = g.pais === 'mexico' ? 'México' : 'Ecuador', pod = g.tipo === 'podcast', que = pod ? 'podcast' : 'en vivo', f = pod ? { ...((c && c.fuente) || {}), tipo: 'podcast' } : {};
     if (g.estado !== 'listo' || !c) return enviar('sendMessage', { text: `⚠️ El ${que} de ${quien} (${pais}) terminó sin citas (${g.estado}). Revisa el registro en la pestaña En vivos y podcasts.` });
     if (!(c.citas || []).length && pod) return enviar('sendMessage', { text: `🎙 Analicé el podcast ${quien} (${pais}): no salió ninguna cita aprovechable.` });
-    const citas = (pod ? VOC.decorar(dir, c.citas) : c.citas || []).slice().sort((a, b) => (b.puntaje || 0) - (a.puntaje || 0)).slice(0, MAX_TARJETAS);
-    await enviar('sendMessage', { text: `${pod ? '🎙 Listo el podcast' : '📺 Terminó el en vivo de'} ${quien} (${pais})${pod && f.publicado ? `, publicado el ${require('../envivo/noticiaCita').fechaLarga(f.publicado)}` : ''}. ${c.citas.length} cita(s)${citas.length < c.citas.length ? `; te mando las ${citas.length} mejores` : ''}. Elige cuál se vuelve noticia.` });
+    const avisadas = (c.citas || []).filter(x => x.avisada).length;
+    const citas = (pod ? VOC.decorar(dir, c.citas) : c.citas || []).filter(x => !x.avisada).sort((a, b) => (b.puntaje || 0) - (a.puntaje || 0)).slice(0, MAX_TARJETAS);
+    await enviar('sendMessage', { text: `${pod ? '🎙 Listo el podcast' : '📺 Terminó el en vivo de'} ${quien} (${pais})${pod && f.publicado ? `, publicado el ${require('../envivo/noticiaCita').fechaLarga(f.publicado)}` : ''}. ${c.citas.length} cita(s)${avisadas ? ` (${avisadas} ya te las mandé durante el directo)` : ''}${citas.length < c.citas.length - avisadas ? `; te mando las ${citas.length} mejores` : ''}.${citas.length ? ' Elige cuál se vuelve noticia.' : ''}` });
     const k = crypto.randomBytes(3).toString('hex'), cs = canales(g.pais === 'mexico' ? 'mexico' : 'ecuador');
     mapa()[k] = { carpeta: g.carpeta, hechas: [], ...(cs ? { reparto: { canales: cs, lado: repartir(citas, Boolean(cs.g)) } } : {}), ...(pod ? { quien: Object.fromEntries(citas.map(x => [x.id, candidatos(x, f)])) } : {}) }; guardar();
     for (const x of citas) {
       try { await mandarTarjeta(dir, x, k, f); } catch (e) { log('Telegram: no pude mandar la tarjeta de ' + x.id + ': ' + e.message); }
+    }
+  }
+
+  // Citas fuertes durante un directo (envivo/alPaso.js las encuentra; el script llama a /api/envivo-al-paso). Un solo grupo de
+  // botones por directo; las fuertes de verdad (9-10) van al canal que monetiza y las de 8 al gemelo (se cambia con «↔»).
+  async function avisarAlPaso(carpeta, ids) {
+    const { dir, c, f, citas } = cargar(carpeta), m0 = Object.entries(mapa()).find(([, x]) => x.carpeta === carpeta && x.alPaso);
+    let k = m0 && m0[0];
+    if (!k) {
+      const fu = c.fuente || {}, cs = canales(fu.pais === 'mexico' ? 'mexico' : 'ecuador');
+      k = crypto.randomBytes(3).toString('hex'); mapa()[k] = { carpeta, hechas: [], alPaso: true, ...(cs ? { reparto: { canales: cs, lado: {} } } : {}) };
+      await enviar('sendMessage', { text: `🔴 En vivo de ${fu.nombre || carpeta}${fu.titulo ? ' — ' + fu.titulo : ''}: te mando las citas fuertes apenas salen, sin esperar a que termine.` });
+    }
+    const m = mapa()[k];
+    for (const id of ids) {
+      const x = citas.find(y => y.id === id); if (!x) continue;
+      if (m.reparto) m.reparto.lado[id] = m.reparto.canales.g && (x.puntaje || 0) < 9 ? 'g' : 'p';
+      guardar();
+      try { await mandarTarjeta(dir, x, k, f); } catch (e) { log('Telegram: no pude mandar la cita al paso ' + id + ': ' + e.message); }
     }
   }
 
@@ -146,7 +166,7 @@ function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {}, cana
     return true;
   }
 
-  return { avisar, alBoton, alMensaje };
+  return { avisar, avisarAlPaso, alBoton, alMensaje };
 }
 
 module.exports = { crearAvisos, tarjeta, repartir, canalesDe, MAX_TARJETAS };

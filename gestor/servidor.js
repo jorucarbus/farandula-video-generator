@@ -203,6 +203,12 @@ function armarVideo({ nombre, fPedido, canalesDe, carpeta, gemelo, revG, revC })
 // Agenda de en vivos (etapa 4): vigila canales y programados, graba en procesos aparte y avisa al terminar (Telegram si está activo).
 let botTG = null; // lo crea iniciarServicio si hay TELEGRAM_BOT_TOKEN y TELEGRAM_CHAT_ID
 const pedirPropio = async (ruta, cuerpo) => { const r = await fetch(`http://127.0.0.1:${PUERTO}${ruta}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; };
+// El script de un directo avisa aquí las citas fuertes que encuentra mientras graba (envivo/alPaso.js).
+app.post('/api/envivo-al-paso', async (req, res) => {
+  try { const b = req.body || {}, carpeta = path.basename(String(b.carpeta || '')), ids = (Array.isArray(b.ids) ? b.ids : []).filter(x => /^cita-\d{2}$/.test(x));
+    if (!carpeta || !ids.length) throw new Error('faltan carpeta o citas'); if (!botTG) throw new Error('bot de Telegram inactivo');
+    await avisosEV.avisarAlPaso(carpeta, ids); ok(res, { ok: true }); } catch (e) { mal(res, e); }
+});
 const avisosEV = require('./enVivoTelegram').crearAvisos({ DM: G.DM, estado: () => agendaEV.estado(), guardar: () => agendaEV.guardar(), enviar: (m, c) => { if (!botTG) throw new Error('bot de Telegram inactivo'); return botTG.enviar(m, c); }, accion: pedirPropio, log: (...a) => anotar(...a) });
 const agendaEV = require('../envivo/agenda').crearAgenda({ DM: G.DM, infoDe: u => require('../envivo/grabar').infoDe(u), log: (...a) => { anotar(...a); console.log(...a); },
   lanzar: (args, logF) => { const fd = fs.openSync(logF, 'a'); const h = lanzarOculto(process.execPath, ['-r', 'dotenv/config', path.join(RAIZ, 'scripts', 'en-vivo-citas.js'), ...args], { cwd: RAIZ, salida: fd, env: { ...process.env, COSTO_TRABAJO: '', COSTO_ETIQUETA: 'envivo:' + path.basename(args[args.indexOf('--carpeta') + 1] || '') } }); fs.closeSync(fd); return h.pid; },

@@ -128,6 +128,8 @@ async function bajarTramos(url, dir, citas, wav, { duracion = null, log = () => 
 function videoDeCita(dir, idCita) {
   let fsd = []; try { fsd = fs.readdirSync(dir); } catch { return null; }
   const v = fsd.find(x => /^video\.(mkv|mp4|webm|ts)$/i.test(x)); if (v) return { ruta: path.join(dir, v), base: 0 };
+  // directo todavía grabándose (citas al paso): el archivo parcial ya se puede leer (mpegts)
+  const p = fsd.filter(x => /^video\.(mkv|mp4|webm|ts)\.part$/i.test(x)).sort((a, b) => fs.statSync(path.join(dir, b)).size - fs.statSync(path.join(dir, a)).size)[0]; if (p) return { ruta: path.join(dir, p), base: 0 };
   const t = leerTramos(dir)[idCita], r = t && path.join(dir, 'tramos', t.archivo);
   return r && fs.existsSync(r) ? { ruta: r, base: t.desde } : null;
 }
