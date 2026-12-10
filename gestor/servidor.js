@@ -214,7 +214,7 @@ const agendaEV = require('../envivo/agenda').crearAgenda({ DM: G.DM, infoDe: u =
   lanzar: (args, logF) => { const fd = fs.openSync(logF, 'a'); const h = lanzarOculto(process.execPath, ['-r', 'dotenv/config', path.join(RAIZ, 'scripts', 'en-vivo-citas.js'), ...args], { cwd: RAIZ, salida: fd, env: { ...process.env, COSTO_TRABAJO: '', COSTO_ETIQUETA: 'envivo:' + path.basename(args[args.indexOf('--carpeta') + 1] || '') } }); fs.closeSync(fd); return h.pid; },
   vivo: pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } },
   detener: pid => require('../envivo/grabar').detenerArbol(pid),
-  alTerminar: g => (botTG ? avisosEV.avisar(g) : Promise.resolve()) });
+  alTerminar: async g => { if (clipTT && await clipTT.alTerminar(g)) return; if (botTG) await avisosEV.avisar(g); } });
 const despiertoEV = require('../envivo/despierto').crearDespierto({ log: (...a) => { anotar(...a); console.log(...a); } });
 app.get('/api/costos', (req, res) => { try { ok(res, require('../costos/resumen').resumen({ desde: new Date(Date.now() - Math.min(366, Math.max(1, Number(req.query.dias) || 7)) * 864e5) })); } catch (e) { mal(res, e); } });
 require('./enVivoRutas')(app, { DM: G.DM, encolar, armarVideo, canales, ok, mal, agenda: agendaEV, despierto: despiertoEV });
@@ -816,7 +816,7 @@ const iniciar = () => {
   bombear();
   return iniciarServicio();
 };
-let vigiaTT = null;
+let vigiaTT = null, clipTT = null;
 const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.length) console.log(`Índice restaurado de Drive: ${t.length} archivos`); }).catch(() => {}).then(respaldarYa); setInterval(respaldarYa, 3600e3).unref(); limpiarCaducadosYa(); setInterval(limpiarCaducadosYa, 3600e3).unref();
   if (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID && !process.env.SIN_TELEGRAM) {
     // Control remoto: pedir videos con un link, aprobar carpetas y reparto, recibir el video listo o el fallo, /estado.
@@ -834,7 +834,13 @@ const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.
         vivo: pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } },
         historias: (u, dir) => new Promise(ok => { const py = FI.python(); if (!py) return ok({ ok: false, error: 'no hay Python con gallery-dl' }); execFile(py, [path.join(RAIZ, 'scripts', 'ig-historias.py'), u, dir, '12'], { timeout: 360000, windowsHide: true }, (e, out) => { try { ok(JSON.parse(String(out).trim().split('\n').pop())); } catch { ok({ ok: false, error: e ? String(e.message).slice(0, 150) : 'sin respuesta' }); } }); }),
         buscarCuenta: n => FI.buscarCuentaWeb(n),
-        pedirNoticia: (url, msg) => control.alMensaje({ message_id: msg, text: url }) });
+        pedirNoticia: (url, msg) => control.alMensaje({ message_id: msg, text: url }),
+        // reality conocido → buscar el momento en su directo, de hora en hora hacia atrás (gestor/clipDeChisme.js)
+        buscarClip: async (t, msg, k) => { let a, info = {}; try { a = JSON.parse(fs.readFileSync(path.join(t.carpeta, 'analisis.json'), 'utf8')); } catch { return null; } try { info = JSON.parse(fs.readFileSync(path.join(t.carpeta, 'video.info.json'), 'utf8')); } catch { /* sin ficha */ }
+          const b = clipTT.iniciar({ a, publicado: info.timestamp, url: t.url, msg, clave: k }); if (b) await clipTT.tick(); return b; },
+        cancelarClip: k => clipTT.cancelar(k) });
+      clipTT = require('./clipDeChisme').crearBuscadorClip({ DM: G.DM, agenda: agendaEV, enviar: (m, c) => bot.enviar(m, c), versionarNormal: (url, msg) => control.alMensaje({ message_id: msg, text: url }), log: (...a) => { anotar(...a); console.log(...a); } });
+      setInterval(() => clipTT.tick().catch(e => anotar('Clip:', e.message)), 60e3).unref();
       const tickTT = () => vigiaTT.tick().catch(e => anotar('Vigía TikTok:', e.message)); setTimeout(tickTT, 30000).unref(); setInterval(tickTT, 60e3).unref();
     }
     setInterval(() => bot.revisar().catch(e => anotar('Telegram:', e.message)), 5000).unref(); setInterval(() => control.revisar(), 5000).unref(); control.comandos(); bot.bucle(); console.log('Bot de Telegram activo: los guiones por aprobar llegan también al teléfono');

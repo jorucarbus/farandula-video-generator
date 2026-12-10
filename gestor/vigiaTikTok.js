@@ -1,7 +1,8 @@
 // Vigía de cuentas de TikTok de chismes (pedido de la dueña, 2026-12-09): cada `cada` min mira si @soyeddynieblas, @dayanechrissel…
 // subieron algo; cada video nuevo se baja, se transcribe y se entiende (scripts/tiktok-analizar.js, en segundo plano) y llega a
 // Telegram como tarjeta con el video, el resumen y los botones:
-//   🎬 Versionar            → el mismo flujo de mandar un link al bot (pregunta el canal).
+//   🎬 Versionar            → si es de un reality conocido, primero busca el momento en su directo (gestor/clipDeChisme.js);
+//                             si no, el mismo flujo de mandar un link al bot (pregunta el canal). «⏩ sin clip» (t:<k>:s) salta la búsqueda.
 //   📸 Historias de @x      → las historias de esa cuenta, que se guardan SOLAS apenas el video las menciona (duran 24 h).
 // Estado en data-motor/tiktok/vigia.json. Botones op 't' (t:<k>:v | t:<k>:h<i>).
 const fs = require('fs');
@@ -12,7 +13,7 @@ const TT = require('../envivo/tiktok');
 const MAX_MB_TELEGRAM = 48;
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
-function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarCuenta = async () => null, listar = TT.listar,
+function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarClip = async () => null, cancelarClip = () => false, buscarCuenta = async () => null, listar = TT.listar,
   cuentas = ['soyeddynieblas', 'dayanechrissel'], cada = 40, maxA = 2, ahora = () => Date.now(), log = () => {} }) {
   const DIR = path.join(DM, 'tiktok'), F = path.join(DIR, 'vigia.json');
   fs.mkdirSync(DIR, { recursive: true });
@@ -93,7 +94,13 @@ function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarC
   async function alBoton(op, [, k, dato], q, responder) {
     if (op !== 't') return false;
     const t = st.tarjetas[k]; if (!t) { await responder('Esa tarjeta ya no sirve'); return true; }
-    if (dato === 'v') { await responder('Va'); await pedirNoticia(t.url, q.message.message_id); return true; }
+    if (dato === 'v') {
+      if (t.pedido) { await responder('Ya lo pediste'); return true; }
+      t.pedido = true; guardar();
+      let b = null; try { b = await buscarClip(t, q.message.message_id, k); } catch (e) { log('TikTok: no pude buscar el clip: ' + e.message); }
+      await responder(b ? 'Busco el momento en el directo' : 'Va'); if (!b) await pedirNoticia(t.url, q.message.message_id); return true;
+    }
+    if (dato === 's') { if (!cancelarClip(k)) { await responder('Ya no se puede: el clip está en camino'); return true; } await responder('Va sin clip'); await pedirNoticia(t.url, q.message.message_id); return true; }
     const h = t.historias.filter(y => y.archivos.length)[Number(String(dato).slice(1))];
     if (!h) { await responder('No encuentro esas historias'); return true; }
     await responder(`Te mando ${h.archivos.length}`);

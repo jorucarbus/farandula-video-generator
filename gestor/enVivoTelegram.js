@@ -73,7 +73,7 @@ function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {}, cana
     const citas = (pod ? VOC.decorar(dir, c.citas) : c.citas || []).filter(x => !x.avisada).sort((a, b) => (b.puntaje || 0) - (a.puntaje || 0)).slice(0, MAX_TARJETAS);
     await enviar('sendMessage', { text: `${pod ? '🎙 Listo el podcast' : '📺 Terminó el en vivo de'} ${quien} (${pais})${pod && f.publicado ? `, publicado el ${require('../envivo/noticiaCita').fechaLarga(f.publicado)}` : ''}. ${c.citas.length} cita(s)${avisadas ? ` (${avisadas} ya te las mandé durante el directo)` : ''}${citas.length < c.citas.length - avisadas ? `; te mando las ${citas.length} mejores` : ''}.${citas.length ? ' Elige cuál se vuelve noticia.' : ''}` });
     const k = crypto.randomBytes(3).toString('hex'), cs = canales(g.pais === 'mexico' ? 'mexico' : 'ecuador');
-    mapa()[k] = { carpeta: g.carpeta, hechas: [], ...(cs ? { reparto: { canales: cs, lado: repartir(citas, Boolean(cs.g)) } } : {}), ...(pod ? { quien: Object.fromEntries(citas.map(x => [x.id, candidatos(x, f)])) } : {}) }; guardar();
+    mapa()[k] = { carpeta: g.carpeta, hechas: [], ...(g.instruccion ? { instruccion: g.instruccion } : {}), ...(cs ? { reparto: { canales: cs, lado: repartir(citas, Boolean(cs.g)) } } : {}), ...(pod ? { quien: Object.fromEntries(citas.map(x => [x.id, candidatos(x, f)])) } : {}) }; guardar();
     for (const x of citas) {
       try { await mandarTarjeta(dir, x, k, f); } catch (e) { log('Telegram: no pude mandar la tarjeta de ' + x.id + ': ' + e.message); }
     }
@@ -145,7 +145,7 @@ function crearAvisos({ DM, estado, guardar, enviar, accion, log = () => {}, cana
     if (m.hechas.includes(idCita)) return;
     m.hechas.push(idCita); // antes de llamar: dos toques seguidos no hacen dos videos
     const d = dest(m, idCita), canal = d && (d.lado === 'g' ? d.canales.g : d.canales.p);
-    let r; try { r = await accion('/api/envivo-noticia', { envivo: m.carpeta, cita: idCita, ...(persona ? { persona } : {}), ...(canal ? { canal, gemelo: false } : {}) }); } catch (e) { m.hechas = m.hechas.filter(x => x !== idCita); throw e; }
+    let r; try { r = await accion('/api/envivo-noticia', { envivo: m.carpeta, cita: idCita, ...(m.instruccion ? { instruccion: m.instruccion } : {}), ...(persona ? { persona } : {}), ...(canal ? { canal, gemelo: false } : {}) }); } catch (e) { m.hechas = m.hechas.filter(x => x !== idCita); throw e; }
     guardar(); await enviar('editMessageReplyMarkup', { message_id: msg, reply_markup: { inline_keyboard: [] } }).catch(() => {});
     await enviar('sendMessage', { reply_to_message_id: msg, text: `🎬 Noticia en cola (trabajo #${r.id}: ${(r.canales || []).join(' + ')}). ${persona ? `La frase va como dicha por ${persona}. ` : ''}El guion te llega aquí para aprobarlo.` });
   }
