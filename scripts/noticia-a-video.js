@@ -91,8 +91,12 @@ const log = (...a) => console.log(...a);
     }
     if (!actas.length) throw new Error('No se pudo leer ninguna de las fuentes');
     const acta = FM.unirActas(actas), tipoReal = tipos.join('+');
-    const cr = await gemini.sintetizarCronica(actas, 'neutral', '', instruccionUsuario);
-    lectura = { fuente: lista.map(f => f.tipo === 'link' ? f.contenido : '(texto)').join(' | '), tipoReal, acta, cronica: cr, ...(instruccionUsuario ? { instruccion: instruccionUsuario } : {}) };
+    // Comentarios con más likes de la fuente (YouTube): orientan el ángulo, no son hechos (envivo/comentarios.js).
+    const COM = require('../envivo/comentarios'), comentarios = [];
+    for (const f of lista.filter(x => x.tipo === 'link' && COM.esYouTube(x.contenido)).slice(0, 2)) comentarios.push(...await COM.de(String(f.contenido).trim()));
+    comentarios.sort((x, y) => y.likes - x.likes); if (comentarios.length) log(`  ${comentarios.length} comentarios populares de la fuente (el más votado: ${comentarios[0].likes} likes)`);
+    const cr = await gemini.sintetizarCronica(actas, 'neutral', COM.paraGuion(comentarios), instruccionUsuario);
+    lectura = { fuente: lista.map(f => f.tipo === 'link' ? f.contenido : '(texto)').join(' | '), tipoReal, acta, cronica: cr, ...(instruccionUsuario ? { instruccion: instruccionUsuario } : {}), ...(comentarios.length ? { comentarios: comentarios.slice(0, 10) } : {}) };
     nombre = nombre || normalizar(cr.titulo || 'noticia').slice(0, 40);
     fs.mkdirSync(path.join(DM, 'noticias', nombre), { recursive: true });
     fs.writeFileSync(path.join(DM, 'noticias', nombre, 'lectura.json'), JSON.stringify(lectura, null, 1));

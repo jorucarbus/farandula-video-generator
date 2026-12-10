@@ -816,14 +816,27 @@ const iniciar = () => {
   bombear();
   return iniciarServicio();
 };
+let vigiaTT = null;
 const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.length) console.log(`Índice restaurado de Drive: ${t.length} archivos`); }).catch(() => {}).then(respaldarYa); setInterval(respaldarYa, 3600e3).unref(); limpiarCaducadosYa(); setInterval(limpiarCaducadosYa, 3600e3).unref();
   if (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID && !process.env.SIN_TELEGRAM) {
     // Control remoto: pedir videos con un link, aprobar carpetas y reparto, recibir el video listo o el fallo, /estado.
     const control = require('./telegramControl').crearControl({ trabajos, guardar: guardarTrabajos, enviar: (m, c) => bot.enviar(m, c), accion: pedirPropio, leer: async ruta => { const r = await fetch(`http://127.0.0.1:${PUERTO}${ruta}`), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; },
       canales: () => Object.values(canales.cargar()).map(f => ({ ...f, clave: canales.normalizar(f.nombre), hermano: f.hermano ? canales.normalizar(f.hermano) : null, monetiza: f.monetiza !== false })), ficha: n => leerJ(path.join(dirNoticia(n), 'guion.json')), renders: path.join(G.DM, 'renders'), estadoArchivo: path.join(G.DM, 'gestor', 'telegram-control.json'), info: u => require('../envivo/grabar').infoDe(u), log: (...a) => anotar(...a) });
-    const bot = botTG = require('./telegramBot').crearBot({ token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID, trabajos, guardar: guardarTrabajos, alBoton: async (...a) => await avisosEV.alBoton(...a) || control.alBoton(...a), alMensaje: async m => await avisosEV.alMensaje(m) || control.alMensaje(m), estadoArchivo: path.join(G.DM, 'gestor', 'telegram.json'), log: (...a) => anotar(...a),
+    const bot = botTG = require('./telegramBot').crearBot({ token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID, trabajos, guardar: guardarTrabajos, alBoton: async (...a) => await avisosEV.alBoton(...a) || (vigiaTT && await vigiaTT.alBoton(...a)) || control.alBoton(...a), alMensaje: async m => await avisosEV.alMensaje(m) || control.alMensaje(m), estadoArchivo: path.join(G.DM, 'gestor', 'telegram.json'), log: (...a) => anotar(...a),
       leerGuiones: t => t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); return { nombre: n, canal: g.canal, titulo: g.titulo, script: g.borrador || require('../envivo/noticiaCita').guionMarcado(g), error: DG.ver(dirNoticia(n)).error, palabras: g.palabras, cita: g.cita ? (g.cita.partes ? 'partes' : true) : false }; }),
       accion: pedirPropio });
+    // Vigía de TikTok de chismes (gestor/vigiaTikTok.js): videos nuevos → tarjeta con resumen, «Versionar» e historias de Instagram.
+    if (!process.env.SIN_VIGIA_TIKTOK) {
+      const { execFile } = require('child_process'), FI = require('../edl/fotoInstagram');
+      vigiaTT = require('./vigiaTikTok').crearVigia({ DM: G.DM, enviar: (m, c) => bot.enviar(m, c), log: (...a) => { anotar(...a); console.log(...a); },
+        cuentas: (process.env.TIKTOK_VIGIA || 'soyeddynieblas,dayanechrissel').split(',').map(x => x.trim().replace(/^@/, '')).filter(Boolean),
+        lanzar: (args, logF) => { const fd = fs.openSync(logF, 'a'); const h = lanzarOculto(process.execPath, ['-r', 'dotenv/config', path.join(RAIZ, 'scripts', 'tiktok-analizar.js'), ...args], { cwd: RAIZ, salida: fd, env: { ...process.env, COSTO_TRABAJO: '', COSTO_ETIQUETA: 'tiktok' } }); fs.closeSync(fd); return h.pid; },
+        vivo: pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } },
+        historias: (u, dir) => new Promise(ok => { const py = FI.python(); if (!py) return ok({ ok: false, error: 'no hay Python con gallery-dl' }); execFile(py, [path.join(RAIZ, 'scripts', 'ig-historias.py'), u, dir, '12'], { timeout: 360000, windowsHide: true }, (e, out) => { try { ok(JSON.parse(String(out).trim().split('\n').pop())); } catch { ok({ ok: false, error: e ? String(e.message).slice(0, 150) : 'sin respuesta' }); } }); }),
+        buscarCuenta: n => FI.buscarCuentaWeb(n),
+        pedirNoticia: (url, msg) => control.alMensaje({ message_id: msg, text: url }) });
+      const tickTT = () => vigiaTT.tick().catch(e => anotar('Vigía TikTok:', e.message)); setTimeout(tickTT, 30000).unref(); setInterval(tickTT, 60e3).unref();
+    }
     setInterval(() => bot.revisar().catch(e => anotar('Telegram:', e.message)), 5000).unref(); setInterval(() => control.revisar(), 5000).unref(); control.comandos(); bot.bucle(); console.log('Bot de Telegram activo: los guiones por aprobar llegan también al teléfono');
   }
   if (!process.env.SIN_AGENDA) { const tickEV = () => agendaEV.tick().catch(e => anotar('Agenda:', e.message)).then(() => despiertoEV.poner(agendaEV.necesitaDespierta())); setTimeout(tickEV, 15000).unref(); setInterval(tickEV, 60e3).unref(); process.on('exit', () => despiertoEV.poner(false)); }

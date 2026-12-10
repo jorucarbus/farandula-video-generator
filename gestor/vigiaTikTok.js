@@ -1,0 +1,110 @@
+// Vigía de cuentas de TikTok de chismes (pedido de la dueña, 2026-12-09): cada `cada` min mira si @soyeddynieblas, @dayanechrissel…
+// subieron algo; cada video nuevo se baja, se transcribe y se entiende (scripts/tiktok-analizar.js, en segundo plano) y llega a
+// Telegram como tarjeta con el video, el resumen y los botones:
+//   🎬 Versionar            → el mismo flujo de mandar un link al bot (pregunta el canal).
+//   📸 Historias de @x      → las historias de esa cuenta, que se guardan SOLAS apenas el video las menciona (duran 24 h).
+// Estado en data-motor/tiktok/vigia.json. Botones op 't' (t:<k>:v | t:<k>:h<i>).
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const TT = require('../envivo/tiktok');
+
+const MAX_MB_TELEGRAM = 48;
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarCuenta = async () => null, listar = TT.listar,
+  cuentas = ['soyeddynieblas', 'dayanechrissel'], cada = 40, maxA = 2, ahora = () => Date.now(), log = () => {} }) {
+  const DIR = path.join(DM, 'tiktok'), F = path.join(DIR, 'vigia.json');
+  fs.mkdirSync(DIR, { recursive: true });
+  let st; try { st = JSON.parse(fs.readFileSync(F, 'utf8')); } catch { st = {}; }
+  st = { vistos: {}, cola: [], tarjetas: {}, ultima: 0, ...st };
+  const guardar = () => { fs.writeFileSync(F + '.tmp', JSON.stringify(st, null, 1)); fs.renameSync(F + '.tmp', F); };
+  const regIG = () => { try { return JSON.parse(fs.readFileSync(path.join(DM, 'instagram-personas.json'), 'utf8')); } catch { return {}; } };
+
+  // Usuario de Instagram de quien tiene la historia: el que dijo el video, el ya conocido (instagram-personas.json) o búsqueda web.
+  async function usuarioDe(h) {
+    if (h.usuario) return h.usuario;
+    const r = regIG()[norm(h.persona)]; if (r && r.usuario) return r.usuario;
+    try { return (await buscarCuenta(h.persona)) || ''; } catch { return ''; }
+  }
+
+  async function revisarCuentas() {
+    for (const c of cuentas) {
+      let lista; try { lista = await listar(c, { n: 6 }); } catch (e) { log(`TikTok @${c}: no pude listar (${String(e.message).slice(0, 120)})`); continue; }
+      const vistos = new Set(st.vistos[c] || []), primera = !st.vistos[c];
+      for (const v of lista) {
+        if (vistos.has(v.id)) continue; vistos.add(v.id);
+        // la primera vez solo se toma lo de las últimas 24 h (y como mucho uno), para no llenar el teléfono con lo viejo
+        if (primera && (st.cola.some(x => x.cuenta === c) || !(v.fecha && ahora() / 1000 - v.fecha < 86400))) continue;
+        st.cola.push({ id: v.id, cuenta: c, url: v.url, titulo: v.titulo, carpeta: path.join(DIR, `${c}-${v.id}`), pid: null, desde: 0 });
+        log(`TikTok @${c}: video nuevo ${v.id}`);
+      }
+      st.vistos[c] = [...vistos].slice(-200);
+    }
+    st.ultima = ahora(); guardar();
+  }
+
+  async function tarjeta(x) {
+    const a = JSON.parse(fs.readFileSync(path.join(x.carpeta, 'analisis.json'), 'utf8')), k = crypto.randomBytes(3).toString('hex');
+    const hs = [];
+    for (const h of a.historias || []) if (h.red === 'instagram' || !h.red) { const u = await usuarioDe(h); if (u && !hs.some(y => y.usuario === u)) hs.push({ ...h, usuario: u }); }
+    // las historias duran 24 h: se guardan ya, aunque la dueña mire la tarjeta mañana
+    for (const h of hs) {
+      try { const r = await historias(h.usuario, path.join(x.carpeta, 'historias', h.usuario)); h.archivos = r.ok ? r.archivos : []; h.error = r.ok ? '' : r.error; } catch (e) { h.archivos = []; h.error = e.message; }
+      log(`TikTok: historias de @${h.usuario}: ${h.archivos.length ? h.archivos.length + ' guardadas' : h.error}`);
+    }
+    st.tarjetas[k] = { id: x.id, cuenta: x.cuenta, url: x.url, carpeta: x.carpeta, historias: hs.map(h => ({ persona: h.persona, usuario: h.usuario, que: h.que, archivos: (h.archivos || []).map(f => f.ruta), error: h.error || '' })) };
+    const ks = Object.keys(st.tarjetas); if (ks.length > 80) delete st.tarjetas[ks[0]];
+    guardar();
+    const vistas = a.vistas ? ` · ${a.vistas >= 1000 ? Math.round(a.vistas / 1000) + ' mil' : a.vistas} vistas` : '';
+    const txtH = hs.map(h => `📸 Historia de ${h.persona} (@${h.usuario}): ${h.que || ''}${h.archivos.length ? ` — guardé ${h.archivos.length}` : ` — ${h.error || 'no la encontré'}`}`).join('\n');
+    const texto = [`📱 @${x.cuenta} subió${vistas} · ${a.puntaje}/10`, `«${a.chisme}»`, a.resumen, a.personas.length ? '👥 ' + a.personas.join(', ') : '', txtH, a.porque ? '💡 ' + a.porque : ''].filter(Boolean).join('\n\n').slice(0, 1024);
+    const botones = { inline_keyboard: [[{ text: '🎬 Versionar', callback_data: `t:${k}:v` }], ...hs.filter(h => h.archivos.length).map((h, i) => [{ text: `📸 Ver historias de @${h.usuario}`.slice(0, 60), callback_data: `t:${k}:h${i}` }]),
+      ...hs.filter(h => !h.archivos.length).map(h => [{ text: `🔗 Abrir historias de @${h.usuario}`.slice(0, 60), url: `https://www.instagram.com/stories/${h.usuario}/` }])] };
+    const v = path.join(x.carpeta, a.video || 'video.mp4');
+    if (fs.existsSync(v) && fs.statSync(v).size < MAX_MB_TELEGRAM * 1e6) {
+      try { return await enviar('sendVideo', { caption: texto, reply_markup: botones, supports_streaming: true, _archivo: { campo: 'video', ruta: v } }); } catch (e) { log('TikTok: no pude mandar el video: ' + e.message); }
+    }
+    return enviar('sendMessage', { text: texto + '\n\n' + x.url, reply_markup: botones });
+  }
+
+  async function revisarCola() {
+    for (const x of [...st.cola]) {
+      if (!x.pid) continue;
+      if (fs.existsSync(path.join(x.carpeta, 'analisis.json'))) {
+        st.cola = st.cola.filter(y => y !== x); guardar();
+        try { await tarjeta(x); } catch (e) { log(`TikTok ${x.id}: no pude mandar la tarjeta: ${e.message}`); }
+      } else if (!vivo(x.pid) || ahora() - x.desde > 40 * 60000) {
+        st.cola = st.cola.filter(y => y !== x); guardar(); log(`TikTok ${x.id}: el análisis falló (ver ${path.join(x.carpeta, 'log.txt')})`);
+      }
+    }
+    for (const x of st.cola.filter(y => !y.pid).slice(0, Math.max(0, maxA - st.cola.filter(y => y.pid).length))) {
+      fs.mkdirSync(x.carpeta, { recursive: true });
+      x.pid = lanzar([x.url, '--carpeta', x.carpeta, '--cuenta', x.cuenta], path.join(x.carpeta, 'log.txt')); x.desde = ahora(); guardar();
+    }
+  }
+
+  let ocupado = false;
+  async function tick() {
+    if (ocupado) return; ocupado = true;
+    try { if (ahora() - st.ultima >= cada * 60000) await revisarCuentas(); await revisarCola(); } finally { ocupado = false; }
+  }
+
+  async function alBoton(op, [, k, dato], q, responder) {
+    if (op !== 't') return false;
+    const t = st.tarjetas[k]; if (!t) { await responder('Esa tarjeta ya no sirve'); return true; }
+    if (dato === 'v') { await responder('Va'); await pedirNoticia(t.url, q.message.message_id); return true; }
+    const h = t.historias.filter(y => y.archivos.length)[Number(String(dato).slice(1))];
+    if (!h) { await responder('No encuentro esas historias'); return true; }
+    await responder(`Te mando ${h.archivos.length}`);
+    for (const f of h.archivos.slice(0, 10)) {
+      if (!fs.existsSync(f)) continue; const video = /\.(mp4|mov|webm)$/i.test(f);
+      try { await enviar(video ? 'sendVideo' : 'sendPhoto', { caption: `@${h.usuario}`, reply_to_message_id: q.message.message_id, _archivo: { campo: video ? 'video' : 'photo', ruta: f } }); } catch (e) { log('TikTok: no pude mandar una historia: ' + e.message); }
+    }
+    return true;
+  }
+
+  return { tick, alBoton, estado: () => st };
+}
+
+module.exports = { crearVigia };
