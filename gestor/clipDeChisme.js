@@ -32,7 +32,7 @@ function directoDe(ficha, canalesAgenda) {
   return c ? c.url : null;
 }
 
-function crearBuscadorClip({ DM, agenda, enviar, versionarNormal, minimo = 7, maxHoras = 12, margenMin = 5, ahora = () => Date.now(), log = () => {} }) {
+function crearBuscadorClip({ DM, agenda, enviar, versionarNormal, hacerNoticia = null, minimo = 7, maxHoras = 12, margenMin = 5, ahora = () => Date.now(), log = () => {} }) {
   const F = path.join(DM, 'tiktok', 'clips.json');
   let st; try { st = JSON.parse(fs.readFileSync(F, 'utf8')); } catch { st = {}; }
   st = { busquedas: {}, ...st };
@@ -60,8 +60,11 @@ function crearBuscadorClip({ DM, agenda, enviar, versionarNormal, minimo = 7, ma
     try {
       const g = await agenda.momento({ url: b.directo, nombre: b.reality, pais: b.pais, zona: zona(b), hora: horaLocal(desde, zona(b)), minutos: 60, tema: b.tema, cadena: b.id });
       b.estado = 'buscando'; b.agendaId = g.id; guardar();
-      if (b.hora === 0) await decir(b, `🔎 Es de ${b.reality}: busco el momento en el directo, de hora en hora hacia atrás desde las ${horaLocal(hasta, zona(b)).slice(11)} (hora de ${b.pais === 'mexico' ? 'México' : 'Ecuador'}). Si aparece te mando sus citas; si no, lo versiono normal.`,
-        { reply_markup: { inline_keyboard: [[{ text: '⏩ Versionar sin clip', callback_data: `t:${b.id}:s` }]] } });
+      // Un solo mensaje que se va actualizando con la hora que se revisa (cada hora tarda unos 3 min).
+      const texto = `🔎 Es de ${b.reality}: busco el momento en el directo, de hora en hora hacia atrás (hora de ${b.pais === 'mexico' ? 'México' : 'Ecuador'}). Si aparece, armo la noticia con ese clip; si no, la versiono normal.\n\nHora ${b.hora + 1} de ${maxHoras}: revisando ${horaLocal(desde, zona(b)).slice(11)}–${horaLocal(hasta, zona(b)).slice(11)} (unos 3 min por hora).`;
+      const boton = { reply_markup: { inline_keyboard: [[{ text: '⏩ Versionar sin clip', callback_data: `t:${b.id}:s` }]] } };
+      if (b.aviso) await enviar('editMessageText', { message_id: b.aviso, text: texto, ...boton }).catch(e => log('Clip: no pude actualizar el aviso: ' + e.message));
+      else { const r = await decir(b, texto, boton); if (r && r.message_id) { b.aviso = r.message_id; guardar(); } }
       log(`Clip: ${b.reality}, hora ${b.hora + 1} (${horaLocal(desde, zona(b))})`);
     } catch (e) {
       if (/otro momento/.test(e.message)) return; // ocupado: se reintenta en el próximo tick
@@ -80,6 +83,13 @@ function crearBuscadorClip({ DM, agenda, enviar, versionarNormal, minimo = 7, ma
     const b = g.cadena && st.busquedas[g.cadena]; if (!b) return false;
     if (g.tipo === 'momento') { // el video del momento: llegan las tarjetas de siempre (avisar), con la indicación del TikTok
       b.estado = 'listo'; guardar();
+      if (g.estado === 'listo' && hacerNoticia) {
+        try {
+          const r = await hacerNoticia(g, b);
+          if (r) { await decir(b, `🎬 Encontré el momento de ${b.reality} y ya armo la noticia con ese clip (${r.cita.id}: «${String(r.cita.texto || '').slice(0, 120)}»). Trabajo #${r.id}: el guion te llega para aprobar.`); return true; }
+          await decir(b, `Bajé el momento de ${b.reality} pero no salió ninguna cita. Lo versiono normal.`); await versionarNormal(b.url, b.msg); return true;
+        } catch (e) { log('Clip: no pude armar la noticia: ' + e.message); }
+      }
       await decir(b, g.estado === 'listo' ? `🎯 Momento de ${b.reality} encontrado y bajado: te mando sus citas. «Hacer noticia» la arma con el clip y lo que contó el TikTok.` : `Encontré el momento pero no pude bajar el video (${g.estado}). Lo versiono normal.`);
       if (g.estado !== 'listo') { await versionarNormal(b.url, b.msg); return true; }
       return false;
@@ -89,7 +99,7 @@ function crearBuscadorClip({ DM, agenda, enviar, versionarNormal, minimo = 7, ma
     if (ms[0] && (!b.mejor || ms[0].puntaje > b.mejor.puntaje)) b.mejor = { ...ms[0], hora: g.hora, zona: g.zona };
     const hallado = b.mejor && b.mejor.puntaje >= minimo, ultima = b.hora + 1 >= maxHoras || ahora() - (b.fin - (b.hora + 2) * 3600e3) > 4.5 * 864e5;
     if (!hallado && !ultima && g.estado === 'listo') { b.hora++; b.estado = 'esperando'; guardar(); await lanzarHora(b); return true; }
-    if (b.mejor) { // traer el video de ese tramo, con un minuto de aire a cada lado
+    if (hallado) { // traer el video de ese tramo, con un minuto de aire a cada lado
       const m = b.mejor, t0 = Date.parse(`${m.hora}:00${ZONAS[m.zona] || ZONAS.ecuador}`) + (m.t0 - 60) * 1000, mins = Math.min(30, Math.ceil((m.t1 - m.t0) / 60) + 2);
       log(`Clip: ${b.reality} en ${horaLocal(t0, m.zona)} (${m.puntaje}/10) «${m.frase.slice(0, 80)}»`);
       try { const v = await agenda.momento({ url: b.directo, nombre: b.reality, pais: b.pais, zona: m.zona, hora: horaLocal(t0, m.zona), minutos: mins, cadena: b.id, instruccion: b.instruccion }); b.estado = 'bajando'; b.agendaId = v.id; guardar(); }
@@ -97,7 +107,7 @@ function crearBuscadorClip({ DM, agenda, enviar, versionarNormal, minimo = 7, ma
       return true;
     }
     b.estado = 'sin momento'; guardar();
-    await decir(b, `No encontré el momento en ${b.hora + 1} hora(s) del directo de ${b.reality}${g.estado !== 'listo' ? ' (falló la búsqueda)' : ''}. Lo versiono normal.`);
+    await decir(b, `No encontré el momento en ${b.hora + 1} hora(s) del directo de ${b.reality}${g.estado !== 'listo' ? ' (falló la búsqueda)' : b.mejor ? ` (lo más parecido fue ${b.mejor.puntaje}/10, muy flojo)` : ''}. Lo versiono normal.`);
     await versionarNormal(b.url, b.msg); return true;
   }
 

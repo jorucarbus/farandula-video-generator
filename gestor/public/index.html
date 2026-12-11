@@ -105,14 +105,14 @@
       <div class="fila" style="flex-wrap:wrap;gap:6px"><input id="moHora" type="datetime-local"><select id="moZona"><option value="mexico">hora de México</option><option value="ecuador">hora de Ecuador</option></select><input id="moMin" type="number" min="1" max="720" value="15" style="width:70px"> min <input id="moTema" type="text" maxlength="200" placeholder="Tema (opcional): pelea entre…" style="flex:1;min-width:220px"><button class="b p" id="moTraer" title="Usa el link, el nombre y el país de arriba">Buscar momento</button></div>
       <div id="agGrab"></div><div id="agCanales"></div><div id="agProg"></div>
     </div>
-    <div class="panel" style="padding:10px;margin:8px 0">
-      <h3 style="margin-top:0">Analizar podcast</h3>
+    <details class="panel" style="padding:10px;margin:8px 0">
+      <summary style="cursor:pointer"><b>Analizar podcast</b></summary>
       <div class="msg">Episodios ya publicados en YouTube. Se analizan de a uno y no ocupan los cupos de los directos. Varios links: uno por línea, con su invitado así: <code>link | invitado</code>.</div>
       <textarea id="pdLinks" rows="3" placeholder="https://www.youtube.com/watch?v=…" style="width:100%;box-sizing:border-box"></textarea>
       <div class="fila" style="flex-wrap:wrap;gap:6px;margin-top:6px"><input id="pdNombre" type="text" placeholder="Nombre del podcast" style="width:200px"><input id="pdInvitado" type="text" placeholder="Invitado (opcional)" style="width:200px"><input id="pdConductores" type="text" placeholder="Conductores, separados por coma" title="Se recuerdan para los próximos episodios de este podcast" style="width:230px"><select id="pdPais"><option value="ecuador">Ecuador</option><option value="mexico">México</option></select><button class="b p" id="pdAnalizar">Analizar</button></div>
       <div class="fila" style="flex-wrap:wrap;gap:6px;margin-top:12px"><input id="pdCanal" type="text" placeholder="Canal del podcast (https://www.youtube.com/@canal)" style="flex:1;min-width:280px"><label style="flex-direction:row;gap:6px;align-items:center">mínimo <input id="pdMin" type="number" min="1" max="600" value="20" style="width:64px"> min</label><button class="b p" id="pdVigilar" title="Cada hora busca episodios nuevos; no baja los anteriores">Vigilar episodios nuevos</button><button class="b" id="pdVer">Ver últimos episodios</button></div>
       <div id="pdEpisodios"></div><div id="pdCola"></div>
-    </div>
+    </details>
     <div id="evRealitys"></div>
     <div id="evLista"></div>
   </section>
@@ -888,15 +888,16 @@ function dialogoCita(v, c) {
 async function cargarEnVivos() {
   let l; try { l = await api('/api/envivos'); } catch (e) { $('#evLista').replaceChildren(el('div', { className: 'msg' }, e.message)); return; }
   if (!l.length) return $('#evLista').replaceChildren(el('div', { className: 'msg' }, 'Todavía no hay en vivos ni podcasts analizados.'));
-  const escondidos = l.filter(v => v.oculto).length, verTodo = cargarEnVivos.todo, limpiables = l.filter(v => !v.oculto && (v.usado || !v.citas.length || !v.hayVideo)).length;
-  const barra = el('div', { className: 'fila', style: 'margin:10px 0;gap:8px' }, el('h3', { style: 'margin:0;flex:1' }, 'Citas de en vivos y podcasts'),
-    limpiables ? el('button', { className: 'b p', textContent: `Limpiar usados y vacíos (${limpiables})`, title: 'Esconde los ya usados, los que no dieron citas y los que ya no tienen grabación. No borra nada.', onclick: () => accionVoz('/api/envivos-limpiar', {}) }) : '',
-    escondidos ? el('button', { className: 'b', textContent: verTodo ? 'Ocultar escondidos' : `Ver escondidos (${escondidos})`, onclick: () => { cargarEnVivos.todo = !verTodo; cargarEnVivos(); } }) : '');
-  $('#evLista').replaceChildren(barra, ...l.filter(v => verTodo || !v.oculto).map(v => {
+  const sobran = l.filter(v => v.usado || !v.citas.length || !v.hayVideo);
+  const despachar = async (lista, pregunta) => { if (!confirm(pregunta)) return; const errores = []; for (const v of lista) try { await api('/api/envivo-despachar', { envivo: v.carpeta }); } catch (e) { errores.push(v.nombre + ': ' + e.message); } if (errores.length) alert(errores.join('\n')); cargarEnVivos(); };
+  const barra = el('div', { className: 'fila', style: 'margin:10px 0;gap:8px' }, el('h3', { style: 'margin:0' }, 'Citas de en vivos y podcasts'), el('span', { style: 'flex:1;opacity:.7;font-size:13px' }, 'No se guardan: a las 48 h se borra la grabación y sus citas quedan en Cronología.'),
+    sobran.length ? el('button', { className: 'b p', textContent: `Borrar lo que ya no sirve (${sobran.length})`, title: 'Ya usados, sin citas o sin grabación', onclick: () => despachar(sobran, `Se borran ${sobran.length} grabaciones (ya usadas, sin citas o sin video). Sus citas quedan en Cronología. No se puede deshacer.`) }) : '');
+  const nuevo = v => !v.usado && v.creado && Date.now() - Date.parse(v.creado) < 6 * 3600e3;
+  $('#evLista').replaceChildren(barra, ...l.map(v => {
     const pod = v.tipo === 'podcast', quien = el('input', { type: 'text', value: v.nombre, placeholder: 'Quién habla', style: 'width:200px' });
     const gem = el('input', { type: 'checkbox', checked: true });
-    return el('div', { className: 'panel', style: 'margin:10px 0;padding:10px' },
-      el('div', { className: 'fila' }, el('span', { className: 'chip med' }, pod ? 'podcast' : 'en vivo'), el('b', {}, v.nombre), pod && v.publicado ? el('span', { className: 'chip gris' }, 'publicado ' + v.publicado) : '', el('span', { className: 'chip gris' }, v.pais === 'mexico' ? 'México' : 'Ecuador'), v.calidad ? el('span', { className: 'chip gris' }, v.calidad.alto ? v.calidad.alto + 'p' : '') : '', v.usado ? el('span', { className: 'chip med' }, 'ya usado') : '', v.hayVideo ? '' : el('span', { className: 'chip no' }, 'grabación archivada'), v.avisoVideo ? el('span', { className: 'chip gris' }, v.avisoVideo) : '', el('span', { style: 'flex:1;opacity:.7' }, v.titulo), el('button', { className: 'b', style: 'font-size:12px;padding:3px 8px', textContent: v.oculto ? 'Mostrar' : 'Esconder', title: 'Solo lo saca de la lista; no borra la grabación ni las citas', onclick: () => accionVoz('/api/envivo-ocultar', { envivo: v.carpeta, si: !v.oculto }) })),
+    return el('details', { className: 'panel', style: 'margin:10px 0;padding:10px', open: nuevo(v) },
+      el('summary', { className: 'fila', style: 'cursor:pointer' }, el('span', { className: 'chip med' }, pod ? 'podcast' : 'en vivo'), el('span', { className: 'chip ' + (v.citas.length ? 'ok' : 'gris') }, v.citas.length + ' citas'), el('b', {}, v.nombre), pod && v.publicado ? el('span', { className: 'chip gris' }, 'publicado ' + v.publicado) : '', el('span', { className: 'chip gris' }, v.pais === 'mexico' ? 'México' : 'Ecuador'), v.calidad ? el('span', { className: 'chip gris' }, v.calidad.alto ? v.calidad.alto + 'p' : '') : '', v.usado ? el('span', { className: 'chip med' }, 'ya usado') : '', v.hayVideo ? '' : el('span', { className: 'chip no' }, 'grabación archivada'), v.avisoVideo ? el('span', { className: 'chip gris' }, v.avisoVideo) : '', el('span', { style: 'flex:1;opacity:.7' }, v.titulo), el('button', { className: 'b', style: 'font-size:12px;padding:3px 8px', textContent: 'Ya no lo uso', title: 'Borra la grabación; las citas quedan en Cronología', onclick: ev => { ev.preventDefault(); despachar([v], `¿Borrar «${v.nombre}»? Se va la grabación; sus ${v.citas.length} citas quedan en Cronología. No se puede deshacer.`); } })),
       el('div', { className: 'fila' }, pod ? '' : el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, 'Quién habla: ', quien), el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, gem, 'con gemelo')),
       pod ? panelVoces(v) : '',
       ...(v.citas.length ? v.citas.map(c => { const h = c.habla || {}, quienC = pod ? el('input', { type: 'text', value: '', placeholder: 'Quién habla (obligatorio)', style: 'width:200px' }) : quien;
@@ -941,7 +942,7 @@ async function cargarRealitys() {
 const hace = iso => { if (!iso) return ''; const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'recién' : m < 60 ? `hace ${m} min` : `hace ${Math.round(m / 60)} h`; };
 const enZona = (t, z) => new Date(new Date(t).getTime() - (z === 'mexico' ? 6 : 5) * 3600e3).toISOString().slice(0, 16);
 // Resultados de buscar por tema: cada uno baja su tramo en video, con 2 min antes y 2 después.
-const momentosDe = (g, boton) => g.tipo !== 'busqueda' || !g.momentos ? [] : !g.momentos.length ? [el('div', { className: 'msg' }, 'No encontré ese tema en esa ventana.')] : g.momentos.map(m => {
+const momentosDe = (g, boton) => g.tipo !== 'busqueda' || !g.momentos || g.cadena ? [] : !g.momentos.length ? [el('div', { className: 'msg' }, 'No encontré ese tema en esa ventana.')] : g.momentos.map(m => {
   const hora = enZona(Date.parse(m.inicio) - 120e3, g.zona), min = Math.min(60, Math.ceil((m.t1 - m.t0) / 60) + 5);
   return el('div', { className: 'fila', style: 'padding-left:24px' }, el('b', {}, enZona(m.inicio, g.zona).replace('T', ' ')), el('span', { className: 'chip gris' }, `${Math.max(1, Math.round((m.t1 - m.t0) / 60))} min`), el('span', { className: 'chip ' + (m.puntaje >= 8 ? 'ok' : 'med') }, m.puntaje + '/10'), el('span', { style: 'flex:1' }, '«' + m.frase + '»'), boton(`Bajar ${min} min`, () => api('/api/agenda/momento', { url: g.url, nombre: g.nombre, pais: g.pais, zona: g.zona, hora, minutos: min })));
 });
@@ -950,7 +951,7 @@ async function cargarAgenda() {
   $('#agDespierta').className = 'chip ' + (a.despierta ? 'ok' : 'gris'); $('#agDespierta').textContent = a.despierta ? 'PC despierta (hay agenda)' : 'PC con su suspensión normal';
   const P = v => v === 'mexico' ? 'México' : 'Ecuador', boton = (t, f, cl = 'b') => el('button', { className: cl, textContent: t, onclick: async () => { try { await f(); } catch (e) { alert(e.message); } cargarAgenda(); } });
   const activas = a.grabaciones.filter(g => g.estado === 'grabando');
-  const visibles = a.grabaciones.filter(g => g.estado === 'grabando' || !g.oculta), terminadas = visibles.filter(g => g.estado !== 'grabando').length;
+  const visibles = a.grabaciones.filter(g => g.estado === 'grabando' || (!g.oculta && Date.now() - Date.parse(g.fin || g.inicio) < 12 * 3600e3)), terminadas = visibles.filter(g => g.estado !== 'grabando').length;
   $('#agGrab').replaceChildren(el('h4', {}, 'Grabaciones y análisis ', terminadas ? boton(`Limpiar terminadas (${terminadas})`, () => api('/api/agenda/limpiar', {})) : ''), ...(visibles.length ? visibles.slice(0, 8).flatMap(g => [el('div', { className: 'fila' },
     el('span', { className: 'chip ' + ({ grabando: 'no', listo: 'ok', 'sin citas': 'med', 'falló': 'no', cancelada: 'gris' }[g.estado] || 'gris') }, g.estado === 'grabando' ? ({ podcast: '● analizando', momento: '● trayendo', busqueda: '● buscando' }[g.tipo] || '● grabando') : g.estado),
     el('span', { style: 'flex:1' }, `${g.nombre} (${P(g.pais)}) — ${g.titulo || g.url}`), el('span', { className: 'chip gris' }, hace(g.inicio)),

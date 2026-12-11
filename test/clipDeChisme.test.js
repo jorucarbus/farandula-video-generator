@@ -19,7 +19,7 @@ function armar({ momentosPorHora, ahora = Date.parse('2026-12-10T12:00:00Z') }) 
     momento: async o => { llamadas.push(o); return { id: 'g' + llamadas.length }; } };
   const b = C.crearBuscadorClip({ DM, agenda, ahora: () => ahora, enviar: async (m, c) => env.push({ m, c }), versionarNormal: async (u, m) => normal.push(u) });
   const terminarHora = i => b.alTerminar({ tipo: 'busqueda', estado: 'listo', cadena: 'k1', hora: llamadas[i].hora, zona: llamadas[i].zona, momentos: momentosPorHora[i] || [] });
-  return { b, llamadas, env, normal, terminarHora };
+  return { b, llamadas, env, normal, terminarHora, DM, agenda };
 }
 const A = { chisme: 'Tony pide que Cintia Cossio regrese a La Mansión VIP', resumen: '...', personas: ['Cintia Cossio'] };
 
@@ -28,7 +28,7 @@ test('busca de hora en hora hacia atrás y para al encontrarlo; trae el video co
   const publicado = Date.parse('2026-12-10T11:00:00Z') / 1000;
   assert.ok(x.b.iniciar({ a: A, publicado, url: 'tt', msg: 5, clave: 'k1' })); await x.b.tick();
   assert.equal(x.llamadas[0].hora, '2026-12-10T03:55'); assert.equal(x.llamadas[0].minutos, 60); assert.equal(x.llamadas[0].cadena, 'k1'); assert.match(x.llamadas[0].tema, /Cintia/);
-  assert.match(x.env[0].c.text, /de hora en hora hacia atrás desde las 04:55/);
+  assert.match(x.env[0].c.text, /Hora 1 de 12: revisando 03:55–04:55/);
   assert.equal(await x.terminarHora(0), true); assert.equal(x.llamadas[1].hora, '2026-12-10T02:55');
   assert.equal(await x.terminarHora(1), true); assert.equal(x.llamadas[2].hora, '2026-12-10T01:55');
   assert.equal(await x.terminarHora(2), true);
@@ -60,4 +60,21 @@ test('agenda ocupada con otro momento: espera al siguiente tick', async () => {
   b.iniciar({ a: A, publicado: Date.parse('2026-12-10T11:00:00Z') / 1000, url: 'tt', msg: 5, clave: 'k1' });
   await b.tick(); assert.equal(b.estado().busquedas.k1.estado, 'esperando');
   ocupada = false; await b.tick(); assert.equal(b.estado().busquedas.k1.estado, 'buscando'); assert.equal(real.length, 1);
+});
+
+test('aviso que se actualiza, puntaje flojo no sirve y noticia automática con el clip', async () => {
+  const x = armar({ momentosPorHora: [[{ t0: 100, t1: 200, puntaje: 6, orden: 6, frase: 'flojo' }]] });
+  const env = [], normal = [], noticias = [];
+  const b = C.crearBuscadorClip({ DM: x.DM, agenda: x.agenda, ahora: () => Date.parse('2026-12-10T12:00:00Z'), maxHoras: 2,
+    enviar: async (m, c) => { env.push({ m, c }); return { message_id: 99 }; }, versionarNormal: async u => normal.push(u),
+    hacerNoticia: async (g, bb) => { noticias.push([g.carpeta, bb.instruccion]); return { id: 70, cita: { id: 'cita-02', texto: 'que regrese' } }; } });
+  b.iniciar({ a: A, publicado: Date.parse('2026-12-10T11:00:00Z') / 1000, url: 'tt', msg: 5, clave: 'k2' }); await b.tick();
+  assert.equal(await b.alTerminar({ tipo: 'busqueda', estado: 'listo', cadena: 'k2', momentos: [{ t0: 100, t1: 200, puntaje: 6, orden: 6, frase: 'flojo', inicio: '2026-12-10T04:00:00Z' }], hora: '2026-12-10T03:55', zona: 'mexico' }), true);
+  assert.equal(env[1].m, 'editMessageText'); assert.equal(env[1].c.message_id, 99); assert.match(env[1].c.text, /Hora 2 de 2/);
+  assert.equal(await b.alTerminar({ tipo: 'busqueda', estado: 'listo', cadena: 'k2', momentos: [], hora: '2026-12-10T02:55', zona: 'mexico' }), true);
+  assert.deepEqual(normal, ['tt'], 'un 6/10 no se usa: versiona normal'); assert.match(env.at(-1).c.text, /6\/10, muy flojo/);
+  // momento ya bajado: la noticia sale sola
+  b.estado().busquedas.k2.estado = 'bajando';
+  assert.equal(await b.alTerminar({ tipo: 'momento', estado: 'listo', cadena: 'k2', carpeta: 'dir-momento' }), true);
+  assert.deepEqual(noticias[0][0], 'dir-momento'); assert.match(noticias[0][1], /Versión de este chisme/); assert.match(env.at(-1).c.text, /Trabajo #70/);
 });

@@ -18,18 +18,28 @@ function inicioDe(f, zonaPC = '-05:00') {
 // Día suelto (sin hora): se ubica al mediodía de Ecuador para que caiga en su día.
 const dia = s => (/^\d{4}-\d{2}-\d{2}/.test(String(s || '')) ? Date.parse(String(s).slice(0, 10) + 'T12:00:00-05:00') : null);
 
-function deEnVivos(DM) {
-  const DIR = path.join(DM, 'en-vivos'), out = [];
-  for (const d of dirs(DIR)) {
-    const c = leerJ(path.join(DIR, d, 'citas.json')); if (!c) continue;
-    const f = c.fuente || {}, pod = f.tipo === 'podcast', base = pod ? null : inicioDe(f);
-    for (const x of c.citas || []) {
-      const t = pod ? dia(f.publicado) : base != null ? base + (Number(x.t0) || 0) * 1000 : null;
-      if (t == null) continue;
+// Eventos de una carpeta de en vivo o podcast (también se usa al despacharla, para el historial).
+function eventosDe(DM, d) {
+  const c = leerJ(path.join(DM, 'en-vivos', d, 'citas.json')), out = []; if (!c) return out;
+  const f = c.fuente || {}, pod = f.tipo === 'podcast', base = pod ? null : inicioDe(f);
+  for (const x of c.citas || []) {
+    const t = pod ? dia(f.publicado) : base != null ? base + (Number(x.t0) || 0) * 1000 : null;
+    if (t == null) continue;
       out.push({ t, soloDia: pod, fuente: pod ? 'podcast' : 'en vivo', quien: /watch\?v=/.test(f.nombre || '') ? (f.canal || '').trim() || f.nombre : f.nombre || d, texto: x.tema || '', detalle: x.texto || '', puntaje: x.puntaje ?? null, personas: x.personas || [], carpeta: d, cita: x.id, url: f.url || '' });
-    }
   }
   return out;
+}
+const deEnVivos = DM => dirs(path.join(DM, 'en-vivos')).flatMap(d => eventosDe(DM, d));
+
+// Historial: lo que ya se despachó (la grabación se borró; quedan las citas en texto). Una línea JSON por evento.
+const HIST = DM => path.join(DM, 'historial', 'eventos.jsonl');
+function deHistorial(DM) {
+  let txt = ''; try { txt = fs.readFileSync(HIST(DM), 'utf8'); } catch { return []; }
+  return txt.split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+}
+function alHistorial(DM, eventos) {
+  if (!eventos.length) return; fs.mkdirSync(path.dirname(HIST(DM)), { recursive: true });
+  fs.appendFileSync(HIST(DM), eventos.map(e => JSON.stringify({ ...e, guardado: new Date().toISOString() })).join('\n') + '\n');
 }
 
 function deTikTok(DM) {
@@ -72,11 +82,12 @@ const sinTildes = s => String(s || '').toLowerCase().normalize('NFD').replace(/[
 
 // Todo junto, de lo más nuevo a lo más viejo. «buscar» filtra por texto, persona o quién (sin tildes).
 function armar(DM, { buscar = '', dias = 0, ahora = Date.now() } = {}) {
-  let l = [...deEnVivos(DM), ...deTikTok(DM), ...deHistorias(DM), ...deFichas(DM)];
+  const vivos = deEnVivos(DM), clave = e => e.carpeta && e.cita ? e.carpeta + '|' + e.cita : null, ya = new Set(vivos.map(clave));
+  let l = [...vivos, ...deHistorial(DM).filter(e => !ya.has(clave(e))), ...deTikTok(DM), ...deHistorias(DM), ...deFichas(DM)];
   if (dias > 0) l = l.filter(e => e.t >= ahora - dias * 864e5);
   const q = sinTildes(buscar).trim();
   if (q) l = l.filter(e => q.split(/\s+/).every(p => sinTildes([e.texto, e.detalle, e.quien, ...e.personas].join(' ')).includes(p)));
   return l.sort((a, b) => b.t - a.t);
 }
 
-module.exports = { armar, inicioDe, horaArchivo, deEnVivos, deTikTok, deHistorias, deFichas };
+module.exports = { armar, eventosDe, deHistorial, alHistorial, inicioDe, horaArchivo, deEnVivos, deTikTok, deHistorias, deFichas };

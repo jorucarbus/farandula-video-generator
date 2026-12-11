@@ -217,7 +217,13 @@ const agendaEV = require('../envivo/agenda').crearAgenda({ DM: G.DM, infoDe: u =
   alTerminar: async g => { if (clipTT && await clipTT.alTerminar(g)) return; if (botTG) await avisosEV.avisar(g); } });
 const despiertoEV = require('../envivo/despierto').crearDespierto({ log: (...a) => { anotar(...a); console.log(...a); } });
 app.get('/api/costos', (req, res) => { try { ok(res, require('../costos/resumen').resumen({ desde: new Date(Date.now() - Math.min(366, Math.max(1, Number(req.query.dias) || 7)) * 864e5) })); } catch (e) { mal(res, e); } });
-require('./enVivoRutas')(app, { DM: G.DM, encolar, armarVideo, canales, ok, mal, agenda: agendaEV, despierto: despiertoEV });
+// Despacho de en vivos (envivo/despacho.js): no toca lo que se graba ni lo que usa un trabajo sin terminar.
+function despacharEV(solo = null) {
+  const enUso = new Set(trabajos.filter(t => !['listo', 'descartado'].includes(t.estado)).flatMap(t => (t.nombres || []).map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')) || leerJ(path.join(G.DM, 'tmp', `pedido-${n}.json`)); return g && g.cita && g.cita.envivo; })).filter(Boolean));
+  const activas = new Set(agendaEV.estado().grabaciones.filter(g => g.estado === 'grabando' && g.carpeta).map(g => path.basename(g.carpeta)));
+  return require('../envivo/despacho').despachar({ DM: G.DM, horas: Number(process.env.EV_GUARDAR_HORAS) || 48, enUso, activas, solo, log: anotar });
+}
+require('./enVivoRutas')(app, { DM: G.DM, encolar, armarVideo, canales, ok, mal, agenda: agendaEV, despierto: despiertoEV, despachar: despacharEV });
 // Videos huérfanos: guion escrito en data-motor/noticias/gestor-* pero sin trabajo que lo espere (el gestor se cerró antes de guardar trabajos.json,
 // como pasó el 2026-11-28). Se reconstruyen desde el pedido guardado en data-motor/tmp y quedan esperando la aprobación donde iban.
 function recuperarHuerfanos() {
@@ -841,7 +847,9 @@ const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.
         cancelarClip: k => clipTT.cancelar(k),
         carpetaDe: nombre => { const cs = G.carpetasBiblioteca(), CO = require('../edl/clipsDeOtros'), AL = require('../edl/aliasPersonas'); const c = CO.buscarCarpeta(nombre, cs); if (c) return c; const a = AL.cargar().alias[CO.norm(nombre)]; return a && cs.includes(a.carpeta || a) ? (a.carpeta || a) : null; },
         indexar: c => { const fd = fs.openSync(path.join(G.DM, 'tiktok', 'indexar.log'), 'a'); lanzarOculto(process.execPath, ['-r', 'dotenv/config', path.join(RAIZ, 'scripts', 'biblioteca-indexar-nuevos.js'), c], { cwd: RAIZ, salida: fd, env: { ...process.env, COSTO_TRABAJO: '', COSTO_ETIQUETA: 'historias' } }); fs.closeSync(fd); } });
-      clipTT = require('./clipDeChisme').crearBuscadorClip({ DM: G.DM, agenda: agendaEV, enviar: (m, c) => bot.enviar(m, c), versionarNormal: (url, msg) => control.alMensaje({ message_id: msg, text: url }), log: (...a) => { anotar(...a); console.log(...a); } });
+      clipTT = require('./clipDeChisme').crearBuscadorClip({ DM: G.DM, agenda: agendaEV, enviar: (m, c) => bot.enviar(m, c), versionarNormal: (url, msg) => control.alMensaje({ message_id: msg, text: url }),
+        // Momento hallado: la noticia sale sola con la cita más fuerte del tramo y lo que contó el TikTok.
+        hacerNoticia: async (g, b) => { const c = leerJ(path.join(G.DM, 'en-vivos', g.carpeta, 'citas.json')), l = ((c && c.citas) || []).slice().sort((p, q) => (q.puntaje || 0) - (p.puntaje || 0) || Math.abs(p.t0 - 60) - Math.abs(q.t0 - 60)); if (!l.length) return null; const r = await pedirPropio('/api/envivo-noticia', { envivo: g.carpeta, cita: l[0].id, instruccion: b.instruccion, gemelo: true }); return { ...r, cita: l[0] }; }, log: (...a) => { anotar(...a); console.log(...a); } });
       setInterval(() => clipTT.tick().catch(e => anotar('Clip:', e.message)), 60e3).unref();
       const tickTT = () => vigiaTT.tick().catch(e => anotar('Vigía TikTok:', e.message)); setTimeout(tickTT, 30000).unref(); setInterval(tickTT, 60e3).unref();
     }
@@ -853,6 +861,8 @@ const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.
   // Control remoto por Railway (remoto/servidor.js): la PC se conecta hacia el puente; sin REMOTO_URL no hace nada.
   if (process.env.REMOTO_URL) require('./remoto').conectar({ url: process.env.REMOTO_URL, token: process.env.REMOTO_TOKEN, puerto: PUERTO, log: (...a) => anotar(...a) });
   setInterval(() => compartir.limpiar(), 6 * 3600e3).unref();
+  const despachoEV = () => { try { const r = despacharEV(); if (r.borradas.length || r.mb) anotar(`Despacho: ${r.borradas.length} en vivos, ${r.mb} MB liberados`); } catch (e) { anotar('Despacho:', e.message); } };
+  setTimeout(despachoEV, 120e3).unref(); setInterval(despachoEV, 3600e3).unref();
   const srv = app.listen(PUERTO, '127.0.0.1', () => console.log(`Superapp lista: http://127.0.0.1:${PUERTO}  (Selector en http://127.0.0.1:8765)`));
   srv.on('error', e => { anotar('No pude abrir el puerto', PUERTO, e); console.error(e.code === 'EADDRINUSE' ? `El puerto ${PUERTO} ya está ocupado: ¿hay otro gestor abierto?` : e); process.exit(1); });
   return srv; };

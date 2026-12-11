@@ -12,7 +12,7 @@ const { lanzarOculto } = require('../herramientas/lanzar-oculto');
 const PRINCIPAL = { ecuador: 'Embajadores del Chisme', mexico: 'Chismex Picante' };
 const slug = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/g, '');
 
-module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, ok, mal, agenda = null, despierto = null }) {
+module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, ok, mal, agenda = null, despierto = null, despachar = null }) {
   const DIR = path.join(DM, 'en-vivos');
   const carpetaEV = d => { const b = path.basename(String(d || '')), c = path.join(DIR, b); if (!b || !fs.existsSync(path.join(c, 'citas.json'))) throw new Error('en vivo desconocido'); return c; };
   const leerJ = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
@@ -26,27 +26,15 @@ module.exports = function rutasEnVivo(app, { DM, encolar, armarVideo, canales, o
         const c = leerJ(path.join(DIR, d, 'citas.json')) || {}, f = c.fuente || {}, usado = leerJ(path.join(DIR, d, 'usado.json'));
         const dE = path.join(DIR, d), vz = NC.esPodcast(f) ? VOC.leer(dE) : null, est = leerJ(path.join(dE, 'voces.estado.json'));
         const hayVideo = POD.videosDe(path.join(DIR, d)).length > 0;
-        return { carpeta: d, tipo: f.tipo || 'envivo', publicado: f.publicado || null, invitado: f.invitado || '', avisoVideo: c.avisoVideo || null, nombre: f.nombre || d, titulo: f.titulo || '', pais: f.pais || 'ecuador', url: f.url || '', calidad: c.calidad || null, hayVideo, oculto: fs.existsSync(path.join(dE, 'oculto.json')), usado: Boolean(usado), hechas: (usado && usado.cita) ? [usado.cita] : [],
+        return { carpeta: d, tipo: f.tipo || 'envivo', publicado: f.publicado || null, invitado: f.invitado || '', avisoVideo: c.avisoVideo || null, nombre: f.nombre || d, titulo: f.titulo || '', pais: f.pais || 'ecuador', url: f.url || '', calidad: c.calidad || null, hayVideo, creado: c.creado || null, usado: Boolean(usado), hechas: (usado && usado.cita) ? [usado.cita] : [],
           ...(NC.esPodcast(f) ? { participantes: VOC.participantesDe(dE, f, vz), grafias: VOC.grafiasDe(dE, f.nombre), voces: ((vz && vz.voces) || []).map(({ huella, ...x }) => x), separadas: Boolean(vz && vz.porPalabra), separando: separando(est), errorVoces: (est && est.error) || '' } : {}),
           citas: (NC.esPodcast(f) ? VOC.decorar(dE, c.citas || [], vz) : c.citas || []).map(x => ({ id: x.id, dialogo: x.dialogo || null, esDialogo: Boolean(x.esDialogo), tiempo: x.tiempo || 'atemporal', habla: x.habla || null, hayVideo: Boolean(POD.videoDeCita(path.join(DIR, d), x.id)), texto: x.texto, duracion: x.duracion, deQue: x.deQue || '', sugerencias: x.sugerencias || [], indicacion: x.indicacion || '', tema: x.tema, motivo: x.motivo, personas: x.personas || [], recorte: fs.existsSync(path.join(DIR, d, 'recortes', x.id + '.mp4')) || fs.existsSync(path.join(DIR, d, 'recortes', x.id + '.ogg')), ajustada: Boolean(x.ajustada) })) };
       });
       ok(res, out);
     } catch (e) { mal(res, e); }
   });
-  // Limpiar la lista: solo la esconde (oculto.json en la carpeta); grabación, citas y recortes quedan.
-  const ocultar = (c, si) => { const f = path.join(c, 'oculto.json'); if (si) fs.writeFileSync(f, JSON.stringify({ desde: new Date().toISOString() })); else fs.rmSync(f, { force: true }); };
-  app.post('/api/envivo-ocultar', (req, res) => { try { ocultar(carpetaEV(req.body.envivo), req.body.si !== false); ok(res, { ok: true }); } catch (e) { mal(res, e); } });
-  // De una vez: los ya usados, los que no dieron citas y los que ya no tienen grabación.
-  app.post('/api/envivos-limpiar', (req, res) => {
-    try {
-      let n = 0;
-      for (const d of fs.readdirSync(DIR)) {
-        const c = path.join(DIR, d), j = leerJ(path.join(c, 'citas.json')); if (!j || fs.existsSync(path.join(c, 'oculto.json'))) continue;
-        if (fs.existsSync(path.join(c, 'usado.json')) || !(j.citas || []).length || !POD.videosDe(c).length) { ocultar(c, true); n++; }
-      }
-      ok(res, { ocultos: n });
-    } catch (e) { mal(res, e); }
-  });
+  // «Ya no lo uso»: las citas pasan al historial y la carpeta se borra (envivo/despacho.js).
+  app.post('/api/envivo-despachar', (req, res) => { try { if (!despachar) throw new Error('despacho no disponible'); ok(res, despachar(path.basename(carpetaEV(req.body.envivo)))); } catch (e) { mal(res, e); } });
   app.get('/api/cronologia', (req, res) => { try { ok(res, CRONO.armar(DM, { buscar: String(req.query.buscar || '').slice(0, 100), dias: Math.min(60, Number(req.query.dias) || 0) }).slice(0, 400)); } catch (e) { mal(res, e); } });
   app.get('/api/envivo-recorte', (req, res) => {
     try { const c = carpetaEV(req.query.d), id = String(req.query.id || ''); if (!/^cita-\d{2}$/.test(id)) throw new Error('cita inválida'); const f = ['.ogg', '.mp4'].map(x => path.join(c, 'recortes', id + x)).find(x => fs.existsSync(x)); if (!f) throw new Error('sin recorte'); res.sendFile(f); } catch (e) { mal(res, e, 404); }
