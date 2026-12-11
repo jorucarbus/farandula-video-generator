@@ -32,7 +32,7 @@ function directoDe(ficha, canalesAgenda) {
   return c ? c.url : null;
 }
 
-function crearBuscadorClip({ DM, agenda, enviar, versionarNormal, hacerNoticia = null, minimo = 7, maxHoras = 12, margenMin = 5, ahora = () => Date.now(), log = () => {} }) {
+function crearBuscadorClip({ DM, agenda, enviar, versionarNormal, hacerNoticia = null, minimo = 7, maxHoras = 12, margenMin = 0, ahora = () => Date.now(), log = () => {} }) {
   const F = path.join(DM, 'tiktok', 'clips.json');
   let st; try { st = JSON.parse(fs.readFileSync(F, 'utf8')); } catch { st = {}; }
   st = { busquedas: {}, ...st };

@@ -27,12 +27,12 @@ test('busca de hora en hora hacia atrás y para al encontrarlo; trae el video co
   const x = armar({ momentosPorHora: [[{ t0: 100, t1: 200, puntaje: 4, orden: 4, frase: 'nada' }], [], [{ t0: 1200, t1: 1290, puntaje: 8, orden: 9, frase: 'que regrese Cintia' }]] });
   const publicado = Date.parse('2026-12-10T11:00:00Z') / 1000;
   assert.ok(x.b.iniciar({ a: A, publicado, url: 'tt', msg: 5, clave: 'k1' })); await x.b.tick();
-  assert.equal(x.llamadas[0].hora, '2026-12-10T03:55'); assert.equal(x.llamadas[0].minutos, 60); assert.equal(x.llamadas[0].cadena, 'k1'); assert.match(x.llamadas[0].tema, /Cintia/);
-  assert.match(x.env[0].c.text, /Hora 1 de 12: revisando 03:55–04:55/);
-  assert.equal(await x.terminarHora(0), true); assert.equal(x.llamadas[1].hora, '2026-12-10T02:55');
-  assert.equal(await x.terminarHora(1), true); assert.equal(x.llamadas[2].hora, '2026-12-10T01:55');
+  assert.equal(x.llamadas[0].hora, '2026-12-10T04:00'); assert.equal(x.llamadas[0].minutos, 60); assert.equal(x.llamadas[0].cadena, 'k1'); assert.match(x.llamadas[0].tema, /Cintia/);
+  assert.match(x.env[0].c.text, /Hora 1 de 12: revisando 04:00–05:00/);
+  assert.equal(await x.terminarHora(0), true); assert.equal(x.llamadas[1].hora, '2026-12-10T03:00');
+  assert.equal(await x.terminarHora(1), true); assert.equal(x.llamadas[2].hora, '2026-12-10T02:00');
   assert.equal(await x.terminarHora(2), true);
-  const v = x.llamadas[3]; assert.equal(v.tema, undefined); assert.equal(v.hora, '2026-12-10T02:14'); assert.equal(v.minutos, 4); assert.match(v.instruccion, /Versión de este chisme/);
+  const v = x.llamadas[3]; assert.equal(v.tema, undefined); assert.equal(v.hora, '2026-12-10T02:19'); assert.equal(v.minutos, 4); assert.match(v.instruccion, /Versión de este chisme/);
   assert.equal(x.llamadas.length, 4, 'no siguió buscando');
   // el video del momento: aviso propio y luego las tarjetas de siempre
   assert.equal(await x.b.alTerminar({ tipo: 'momento', estado: 'listo', cadena: 'k1' }), false); assert.match(x.env.at(-1).c.text, /Momento de La Mansión VIP encontrado/);
