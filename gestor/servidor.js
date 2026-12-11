@@ -297,11 +297,22 @@ const contar = t => (String(t).match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g
 function pendiente(id, pausa) { const t = trabajos.find(x => x.id === Number(id)); if (!t || !t.fases || t.estado !== 'por aprobar' || (pausa && t.pausa !== pausa)) throw new Error(pausa ? `ese trabajo no está esperando la aprobación de ${{ guion: 'su guion', carpetas: 'sus carpetas', distribucion: 'su distribución por guion', compilado: 'el guion del compilado' }[pausa] || pausa}` : 'ese trabajo no está esperando aprobación'); return t; }
 const seguir = t => { t.estado = 'en cola'; t.pausa = null; guardarTrabajos(); bombear(); };
 const DG = require('../edl/dirigirGuion');
+// Voz de cada video: la elige la dueña al aprobar (gratis = voz local, eleven = ElevenLabs). Sin elegir, la regla de siempre (vozLocal.toca).
+const vozDe = g => g.voz || (require('../vozLocal').toca(g, g.canal) ? 'gratis' : 'eleven');
+app.get('/api/voz', (req, res) => { try { const t = trabajos.find(x => x.id === Number(req.query.id)); if (!t || !t.nombres) throw new Error('trabajo desconocido'); ok(res, t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); return g ? { nombre: n, canal: g.canal, voz: vozDe(g), hecha: fs.existsSync(path.join(dirNoticia(n), 'palabras.json')) } : null; }).filter(Boolean)); } catch (e) { mal(res, e); } });
+app.post('/api/voz', (req, res) => {
+  try {
+    const t = trabajos.find(x => x.id === Number(req.body.id)), voz = req.body.voz; if (!t || !t.nombres) throw new Error('trabajo desconocido'); if (!['gratis', 'eleven'].includes(voz)) throw new Error('voz inválida');
+    const ns = req.body.nombre ? t.nombres.filter(n => n === req.body.nombre) : t.nombres;
+    for (const n of ns) { if (fs.existsSync(path.join(dirNoticia(n), 'palabras.json'))) throw new Error('la voz de ese video ya está hecha'); const f = path.join(dirNoticia(n), 'guion.json'), g = leerJ(f); if (!g) throw new Error('no encuentro el guion de ' + n); g.voz = voz; fs.writeFileSync(f, JSON.stringify(g, null, 2)); }
+    ok(res, { voz, nombres: ns });
+  } catch (e) { mal(res, e); }
+});
 app.get('/api/guion-pendiente', (req, res) => {
   try {
     const t = pendiente(req.query.id, 'guion');
     ok(res, { id: t.id, titulo: t.titulo, guiones: t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); const c = g.control || {};
-      return { nombre: n, canal: g.canal, titulo: g.titulo, direccion: DG.ver(dirNoticia(n)), script: g.borrador || require('../envivo/noticiaCita').guionMarcado(g), cita: g.cita ? { persona: g.cita.persona, texto: g.cita.texto, duracion: g.cita.duracion } : null, palabras: g.palabras, datosCubiertosPct: c.datosCubiertosPct, faltan: c.faltan || [], posiblesInventos: c.posiblesInventos || [], cambiosRevision: (g.cambiosRevision || []).length }; }) });
+      return { nombre: n, canal: g.canal, titulo: g.titulo, voz: vozDe(g), direccion: DG.ver(dirNoticia(n)), script: g.borrador || require('../envivo/noticiaCita').guionMarcado(g), cita: g.cita ? { persona: g.cita.persona, texto: g.cita.texto, duracion: g.cita.duracion } : null, palabras: g.palabras, datosCubiertosPct: c.datosCubiertosPct, faltan: c.faltan || [], posiblesInventos: c.posiblesInventos || [], cambiosRevision: (g.cambiosRevision || []).length }; }) });
   } catch (e) { mal(res, e); }
 });
 // guiones: { nombre: textoDelGuion }. Si el texto cambió se rehacen las frases con su rol (1 llamada barata) para que las tomas sigan el guion nuevo; la voz aún no se ha pagado.
@@ -829,7 +840,7 @@ const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.
     const control = require('./telegramControl').crearControl({ trabajos, guardar: guardarTrabajos, enviar: (m, c) => bot.enviar(m, c), accion: pedirPropio, leer: async ruta => { const r = await fetch(`http://127.0.0.1:${PUERTO}${ruta}`), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; },
       canales: () => Object.values(canales.cargar()).map(f => ({ ...f, clave: canales.normalizar(f.nombre), hermano: f.hermano ? canales.normalizar(f.hermano) : null, monetiza: f.monetiza !== false })), ficha: n => leerJ(path.join(dirNoticia(n), 'guion.json')), renders: path.join(G.DM, 'renders'), estadoArchivo: path.join(G.DM, 'gestor', 'telegram-control.json'), info: u => require('../envivo/grabar').infoDe(u), log: (...a) => anotar(...a) });
     const bot = botTG = require('./telegramBot').crearBot({ token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID, trabajos, guardar: guardarTrabajos, alBoton: async (...a) => await avisosEV.alBoton(...a) || (vigiaTT && await vigiaTT.alBoton(...a)) || control.alBoton(...a), alMensaje: async m => await avisosEV.alMensaje(m) || control.alMensaje(m), estadoArchivo: path.join(G.DM, 'gestor', 'telegram.json'), log: (...a) => anotar(...a),
-      leerGuiones: t => t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); return { nombre: n, canal: g.canal, titulo: g.titulo, script: g.borrador || require('../envivo/noticiaCita').guionMarcado(g), error: DG.ver(dirNoticia(n)).error, palabras: g.palabras, cita: g.cita ? (g.cita.partes ? 'partes' : true) : false }; }),
+      leerGuiones: t => t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); return { nombre: n, canal: g.canal, titulo: g.titulo, voz: vozDe(g), script: g.borrador || require('../envivo/noticiaCita').guionMarcado(g), error: DG.ver(dirNoticia(n)).error, palabras: g.palabras, cita: g.cita ? (g.cita.partes ? 'partes' : true) : false }; }),
       accion: pedirPropio });
     // Vigía de TikTok de chismes (gestor/vigiaTikTok.js): videos nuevos → tarjeta con resumen, «Versionar» e historias de Instagram.
     if (!process.env.SIN_VIGIA_TIKTOK) {

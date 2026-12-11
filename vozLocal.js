@@ -15,6 +15,7 @@ const esperar = ms => new Promise(r => setTimeout(r, ms));
 
 function toca(guion, canal, env = process.env) {
   if (!guion || env.VOZ_LOCAL === 'no') return false;
+  if (guion.voz === 'gratis') return true; if (guion.voz === 'eleven') return false; // la eligió la dueña al aprobar el guion
   const ficha = require('./canales').obtener(canal || guion.canal || '');
   return Boolean(guion.cita) || Boolean(ficha && !ficha.monetiza);
 }

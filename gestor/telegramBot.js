@@ -31,7 +31,7 @@ function llamadaReal(token) {
 const esperandoGuion = t => t && t.estado === 'por aprobar' && t.pausa === 'guion' && Array.isArray(t.nombres) && t.nombres.length;
 
 function textoGuion(t, g, i, n) {
-  const cab = `${g.error ? `⚠️ No se pudo reescribir (${g.error}); el guion quedó como estaba.\n\n` : ''}📝 Guion por aprobar · #${t.id}${n > 1 ? ` (${i + 1}/${n})` : ''}\n${g.canal || ''}${g.titulo ? ' · ' + g.titulo : ''}\n\n`;
+  const cab = `${g.error ? `⚠️ No se pudo reescribir (${g.error}); el guion quedó como estaba.\n\n` : ''}📝 Guion por aprobar · #${t.id}${n > 1 ? ` (${i + 1}/${n})` : ''}\n${g.canal || ''}${g.titulo ? ' · ' + g.titulo : ''}${g.voz ? `\n🎙 Voz: ${g.voz === 'gratis' ? 'gratis (local)' : 'ElevenLabs'}` : ''}\n\n`;
   const pie = `\n\n(${g.palabras || '?'} palabras. Para corregirlo, RESPONDE a este mensaje con el texto completo corregido. Para pedir cambios, usa «✍️ Dirigir».${g.cita === 'partes' ? ' [GANCHO], [CONTEXTO] y [REMATE] marcan dónde entra cada clip original: puedes moverlos; si borras [CONTEXTO], sale sin él.' : g.cita ? ' [CITA] marca dónde entra el clip del en vivo; si la mueves, entra ahí.' : ''})`;
   const cuerpo = String(g.script || '');
   return cab + (cuerpo.length > MAX_TG - cab.length - pie.length ? cuerpo.slice(0, MAX_TG - cab.length - pie.length - 1) + '…' : cuerpo) + pie;
@@ -73,14 +73,15 @@ function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => 
       try {
         for (let i = 0; i < gs.length; i++) {
           const texto = textoGuion(t, gs[i], i, gs.length), ultimo = i === gs.length - 1;
-          const m = await tg('sendMessage', { chat_id: CHAT, text: texto, ...(ultimo ? { reply_markup: botones(t.id, vez) } : {}) });
+          const m = await tg('sendMessage', { chat_id: CHAT, text: texto, ...(ultimo ? { reply_markup: botones(t.id, vez, vozComun(gs)) } : {}) });
           mensajes.push({ msg: m.message_id, nombre: gs[i].nombre, canal: gs[i].canal || gs[i].nombre, texto, visto: gs[i].script });
         }
       } catch (e) { log('Telegram: no pude mandar el guion de #' + t.id + ':', e.message); if (!mensajes.length) t.tg = { vez }; }
       guardar();
     }
   }
-  const botones = (id, vez) => ({ inline_keyboard: [[{ text: '✅ Aprobar', callback_data: `a:${id}:${vez}` }, { text: '↻ Otra versión', callback_data: `r:${id}:${vez}` }], [{ text: '✍️ Dirigir', callback_data: `d:${id}:${vez}` }, { text: '✖ Cancelar', callback_data: `z:${id}` }]] });
+  const botones = (id, vez, voz = null) => ({ inline_keyboard: [[{ text: '✅ Aprobar', callback_data: `a:${id}:${vez}` }, { text: '↻ Otra versión', callback_data: `r:${id}:${vez}` }], [{ text: '✍️ Dirigir', callback_data: `d:${id}:${vez}` }, { text: '✖ Cancelar', callback_data: `z:${id}` }], ...(voz ? [[{ text: voz === 'gratis' ? '🎙 Cambiar a ElevenLabs' : '🎙 Cambiar a voz gratis', callback_data: `o:${id}:${vez}` }]] : [])] });
+  const vozComun = gs => { const v = [...new Set(gs.map(g => g.voz).filter(Boolean))]; return v.length === 1 ? v[0] : v.length ? 'gratis' : null; };
   const CUAL = [['Los dos videos', 't'], ['Solo el 1', '0'], ['Solo el 2', '1']];
 
   async function atender(u) {
@@ -89,10 +90,15 @@ function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => 
       if (de !== CHAT) return;
       const partes = String(q.data || '').split(':'), [op, id, vez] = partes, t = trabajos.find(x => x.id === Number(id));
       const responder = text => tg('answerCallbackQuery', { callback_query_id: q.id, text, show_alert: false }).catch(() => {});
-      if (!['a', 'r', 'd'].includes(op) && alBoton) { try { if (await alBoton(op, partes, q, responder)) return; } catch (e) { return responder(('No se pudo: ' + e.message).slice(0, 190)); } }
+      if (!['a', 'r', 'd', 'o'].includes(op) && alBoton) { try { if (await alBoton(op, partes, q, responder)) return; } catch (e) { return responder(('No se pudo: ' + e.message).slice(0, 190)); } }
       if (!t || !t.tg || t.tg.vez !== Number(vez) || !t.tg.mensajes || t.tg.renovar || !esperandoGuion(t)) return responder('Ya no está pendiente (se resolvió en otro lado).');
       try {
         // el resultado se anota ANTES de llamar: si el gestor cierra el mensaje mientras tanto, dice lo correcto
+        if (op === 'o') { // voz de todos los videos del trabajo: se cambia y la tarjeta se manda de nuevo con la voz nueva
+          let gs = []; try { gs = leerGuiones(t); } catch { /* sin guion */ }
+          const nueva = vozComun(gs) === 'gratis' ? 'eleven' : 'gratis'; await accion('/api/voz', { id: t.id, voz: nueva });
+          t.tg.renovar = nueva === 'gratis' ? '🎙 Voz cambiada a gratis (local)' : '🎙 Voz cambiada a ElevenLabs'; guardar(); await responder(t.tg.renovar); return;
+        }
         if (op === 'a') {
           const ed = t.tg.ediciones || {}, n = Object.keys(ed).length;
           t.tg.resultado = '✔ Aprobado desde Telegram' + (n ? ` (con ${n} corrección(es) tuya(s))` : '');
