@@ -13,12 +13,12 @@ const TT = require('../envivo/tiktok');
 const MAX_MB_TELEGRAM = 48;
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
-function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarClip = async () => null, cancelarClip = () => false, buscarCuenta = async () => null, listar = TT.listar,
+function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarClip = async () => null, cancelarClip = () => false, carpetaDe = () => null, indexar = () => {}, buscarCuenta = async () => null, listar = TT.listar,
   cuentas = ['soyeddynieblas', 'dayanechrissel'], cada = 40, maxA = 2, ahora = () => Date.now(), log = () => {} }) {
   const DIR = path.join(DM, 'tiktok'), F = path.join(DIR, 'vigia.json');
   fs.mkdirSync(DIR, { recursive: true });
   let st; try { st = JSON.parse(fs.readFileSync(F, 'utf8')); } catch { st = {}; }
-  st = { vistos: {}, cola: [], tarjetas: {}, ultima: 0, ...st };
+  st = { vistos: {}, cola: [], tarjetas: {}, ultima: 0, igCache: {}, ...st };
   const guardar = () => { fs.writeFileSync(F + '.tmp', JSON.stringify(st, null, 1)); fs.renameSync(F + '.tmp', F); };
   const regIG = () => { try { return JSON.parse(fs.readFileSync(path.join(DM, 'instagram-personas.json'), 'utf8')); } catch { return {}; } };
 
@@ -26,7 +26,9 @@ function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarC
   async function usuarioDe(h) {
     if (h.usuario) return h.usuario;
     const r = regIG()[norm(h.persona)]; if (r && r.usuario) return r.usuario;
-    try { return (await buscarCuenta(h.persona)) || ''; } catch { return ''; }
+    const k = norm(h.persona); if (st.igCache[k] !== undefined) return st.igCache[k];
+    let u = ''; try { u = (await buscarCuenta(h.persona)) || ''; } catch { return ''; }
+    st.igCache[k] = u; guardar(); return u; // también se recuerda el «no tiene»: la búsqueda web cuesta
   }
 
   async function revisarCuentas() {
@@ -91,12 +93,31 @@ function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarC
     try { if (ahora() - st.ultima >= cada * 60000) await revisarCuentas(); await revisarCola(); } finally { ocupado = false; }
   }
 
+  // Historias de los involucrados que sirven para graficar la versión (envivo/historiasNoticia.js): se bajan y filtran al versionar,
+  // quedan en <carpeta>/historias-noticia.json para el video y te llegan al teléfono.
+  async function prepararHistorias(t, msg) {
+    let a; try { a = JSON.parse(fs.readFileSync(path.join(t.carpeta, 'analisis.json'), 'utf8')); } catch { return null; }
+    const HN = require('../envivo/historiasNoticia');
+    const r = await HN.paraNoticia({ chisme: a.chisme, personas: a.personas }, path.join(t.carpeta, 'historias'), { usuarioDe: p => usuarioDe({ persona: p }), bajar: historias, log });
+    // las que sirven entran como clips a la carpeta de cada persona: el motor las etiqueta y las pone en la frase que habla de eso
+    if (r.historias.length) { r.biblioteca = HN.aBiblioteca(r.historias, { BIB: path.join(DM, 'biblioteca'), carpetaDe, log }); for (const c of new Set(r.biblioteca.filter(x => !x.ya).map(x => x.carpeta))) indexar(c); }
+    fs.writeFileSync(path.join(t.carpeta, 'historias-noticia.json'), JSON.stringify(r, null, 1));
+    if (!r.historias.length) { if (r.cuentas.length) await enviar('sendMessage', { reply_to_message_id: msg, text: `📸 Revisé las historias de ${r.cuentas.map(u => '@' + u).join(', ')}: ninguna tiene que ver con este chisme.` }).catch(() => {}); return r; }
+    await enviar('sendMessage', { reply_to_message_id: msg, text: `📸 Para graficar la versión: ${r.historias.length} historia(s) que tienen que ver:\n` + r.historias.map(h => `• @${h.usuario}: ${h.que}${h.texto ? ` («${h.texto.slice(0, 80)}»)` : ''}`).join('\n') + ((r.biblioteca || []).length ? `\n\nYa están en la carpeta ${[...new Set(r.biblioteca.map(x => x.carpeta))].join(', ')}: el video las usa donde el guion habla de eso.` : '') }).catch(() => {});
+    for (const h of r.historias.slice(0, 6)) {
+      const video = h.tipo === 'video';
+      try { await enviar(video ? 'sendVideo' : 'sendPhoto', { caption: `@${h.usuario} · ${h.que}`.slice(0, 1000), reply_to_message_id: msg, _archivo: { campo: video ? 'video' : 'photo', ruta: h.ruta } }); } catch (e) { log('TikTok: no pude mandar una historia: ' + e.message); }
+    }
+    return r;
+  }
+
   async function alBoton(op, [, k, dato], q, responder) {
     if (op !== 't') return false;
     const t = st.tarjetas[k]; if (!t) { await responder('Esa tarjeta ya no sirve'); return true; }
     if (dato === 'v') {
       if (t.pedido) { await responder('Ya lo pediste'); return true; }
       t.pedido = true; guardar();
+      prepararHistorias(t, q.message.message_id).catch(e => log('TikTok: historias para graficar: ' + e.message));
       let b = null; try { b = await buscarClip(t, q.message.message_id, k); } catch (e) { log('TikTok: no pude buscar el clip: ' + e.message); }
       await responder(b ? 'Busco el momento en el directo' : 'Va'); if (!b) await pedirNoticia(t.url, q.message.message_id); return true;
     }
@@ -111,7 +132,7 @@ function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarC
     return true;
   }
 
-  return { tick, alBoton, estado: () => st };
+  return { tick, alBoton, prepararHistorias, estado: () => st };
 }
 
 module.exports = { crearVigia };

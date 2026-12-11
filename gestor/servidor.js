@@ -838,7 +838,9 @@ const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.
         // reality conocido → buscar el momento en su directo, de hora en hora hacia atrás (gestor/clipDeChisme.js)
         buscarClip: async (t, msg, k) => { let a, info = {}; try { a = JSON.parse(fs.readFileSync(path.join(t.carpeta, 'analisis.json'), 'utf8')); } catch { return null; } try { info = JSON.parse(fs.readFileSync(path.join(t.carpeta, 'video.info.json'), 'utf8')); } catch { /* sin ficha */ }
           const b = clipTT.iniciar({ a, publicado: info.timestamp, url: t.url, msg, clave: k }); if (b) await clipTT.tick(); return b; },
-        cancelarClip: k => clipTT.cancelar(k) });
+        cancelarClip: k => clipTT.cancelar(k),
+        carpetaDe: nombre => { const cs = G.carpetasBiblioteca(), CO = require('../edl/clipsDeOtros'), AL = require('../edl/aliasPersonas'); const c = CO.buscarCarpeta(nombre, cs); if (c) return c; const a = AL.cargar().alias[CO.norm(nombre)]; return a && cs.includes(a.carpeta || a) ? (a.carpeta || a) : null; },
+        indexar: c => { const fd = fs.openSync(path.join(G.DM, 'tiktok', 'indexar.log'), 'a'); lanzarOculto(process.execPath, ['-r', 'dotenv/config', path.join(RAIZ, 'scripts', 'biblioteca-indexar-nuevos.js'), c], { cwd: RAIZ, salida: fd, env: { ...process.env, COSTO_TRABAJO: '', COSTO_ETIQUETA: 'historias' } }); fs.closeSync(fd); } });
       clipTT = require('./clipDeChisme').crearBuscadorClip({ DM: G.DM, agenda: agendaEV, enviar: (m, c) => bot.enviar(m, c), versionarNormal: (url, msg) => control.alMensaje({ message_id: msg, text: url }), log: (...a) => { anotar(...a); console.log(...a); } });
       setInterval(() => clipTT.tick().catch(e => anotar('Clip:', e.message)), 60e3).unref();
       const tickTT = () => vigiaTT.tick().catch(e => anotar('Vigía TikTok:', e.message)); setTimeout(tickTT, 30000).unref(); setInterval(tickTT, 60e3).unref();
