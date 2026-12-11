@@ -51,6 +51,13 @@ const log = (...a) => console.log(...a);
     let t; try { t = JSON.parse(fs.readFileSync(fT, 'utf8')); } catch { /* primera búsqueda en esta ventana */ }
     if (!t) {
       log(`Bajando ${minutos} min de audio…`); await REB.bajar(url, 'audio', momento, minutos, fA + '.tmp', { log }); fs.renameSync(fA + '.tmp', fA);
+      // Huella: el fragmento que mostró el TikTok, buscado por cómo suena (sirve con gritos o música, sin palabras).
+      const h = tiene('huella') ? require('../envivo/huella').buscar(op('huella'), fA, { log }) : null;
+      if (h && h.hallado) {
+        const ms = [{ t0: h.desde, t1: h.hasta, puntaje: 10, orden: 10, huella: true, frase: `suena igual que el fragmento del TikTok (${Math.round(h.hasta - h.desde)} s, ${h.votos} coincidencias)`, inicio: new Date(Date.parse(momento) + h.desde * 1000).toISOString() }];
+        fs.writeFileSync(fM, JSON.stringify({ tema, momentos: ms }, null, 1)); fs.rmSync(fA, { force: true });
+        return log(`Listo en ${Math.round((Date.now() - t0) / 1000)} s: el fragmento del TikTok está en ${ms[0].inicio}.`);
+      }
       log('Transcribiendo con Whisper…'); t = await ejecutarWhisper(await extraerAudio(fA, path.join(carpeta, 'ventana.wav')), { modelo: process.env.WHISPER_MODELO_ENVIVO || 'large-v3-turbo', dispositivo: process.env.WHISPER_DEVICE || 'auto', vad: true, timeout: 3 * 3600000 });
       t.fuente = { url, titulo: info.titulo, canal: info.canal, nombre, pais, momento }; fs.writeFileSync(fT, JSON.stringify(t));
     }

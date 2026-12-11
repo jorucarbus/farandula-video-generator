@@ -78,3 +78,11 @@ test('aviso que se actualiza, puntaje flojo no sirve y noticia automática con e
   assert.equal(await b.alTerminar({ tipo: 'momento', estado: 'listo', cadena: 'k2', carpeta: 'dir-momento' }), true);
   assert.deepEqual(noticias[0][0], 'dir-momento'); assert.match(noticias[0][1], /Versión de este chisme/); assert.match(env.at(-1).c.text, /Trabajo #70/);
 });
+
+test('con el video del TikTok, cada hora busca también por huella de audio', async () => {
+  const x = armar({ momentosPorHora: [] }), v = require('path').join(x.DM, 'video.mp4'); fs.writeFileSync(v, 'x');
+  x.b.iniciar({ a: A, publicado: Date.parse('2026-12-10T11:00:00Z') / 1000, url: 'tt', msg: 5, clave: 'k3', video: v }); await x.b.tick();
+  assert.equal(x.llamadas[0].huella, v);
+  x.b.iniciar({ a: A, publicado: Date.parse('2026-12-10T11:00:00Z') / 1000, url: 'tt', msg: 5, clave: 'k4', video: v + '.no' }); await x.b.tick();
+  assert.equal(x.llamadas.at(-1).huella, undefined, 'si el video ya no está, busca solo por palabras');
+});

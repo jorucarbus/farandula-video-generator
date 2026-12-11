@@ -41,7 +41,7 @@ function crearBuscadorClip({ DM, agenda, enviar, versionarNormal, hacerNoticia =
 
   // a: { chisme, resumen, personas, titulo }, publicado: s epoch del TikTok, url del TikTok, msg: tarjeta a la que se responde.
   // → la búsqueda creada, o null si no aplica (entonces se versiona normal).
-  function iniciar({ a, publicado, url, msg, clave }) {
+  function iniciar({ a, publicado, url, msg, clave, video = null }) {
     const texto = [a.titulo, a.chisme, a.resumen, ...(a.personas || [])].join(' ');
     const ficha = realityDe(texto, FICHA.leerTodas(DM)); if (!ficha) return null;
     const directo = directoDe(ficha, (agenda.estado().canales || [])); if (!directo) return null;
@@ -49,7 +49,7 @@ function crearBuscadorClip({ DM, agenda, enviar, versionarNormal, hacerNoticia =
     if (ahora() - fin > 4.5 * 864e5) return null; // YouTube ya no guarda ese tramo
     const id = clave || crypto.randomBytes(3).toString('hex');
     const b = { id, reality: ficha.nombre, pais: ficha.pais === 'mexico' ? 'mexico' : 'ecuador', directo, url, msg, tema: String(a.chisme || '').slice(0, 200),
-      instruccion: `Versión de este chisme (de un TikTok): ${a.chisme}. ${a.resumen || ''}`.slice(0, 1500), fin, hora: 0, mejor: null, estado: 'esperando', creado: ahora() };
+      instruccion: `Versión de este chisme (de un TikTok): ${a.chisme}. ${a.resumen || ''}`.slice(0, 1500), fin, hora: 0, mejor: null, estado: 'esperando', creado: ahora(), ...(video ? { huella: video } : {}) };
     st.busquedas[id] = b; guardar(); return b;
   }
 
@@ -58,7 +58,7 @@ function crearBuscadorClip({ DM, agenda, enviar, versionarNormal, hacerNoticia =
   async function lanzarHora(b) {
     const hasta = b.fin - b.hora * 3600e3, desde = hasta - 3600e3;
     try {
-      const g = await agenda.momento({ url: b.directo, nombre: b.reality, pais: b.pais, zona: zona(b), hora: horaLocal(desde, zona(b)), minutos: 60, tema: b.tema, cadena: b.id });
+      const g = await agenda.momento({ url: b.directo, nombre: b.reality, pais: b.pais, zona: zona(b), hora: horaLocal(desde, zona(b)), minutos: 60, tema: b.tema, cadena: b.id, ...(b.huella && fs.existsSync(b.huella) ? { huella: b.huella } : {}) });
       b.estado = 'buscando'; b.agendaId = g.id; guardar();
       // Un solo mensaje que se va actualizando con la hora que se revisa (cada hora tarda unos 3 min).
       const texto = `🔎 Es de ${b.reality}: busco el momento en el directo, de hora en hora hacia atrás (hora de ${b.pais === 'mexico' ? 'México' : 'Ecuador'}). Si aparece, armo la noticia con ese clip; si no, la versiono normal.\n\nHora ${b.hora + 1} de ${maxHoras}: revisando ${horaLocal(desde, zona(b)).slice(11)}–${horaLocal(hasta, zona(b)).slice(11)} (unos 3 min por hora).`;

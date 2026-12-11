@@ -203,7 +203,7 @@ function crearAgenda({ DM, infoDe, lanzar, vivo, detener, alTerminar = async () 
     quitarProgramado(id) { st.programados = st.programados.filter(p => p.id !== id); guardar(); },
     async grabarAhora({ url, nombre, pais: p }) { const u = validarUrl(url), info = await infoDe(urlEnVivo(u)); const g = iniciar({ url: info.enVivo ? `https://www.youtube.com/watch?v=${info.id}` : u, nombre: String(nombre || info.canal || 'en vivo').slice(0, 60), pais: p, info, origen: 'a mano' }); if (!g) throw new Error(activas().some(x => x.videoId === info.id) ? 'ya se está grabando' : 'hay demasiadas grabaciones a la vez'); return g; },
     // hora: «2026-12-05T03:40» en la hora de `zona`; con tema solo busca en el audio, sin tema trae el video.
-    async momento({ url, nombre, pais: p, hora, zona, minutos, tema, cadena, instruccion }) {
+    async momento({ url, nombre, pais: p, hora, zona, minutos, tema, cadena, instruccion, huella }) {
       const u = validarUrl(url), q = String(tema || '').replace(/\s+/g, ' ').replace(/^-+/, '').trim().slice(0, 200), z = pais(zona || p);
       const m = REB.instante(hora, z, minutos, { ahora: ahora(), max: q ? REB.MAX_AUDIO : REB.MAX_VIDEO });
       const libre = () => { if (activas().some(pasado)) throw new Error('ya se está trayendo otro momento: espera a que termine'); };
@@ -213,7 +213,7 @@ function crearAgenda({ DM, infoDe, lanzar, vivo, detener, alTerminar = async () 
       fs.mkdirSync(path.join(DIR, 'logs'), { recursive: true });
       const g = { id: nuevoId(), tipo: q ? 'busqueda' : 'momento', url: `https://www.youtube.com/watch?v=${info.id}`, videoId: info.id, titulo: q ? `buscar «${q}»` : info.titulo || '', nombre: n, pais: pais(p), zona: z, hora, minutos: m.minutos, ...(q ? { tema: q } : {}), ...(cadena ? { cadena: String(cadena) } : {}), ...(instruccion ? { instruccion: String(instruccion).slice(0, 1500) } : {}), origen: cadena ? 'clip de chisme' : 'momento pasado', carpeta,
         log: path.join(DIR, 'logs', `${carpeta}.log`), parar: path.join(DIR, 'logs', 'momento.parar'), inicio: new Date(ahora()).toISOString(), estado: 'grabando' };
-      g.pid = lanzar([g.url, '--nombre', n, '--pais', g.pais, '--carpeta', path.join(DIR, carpeta), '--momento', m.iso, '--minutos', String(m.minutos), ...(q ? ['--buscar', q] : ['--recortes', '5'])], g.log);
+      g.pid = lanzar([g.url, '--nombre', n, '--pais', g.pais, '--carpeta', path.join(DIR, carpeta), '--momento', m.iso, '--minutos', String(m.minutos), ...(q ? ['--buscar', q, ...(huella ? ['--huella', String(huella)] : [])] : ['--recortes', '5'])], g.log);
       st.grabaciones.push(g); recortarLista(); guardar(); return g;
     },
     detener(id) { const g = st.grabaciones.find(x => x.id === id && x.estado === 'grabando' && x.tipo !== 'podcast' && !pasado(x)); if (!g) throw new Error('esa grabación no está en curso'); fs.writeFileSync(g.parar, new Date(ahora()).toISOString()); g.detenida = true; guardar(); return g; },
