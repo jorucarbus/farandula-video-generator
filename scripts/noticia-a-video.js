@@ -218,8 +218,8 @@ ${citaPedido.instruccion}
     if (partes) { const { tr, cita } = require('../envivo/noticiaCita').datosCita(path.join(DM, 'en-vivos', path.basename(citaPedido.envivo)), citaPedido.id), q = require('../envivo/partesCita').quitarEco(script, tr.palabras.filter(p => p.s > cita.t0 - 180 && p.e < cita.t1 + 180).map(p => p.w).join(' ')); script = q.script; q.fuera.forEach(t => log(`  Frase quitada (copiaba la transcripción): «${t}»`)); }
     if (partes) { const ac = require('../envivo/partesCita').asegurarCierre(script); if (ac.cambiado) { script = ac.script; log('  Cierre ajustado: la última frase deja servido el remate'); } }
     // Con cita: las revisiones quitan frases y el guion puede quedar corto. Voz estimada + clips tiene que pasar el minuto (mínimo para monetizar).
-    if (partes) { const DU = require('../edl/duracionEstimada'), PC = require('../envivo/partesCita'), falta = 61 - (DU.estimar(script) + PC.segundosClips(partes));
-      if (falta > 0) { const meta = contarPalabras(script) + Math.ceil(falta * 2.7) + 8; log(`Guion corto: voz + clips ≈ ${Math.round(61 - falta)} s, no llega al minuto; se pide de ${meta} palabras`);
+    if (partes) { const DU = require('../edl/duracionEstimada'), PC = require('../envivo/partesCita'), falta = 64 - (DU.estimar(script) + PC.segundosClips(partes)); // 64: el estimador se pasa ~8 % (33 s estimados, 30,5 reales)
+      if (falta > 0) { const meta = contarPalabras(script) + Math.ceil(falta * 2.7) + 8; log(`Guion corto: voz + clips ≈ ${Math.round(64 - falta)} s, no llega al minuto; se pide de ${meta} palabras`);
         let s2 = await escribir(`EL GUION ANTERIOR QUEDÓ CORTO: el video no llega al minuto. Escribe uno de AL MENOS ${meta} palabras con más DATOS de los que tienes (sin rellenar con frases vacías y sin inventar). Mismas reglas de los clips.\n\nGUION ANTERIOR:\n${script}`);
         s2 = (await require('../revisionGuion').revisar(s2, contra)).guion; s2 = bienEscrito(PC.asegurarCierre(s2).script);
         const p2 = pauta.problemas(s2, lectura.hechos, base, { maxPalabras: Math.round(maxPalabras * 1.3), corto });
