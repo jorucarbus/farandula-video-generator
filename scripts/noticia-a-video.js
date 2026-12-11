@@ -151,6 +151,10 @@ const log = (...a) => console.log(...a);
     const pauta = require('../edl/pautaGuion'); let base = `${lectura.acta.hechos}\n\n${cronica}`;
     if (!lectura.hechos || lectura.releer) { lectura.hechos = [...await pauta.extraerHechos(base), ...(lectura.hechos || [])]; delete lectura.releer; fs.writeFileSync(path.join(dir, 'lectura.json'), JSON.stringify(lectura, null, 1)); }
     log(`Datos de la noticia: ${lectura.hechos.length}`);
+    // 3a-ter) contexto del protagonista (cronología en disco: antecedentes + cómo lo contaron los creadores). El gemelo entra por los antecedentes.
+    const CP = require('../edl/contextoPersona'), protas = [citaPedido && citaPedido.persona, ...(lectura.acta.personas || [])].filter(Boolean);
+    if (!lectura.contextoPersona) { try { lectura.contextoPersona = CP.contexto(DM, [...new Set(protas)], [lectura.temaCita && lectura.temaCita.tema, ...((lectura.temaCita || {}).datos || []), instruccionUsuario, lectura.acta.hechos].filter(Boolean)); fs.writeFileSync(path.join(dir, 'lectura.json'), JSON.stringify(lectura, null, 1)); } catch (e) { lectura.contextoPersona = { antecedentes: [], lecturas: [] }; log('Contexto del protagonista: no se pudo (' + String(e.message).slice(0, 80) + ')'); } }
+    const ctxP = lectura.contextoPersona; if (ctxP.antecedentes.length || ctxP.lecturas.length) log(`Contexto de ${protas[0] || 'la protagonista'}: ${ctxP.antecedentes.length} antecedente(s), ${ctxP.lecturas.length} lectura(s) de creadores`);
     // 3a-bis) contexto de internet (solo si se pidió): hechos con fuente citada; los sensibles quedan apartados para decisión humana (no entran al guion)
     if ((pedido.web || bandera('--web')) && !lectura.contextoWeb) {
       try {
@@ -166,7 +170,8 @@ const log = (...a) => console.log(...a);
         inv.avisos.forEach(a => log('  contexto:', a));
       } catch (e) { log('Contexto de internet: no se pudo (' + String(e.message).slice(0, 100) + '); se sigue sin él'); }
     }
-    if (lectura.contextoWeb && lectura.contextoWeb.length) base += '\n\n' + lectura.contextoWeb.join('\n'); // lo que viene de internet también cuenta como dato real para detectar invenciones
+    if (lectura.contextoWeb && lectura.contextoWeb.length) base += '\n\n' + lectura.contextoWeb.join('\n');
+    if (ctxP.antecedentes.length || ctxP.lecturas.length) base += '\n\n' + [...ctxP.antecedentes, ...ctxP.lecturas].join('\n'); // los antecedentes son reales: no cuentan como invento // lo que viene de internet también cuenta como dato real para detectar invenciones
     const comentario = lectura.hechos.filter(h => h.comentario).map(h => h.texto).join('\n'); if (comentario) base += '\n\nCOMENTARIO GENERAL DEL NARRADOR (permitido como comentario):\n' + comentario;
     if (instruccionUsuario) base += '\n\nINDICACIONES DE LA DUEÑA:\n' + instruccionUsuario;
     // 3b) guion con el motor grafo, con TODOS los datos y permiso de picante; si faltan datos o aparece algo inventado, UN reintento dirigido
@@ -185,7 +190,7 @@ const log = (...a) => console.log(...a);
     const GEM = require('../edl/gemelos'), notaGemelo = evitar ? GEM.nota(evitar, lectura.hechos) : '';
     const escribir = async nota => {
       // lo de los clips va en el material: el campo de indicaciones se corta a 400 caracteres y se perdía la mitad
-      const material = pauta.bloqueMaterial(cronica, lectura.hechos, [nota, notaGemelo].filter(Boolean).join('\n\n'), { corto }) + (citaPedido && citaPedido.instruccion ? `
+      const material = pauta.bloqueMaterial(cronica, lectura.hechos, [nota, notaGemelo].filter(Boolean).join('\n\n'), { corto }) + (ctxP.antecedentes.length || ctxP.lecturas.length ? '\n\n' + CP.bloque(ctxP, { gemelo: Boolean(desde), persona: protas[0] }) : '') + (citaPedido && citaPedido.instruccion ? `
 
 === CÓMO ENTRAN LOS CLIPS ORIGINALES (OBLIGATORIO, manda sobre la estructura; no es contenido) ===
 ${citaPedido.instruccion}
@@ -210,7 +215,7 @@ ${citaPedido.instruccion}
     (rev.avisos || []).forEach(a => log('  AVISO de revisión:', typeof a === 'string' ? a : JSON.stringify(a)));
     script = rev.guion;
     if ((rev.cambios || []).length) { const rev2 = await require('../revisionGuion').revisar(script, contra); script = rev2.guion; rev.cambios = [...rev.cambios, ...(rev2.cambios || [])]; log(`  segunda pasada de revisión: ${(rev2.cambios || []).length} cambio(s)`); }
-    if (lectura.temaCita) { try { const rt = await require('../envivo/temaCita').revisar(script, lectura.temaCita, { indicaciones: instruccionUsuario }); script = rt.script; rt.cambios.forEach(c => log(`  Fuera del tema: «${c.antes}» → ${c.nueva ? `«${c.nueva}»` : 'quitada'} (${c.motivo})`)); rev.cambios = [...(rev.cambios || []), ...rt.cambios.map(c => ({ antes: c.antes, despues: c.nueva, motivo: 'tema: ' + c.motivo }))]; } catch (e) { log('  no se pudo revisar el tema frase por frase: ' + String(e.message).slice(0, 100)); } }
+    if (lectura.temaCita) { try { const rt = await require('../envivo/temaCita').revisar(script, lectura.temaCita, { indicaciones: instruccionUsuario, antecedentes: ctxP.antecedentes }); script = rt.script; rt.cambios.forEach(c => log(`  Fuera del tema: «${c.antes}» → ${c.nueva ? `«${c.nueva}»` : 'quitada'} (${c.motivo})`)); rev.cambios = [...(rev.cambios || []), ...rt.cambios.map(c => ({ antes: c.antes, despues: c.nueva, motivo: 'tema: ' + c.motivo }))]; } catch (e) { log('  no se pudo revisar el tema frase por frase: ' + String(e.message).slice(0, 100)); } }
     try { const nr = await require('../edl/nombresRepetidos').variar(script, lectura.acta.personas); if (nr.antes.length) log(`  Nombres repetidos (${nr.antes.map(x => `${x.nombre} en ${x.frases} frases`).join(', ')}): ${nr.cambiado ? 'guion suavizado' : 'queda igual, ' + nr.motivo}`); script = nr.script; } catch (e) { log('  no se pudo revisar la repetición de nombres: ' + String(e.message).slice(0, 100)); }
     // 3c-bis) aviso de tiempo (SIN llamadas extra): cuánto durará la voz según la calibración. Si el guion sale largo, la lección está en largos.js (se pide menos desde el primer pase).
     { const DU = require('../edl/duracionEstimada'), est = DU.estimar(script); log(`Duración estimada de la voz: ${est.toFixed(0)} s (tope del video ${DU.LIMITE_VIDEO} s)${est > DU.LIMITE_VIDEO - DU.COLA ? ' ⚠ pasa el tope: el video respetará la narración completa' : ''}`); }

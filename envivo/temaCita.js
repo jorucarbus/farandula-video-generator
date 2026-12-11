@@ -40,7 +40,7 @@ Quién habla va entre corchetes: [nombre]; [Voz A] o [¿?] = no se sabe. Sin cor
    persona SOLO lo que va tras su nombre; si no se sabe quién, escribe «en el episodio se dijo que…». Nada de otros temas (origen del nombre, otros
    negocios, otras peleas, pullas de paso contra otra gente como «las que hacen tal cosa siempre…»). No completes la idea de uno con lo que dijo otro. Si una cifra o una fecha cambia de un momento a otro, no la pongas. Sin frases dolorosas ajenas al tema.
 5. "fuera": nombres de médicos, clínicas, negocios, marcas o perfiles que alguien recomienda de paso. No pueden salir en los datos.
-6. "angulos": DOS miradas distintas al MISMO tema, para dos videos. Cada una: "titulo" y "instruccion" (por dónde entrar, en una frase).
+6. "angulos": DOS miradas distintas al MISMO tema, para dos videos. Cada una: "titulo" y "instruccion" (por dónde entrar, en una frase). Respetan el TONO de lo que se ve: si es broma, juego o relajo entre ellos, ningún ángulo lo vuelve humillación, castigo o abuso.
 7. "comentario": de 7 a 10 ideas sobre el tema EN GENERAL para que el narrador comente: lo que se opina a favor y en contra, la presión de las redes, el
    dilema, situaciones cotidianas que todos reconocen. Como se lo dirías a una amiga, no como un ensayo: frases de 8 a 16 palabras, palabras simples
    (p. ej. «Hay quien lleva un año en el gimnasio y no ve ni un cambio.»). Son comentario, no noticia: sin cifras, estudios, nombres ni hechos, y sin decir qué piensa o siente nadie del episodio.
@@ -78,9 +78,9 @@ Para cada una da "nueva": la frase reescrita sobre el tema, del mismo largo y co
 const llamarBarato = (p, t) => { const g = require('../gemini'); return g.llamarJSON(p, t, g.TAREAS.citasEnVivo); };
 const frases = s => String(s).match(/[^.!?:…]+[.!?:…]+["»”]?\s*|[^.!?:…]+$/g) || [];
 // Antes de mostrarlo: cada frase del narrador habla del tema. Devuelve { script, cambios: [{ antes, nueva, motivo }] }.
-async function revisar(script, T, { indicaciones = '', llamar = llamarBarato } = {}) {
+async function revisar(script, T, { indicaciones = '', antecedentes = [], llamar = llamarBarato } = {}) {
   const F = frases(script).map(f => f.trim()).filter(Boolean), cambios = [];
-  const r = await llamar(PROMPT_REVISAR, [`TEMA: ${T.tema}\n${T.deQue}${T.donde ? ` Se dijo en ${T.donde} (nombrarlo está bien).` : ''}`, `DATOS:\n${T.datos.join('\n')}`, `COMENTARIO:\n${T.comentario.join('\n')}`, T.fuera.length && `NO NOMBRAR: ${T.fuera.join(', ')}`, indicaciones && `Pedido por la dueña (está bien): ${indicaciones}`, `FRASES:\n${F.map((f, i) => `${i + 1}. ${f}`).join('\n')}`].filter(Boolean).join('\n\n'));
+  const r = await llamar(PROMPT_REVISAR, [`TEMA: ${T.tema}\n${T.deQue}${T.donde ? ` Se dijo en ${T.donde} (nombrarlo está bien).` : ''}`, `DATOS:\n${T.datos.join('\n')}`, `COMENTARIO:\n${T.comentario.join('\n')}`, antecedentes.length && `ANTECEDENTES REALES DE LA PROTAGONISTA (pasaron antes; mencionarlos está bien, no son fuera del tema):\n${antecedentes.join('\n')}`, T.fuera.length && `NO NOMBRAR: ${T.fuera.join(', ')}`, indicaciones && `Pedido por la dueña (está bien): ${indicaciones}`, `FRASES:\n${F.map((f, i) => `${i + 1}. ${f}`).join('\n')}`].filter(Boolean).join('\n\n'));
   for (const x of lista(r)) {
     const i = Number(x && x.n) - 1; if (!F[i] || cambios.some(c => c.i === i)) continue;
     const nueva = limpio(x.nueva, 260); if (!nueva && (i === 0 || i === F.length - 1 || F.length - cambios.filter(c => !c.nueva).length <= 5)) continue; // la primera y la última no se borran
