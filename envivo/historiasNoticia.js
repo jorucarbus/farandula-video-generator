@@ -42,9 +42,9 @@ async function paraNoticia({ chisme, personas }, dir, { usuarioDe, bajar, llamar
     log(`  historias de ${p} (@${u}): ${r.ok ? r.archivos.length : r.error}`);
     if (r.ok) todas.push(...r.archivos.map(a => ({ ...a, usuario: u, persona: p })));
   }
-  if (!todas.length) return { cuentas, historias: [] };
+  if (!todas.length) return { cuentas, historias: [], todas };
   const hs = await relevantes(todas, { chisme, personas }, { llamar, hoja });
-  return { cuentas, historias: hs.filter(h => h.sirve && h.puntaje >= 6) };
+  return { cuentas, historias: hs.filter(h => h.sirve && h.puntaje >= 6), todas };
 }
 
 module.exports = { relevantes, paraNoticia, argsHoja, PROMPT };

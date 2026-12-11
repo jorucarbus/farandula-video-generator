@@ -22,4 +22,14 @@ function buscar(muestra, largo, { log = () => {}, py = process.env.WHISPER_PY ||
   finally { fs.rmSync(d, { recursive: true, force: true }); }
 }
 
-module.exports = { buscar };
+// Igual que buscar, sin trabar el gestor (ffmpeg y python en segundo plano).
+async function comparar(muestra, largo, { py = process.env.WHISPER_PY || 'python' } = {}) {
+  const { execFile } = require('child_process'), run = (c, a) => new Promise((ok, mal) => execFile(c, a, { windowsHide: true, timeout: 5 * 60e3, encoding: 'utf8' }, (e, out) => (e ? mal(e) : ok(out))));
+  if (!muestra || !fs.existsSync(muestra) || !fs.existsSync(largo)) return null;
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'huella-')), m = path.join(d, 'muestra.wav'), l = path.join(d, 'largo.wav'), wav = (i, o) => run(process.env.FFMPEG || 'ffmpeg', ['-v', 'error', '-y', '-i', i, '-vn', '-ac', '1', '-ar', '8000', '-c:a', 'pcm_s16le', o]);
+  try { await wav(muestra, m); await wav(largo, l); return JSON.parse(await run(py, [path.join(__dirname, '..', 'scripts', 'huella-audio.py'), m, l])); }
+  catch { return null; } // sin audio (foto convertida, historia muda): no hay con qué comparar
+  finally { fs.rmSync(d, { recursive: true, force: true }); }
+}
+
+module.exports = { buscar, comparar };

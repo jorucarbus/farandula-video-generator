@@ -13,7 +13,7 @@ const TT = require('../envivo/tiktok');
 const MAX_MB_TELEGRAM = 48;
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
-function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarClip = async () => null, cancelarClip = () => false, carpetaDe = () => null, indexar = () => {}, buscarCuenta = async () => null, listar = TT.listar,
+function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarClip = async () => null, cancelarClip = () => false, carpetaDe = () => null, indexar = () => {}, buscarCuenta = async () => null, fuenteDe = async () => null, listar = TT.listar,
   cuentas = ['soyeddynieblas', 'dayanechrissel'], cada = 40, maxA = 2, ahora = () => Date.now(), log = () => {} }) {
   const DIR = path.join(DM, 'tiktok'), F = path.join(DIR, 'vigia.json');
   fs.mkdirSync(DIR, { recursive: true });
@@ -99,6 +99,13 @@ function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarC
     let a; try { a = JSON.parse(fs.readFileSync(path.join(t.carpeta, 'analisis.json'), 'utf8')); } catch { return null; }
     const HN = require('../envivo/historiasNoticia');
     const r = await HN.paraNoticia({ chisme: a.chisme, personas: a.personas }, path.join(t.carpeta, 'historias'), { usuarioDe: p => usuarioDe({ persona: p }), bajar: historias, log });
+    // ¿El TikTok muestra un pedazo de una de esas historias? Entonces esa es la fuente original (envivo/fuenteHistoria.js).
+    try { r.fuente = await fuenteDe(t, r.todas || []); } catch (e) { log('TikTok: fuente original: ' + e.message); }
+    const hora = f => { const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})_/.exec(path.basename(f.ruta)); return m ? new Date(Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00Z`) - 5 * 3600e3).toISOString().slice(11, 16) : ''; };
+    if (r.fuente) {
+      const f = r.fuente; if (!r.historias.some(h => h.ruta === f.ruta)) r.historias.unshift({ ruta: f.ruta, usuario: f.usuario, persona: f.persona, tipo: 'video', sirve: true, puntaje: 10, que: 'la historia que muestra el TikTok (fuente original)' });
+      await enviar('sendMessage', { reply_to_message_id: msg, text: f.trabajo ? `🎯 Fuente original: el TikTok usa la historia de @${f.usuario} de las ${hora(f)} (hora de Ecuador). Armo la noticia con esa historia y su audio original: trabajo #${f.trabajo}, el guion te llega para aprobar.` : f.escrito ? `🎯 Fuente original: el TikTok usa la historia de @${f.usuario} de las ${hora(f)}. No habla: lo escribió.\n«${f.escrito.slice(0, 600)}»\n\nVersiono con esas palabras textuales y la historia como imagen.` : `🎯 El TikTok usa la historia de @${f.usuario} de las ${hora(f)}, pero no tiene nada que citar: la uso para graficar.` }).catch(() => {});
+    }
     // las que sirven entran como clips a la carpeta de cada persona: el motor las etiqueta y las pone en la frase que habla de eso
     if (r.historias.length) { r.biblioteca = HN.aBiblioteca(r.historias, { BIB: path.join(DM, 'biblioteca'), carpetaDe, log }); for (const c of new Set(r.biblioteca.filter(x => !x.ya).map(x => x.carpeta))) indexar(c); }
     fs.writeFileSync(path.join(t.carpeta, 'historias-noticia.json'), JSON.stringify(r, null, 1));
@@ -116,10 +123,15 @@ function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarC
     const t = st.tarjetas[k]; if (!t) { await responder('Esa tarjeta ya no sirve'); return true; }
     if (dato === 'v') {
       if (t.pedido) { await responder('Ya lo pediste'); return true; }
-      t.pedido = true; guardar();
-      prepararHistorias(t, q.message.message_id).catch(e => log('TikTok: historias para graficar: ' + e.message));
+      t.pedido = true; guardar(); await responder('Va: primero busco la fuente original');
+      // 1) historias de los involucrados: si el TikTok muestra una, la noticia sale con esa fuente y no hace falta más
+      let r = null; try { r = await prepararHistorias(t, q.message.message_id); } catch (e) { log('TikTok: historias para graficar: ' + e.message); }
+      if (r && r.fuente && r.fuente.trabajo) return true;
+      // lo escribió en la historia: esa es la fuente, no hace falta buscar en el directo
+      if (r && r.fuente && r.fuente.escrito) { await pedirNoticia(t.url, q.message.message_id, `Fuente original: ${r.fuente.persona || '@' + r.fuente.usuario} lo escribió en su historia de Instagram: «${r.fuente.escrito.slice(0, 800)}». Cita esas palabras textuales; lo que cuenta el TikTok es solo contexto.`); return true; }
+      // 2) el momento en el directo del reality, si es de uno; 3) versión normal
       let b = null; try { b = await buscarClip(t, q.message.message_id, k); } catch (e) { log('TikTok: no pude buscar el clip: ' + e.message); }
-      await responder(b ? 'Busco el momento en el directo' : 'Va'); if (!b) await pedirNoticia(t.url, q.message.message_id); return true;
+      if (!b) await pedirNoticia(t.url, q.message.message_id); return true;
     }
     if (dato === 's') { if (!cancelarClip(k)) { await responder('Ya no se puede: el clip está en camino'); return true; } await responder('Va sin clip'); await pedirNoticia(t.url, q.message.message_id); return true; }
     const h = t.historias.filter(y => y.archivos.length)[Number(String(dato).slice(1))];

@@ -840,11 +840,24 @@ const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.
         vivo: pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } },
         historias: (u, dir) => new Promise(ok => { const py = FI.python(); if (!py) return ok({ ok: false, error: 'no hay Python con gallery-dl' }); execFile(py, [path.join(RAIZ, 'scripts', 'ig-historias.py'), u, dir, '12'], { timeout: 360000, windowsHide: true }, (e, out) => { try { ok(JSON.parse(String(out).trim().split('\n').pop())); } catch { ok({ ok: false, error: e ? String(e.message).slice(0, 150) : 'sin respuesta' }); } }); }),
         buscarCuenta: n => FI.buscarCuentaWeb(n),
-        pedirNoticia: (url, msg) => control.alMensaje({ message_id: msg, text: url }),
+        pedirNoticia: (url, msg, indicacion = '') => control.alMensaje({ message_id: msg, text: indicacion ? `${url}\n${indicacion}` : url }),
         // reality conocido → buscar el momento en su directo, de hora en hora hacia atrás (gestor/clipDeChisme.js)
         buscarClip: async (t, msg, k) => { let a, info = {}; try { a = JSON.parse(fs.readFileSync(path.join(t.carpeta, 'analisis.json'), 'utf8')); } catch { return null; } try { info = JSON.parse(fs.readFileSync(path.join(t.carpeta, 'video.info.json'), 'utf8')); } catch { /* sin ficha */ }
           const b = clipTT.iniciar({ a, publicado: info.timestamp, url: t.url, msg, clave: k, video: path.join(t.carpeta, 'video.mp4') }); if (b) await clipTT.tick(); return b; },
         cancelarClip: k => clipTT.cancelar(k),
+        // Fuente original: la historia que muestra el TikTok, con su audio, como cita (envivo/fuenteHistoria.js).
+        fuenteDe: async (t, todas) => {
+          const FH = require('../envivo/fuenteHistoria'), ms = await FH.buscar(path.join(t.carpeta, 'video.mp4'), todas, { log: anotar }); if (!ms.length) return null;
+          const a = leerJ(path.join(t.carpeta, 'analisis.json')) || {}, h = ms[0];
+          const tr = await require('../edl/tiemposPalabras').ejecutarWhisper(h.ruta, { modelo: process.env.WHISPER_MODELO_ENVIVO || 'large-v3-turbo', dispositivo: process.env.WHISPER_DEVICE || 'auto', vad: true, timeout: 900000 }).catch(() => ({ palabras: [] }));
+          const l = await FH.leer(h, tr, { chisme: a.chisme || '' }); anotar(`Fuente: @${h.usuario} ${l.habla ? 'habla' : 'no habla'}${l.escrito ? '; escrito: ' + l.escrito.slice(0, 80) : ''}`);
+          // escrito en pantalla (o nada que oír): se versiona normal con sus palabras textuales; la historia queda para graficar
+          if (!l.habla) return { ...h, ...l };
+          const nombre = await FH.aEnVivo(h, { DM: G.DM, pais: process.env.TIKTOK_VIGIA_PAIS || 'mexico', chisme: a.chisme || '', t: tr, texto: l.dice });
+          if (!nombre) return { ...h, ...l };
+          const r = await pedirPropio('/api/envivo-noticia', { envivo: nombre, cita: 'cita-01', persona: h.persona || '', gemelo: true, instruccion: `Versión con la fuente original: ${h.persona || '@' + h.usuario} lo dijo en su propia historia de Instagram. Contexto (de un TikTok): ${a.chisme || ''} ${a.resumen || ''}`.slice(0, 1500) });
+          return { ...h, envivo: nombre, trabajo: r.id };
+        },
         carpetaDe: nombre => { const cs = G.carpetasBiblioteca(), CO = require('../edl/clipsDeOtros'), AL = require('../edl/aliasPersonas'); const c = CO.buscarCarpeta(nombre, cs); if (c) return c; const a = AL.cargar().alias[CO.norm(nombre)]; return a && cs.includes(a.carpeta || a) ? (a.carpeta || a) : null; },
         indexar: c => { const fd = fs.openSync(path.join(G.DM, 'tiktok', 'indexar.log'), 'a'); lanzarOculto(process.execPath, ['-r', 'dotenv/config', path.join(RAIZ, 'scripts', 'biblioteca-indexar-nuevos.js'), c], { cwd: RAIZ, salida: fd, env: { ...process.env, COSTO_TRABAJO: '', COSTO_ETIQUETA: 'historias' } }); fs.closeSync(fd); } });
       clipTT = require('./clipDeChisme').crearBuscadorClip({ DM: G.DM, agenda: agendaEV, enviar: (m, c) => bot.enviar(m, c), versionarNormal: (url, msg) => control.alMensaje({ message_id: msg, text: url }),
