@@ -50,7 +50,7 @@ function bajarFotos(usuario, { salida, cuantas = 4 } = {}) {
 }
 
 // → { ruta, fuente, an } con la foto lista para personas.prepararCirculo, o null. Dependencias inyectables (pruebas).
-async function fotoDeInstagram(persona, { contexto = '', reg = null, archivo = ARCHIVO, buscar = buscarCuentaWeb, bajar = bajarFotos, analizar = null, log = () => {}, hoy = Date.now() } = {}) {
+async function fotoDeInstagram(persona, { contexto = '', reg = null, archivo = ARCHIVO, buscar = buscarCuentaWeb, bajar = bajarFotos, analizar = null, dueno = null, log = () => {}, hoy = Date.now() } = {}) {
   const k = norm(persona.nombre); if (!k) return null;
   reg = reg || cargar(archivo); const previo = reg[k];
   if (previo && previo.foto && fs.existsSync(previo.foto)) return { ruta: previo.foto, fuente: `instagram @${previo.usuario}`, an: previo.an };
@@ -63,9 +63,18 @@ async function fotoDeInstagram(persona, { contexto = '', reg = null, archivo = A
   const dirTmp = path.join(DM, 'tmp', 'ig-' + slug(persona.nombre)), r = bajar(usuario, { salida: dirTmp });
   if (!r || !r.ok) { anotar({ usuario }); log(`  ${persona.nombre}: Instagram @${usuario} no dio fotos (${(r && r.error) || 'error'})`); return null; } // se guarda la cuenta (no se vuelve a buscar) pero no la falta de foto: puede ser la sesión o un bloqueo pasajero
   if (!coincide(persona.nombre, { usuario, nombrePerfil: r.nombre })) { anotar({ usuario: null, descartada: usuario }); log(`  ${persona.nombre}: @${usuario} (${r.nombre || 's/n'}) no parece su cuenta; no se usa`); return null; }
+  // Varias fotos: el dueño de la cuenta es la cara que se REPITE (en la de Tony Aguirre salía de perfil y la cara "principal" era otra persona).
+  const fotos = (r.fotos || []).slice(0, 4);
+  if (fotos.length >= 2 && !analizar) {
+    let d = null; try { d = await (dueno || duenoEnFotos)(fotos, persona.nombre, usuario); } catch (e) { log(`  ${persona.nombre}: no pude comparar las fotos (${e.message})`); }
+    if (!d) { anotar({ usuario, foto: null }); log(`  ${persona.nombre}: @${usuario} no tiene una foto donde se sepa cuál es su cara`); return null; }
+    fs.mkdirSync(DIR, { recursive: true }); const final = path.join(DIR, `${slug(persona.nombre)}_ig.jpg`); fs.copyFileSync(d.f, final);
+    anotar({ usuario, nombrePerfil: r.nombre || '', foto: final, an: { rostro: d.an.rostro, mira: d.an.mira } });
+    return { ruta: final, fuente: `instagram @${usuario}`, an: d.an };
+  }
   analizar = analizar || require('./personas').analizarFoto;
   let mejor = null;
-  for (const f of (r.fotos || []).slice(0, 4)) {
+  for (const f of fotos) {
     const an = await analizar(f).catch(() => null);
     if (!an || an.una_persona === false || an.nitida === false || !an.rostro) continue;
     if (an.rostro.r > 0.3) an.rostro.r *= 0.85; // selfie muy pegada: igual sirve, pero se abre menos
@@ -77,4 +86,23 @@ async function fotoDeInstagram(persona, { contexto = '', reg = null, archivo = A
   return { ruta: final, fuente: `instagram @${usuario}`, an: mejor.an };
 }
 
-module.exports = { fotoDeInstagram, coincide, usuarioEnTexto, buscarCuentaWeb, bajarFotos, python, ARCHIVO };
+// ¿Cuál es la cara del dueño? La que se repite entre sus fotos. Una sola llamada con todas → { f, an: { rostro, mira } } de la foto
+// donde mejor se ve, o null si no se puede saber (mejor sin círculo que con la cara de otra persona).
+async function duenoEnFotos(fotos, nombre, usuario, { llamar = null } = {}) {
+  const g = require('../gemini'), partes = [{ text: `Estas ${fotos.length} fotos son de la cuenta de Instagram @${usuario} (${nombre}).` }];
+  for (const [i, f] of fotos.entries()) partes.push({ text: `Foto ${i + 1}:` }, ...(await g.parteMultimodal('imagen', f)));
+  const P = 'El dueño de la cuenta es la persona que más se REPITE entre estas fotos (no la más llamativa de una foto). No digas quién es: solo compara caras. Responde SOLO JSON: {"seguro":true|false,"fotos":[{"foto":n,"sale":true|false,"nitida":true|false,"de_frente":true|false,"despejada":true|false,"box_2d":[ymin,xmin,ymax,xmax],"mira":"izquierda"|"derecha"|"frente"}]}. box_2d = rectángulo ajustado a la cara DEL DUEÑO (frente a barbilla) en 0-1000. "despejada":false si algo le tapa parte de la cara (mano, dedo, objeto, texto) o está muy oscura. "seguro":false si ninguna cara se repite o no se puede saber.';
+  const r = await (llamar ? llamar(P, partes) : g.llamarJSON(P, partes, g.TAREAS.historias || g.TAREAS.etiquetaClip));
+  if (!r || !r.seguro || !Array.isArray(r.fotos)) return null;
+  const { loadImage } = require('@napi-rs/canvas');
+  let mejor = null;
+  for (const x of r.fotos) {
+    const f = fotos[Number(x.foto) - 1]; if (!f || !x.sale || x.nitida === false || !Array.isArray(x.box_2d) || x.box_2d.length !== 4) continue;
+    const img = await loadImage(fs.readFileSync(f)), [y0, x0, y1, x1] = x.box_2d.map(v => Math.max(0, Math.min(1000, Number(v)))), W = img.width, H = img.height;
+    const rostro = { cx: (x0 + x1) / 2000, cy: (y0 + y1) / 2000, r: Math.max((x1 - x0) / 1000 * W, (y1 - y0) / 1000 * H) / 2 / W }, puntos = rostro.r * (x.de_frente === false ? 0.5 : 1) * (x.despejada === false ? 0.3 : 1);
+    if (!mejor || puntos > mejor.puntos) mejor = { f, puntos, an: { rostro, mira: x.mira || 'frente', una_persona: true, nitida: true } };
+  }
+  return mejor;
+}
+
+module.exports = { fotoDeInstagram, duenoEnFotos, coincide, usuarioEnTexto, buscarCuentaWeb, bajarFotos, python, ARCHIVO };

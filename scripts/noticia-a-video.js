@@ -217,6 +217,13 @@ ${citaPedido.instruccion}
     if (citaPedido && citaPedido.momento) { const m = require('../envivo/noticiaCita').asegurarMomento(script, citaPedido); if (m.cambiado) { script = m.script; log(`  Cita coyuntural: el guion no la ubicaba; se agregó «${citaPedido.momento}»`); } }
     if (partes) { const { tr, cita } = require('../envivo/noticiaCita').datosCita(path.join(DM, 'en-vivos', path.basename(citaPedido.envivo)), citaPedido.id), q = require('../envivo/partesCita').quitarEco(script, tr.palabras.filter(p => p.s > cita.t0 - 180 && p.e < cita.t1 + 180).map(p => p.w).join(' ')); script = q.script; q.fuera.forEach(t => log(`  Frase quitada (copiaba la transcripción): «${t}»`)); }
     if (partes) { const ac = require('../envivo/partesCita').asegurarCierre(script); if (ac.cambiado) { script = ac.script; log('  Cierre ajustado: la última frase deja servido el remate'); } }
+    // Con cita: las revisiones quitan frases y el guion puede quedar corto. Voz estimada + clips tiene que pasar el minuto (mínimo para monetizar).
+    if (partes) { const DU = require('../edl/duracionEstimada'), PC = require('../envivo/partesCita'), falta = 61 - (DU.estimar(script) + PC.segundosClips(partes));
+      if (falta > 0) { const meta = contarPalabras(script) + Math.ceil(falta * 2.7) + 8; log(`Guion corto: voz + clips ≈ ${Math.round(61 - falta)} s, no llega al minuto; se pide de ${meta} palabras`);
+        let s2 = await escribir(`EL GUION ANTERIOR QUEDÓ CORTO: el video no llega al minuto. Escribe uno de AL MENOS ${meta} palabras con más DATOS de los que tienes (sin rellenar con frases vacías y sin inventar). Mismas reglas de los clips.\n\nGUION ANTERIOR:\n${script}`);
+        s2 = (await require('../revisionGuion').revisar(s2, contra)).guion; s2 = bienEscrito(PC.asegurarCierre(s2).script);
+        const p2 = pauta.problemas(s2, lectura.hechos, base, { maxPalabras: Math.round(maxPalabras * 1.3), corto });
+        if (DU.estimar(s2) > DU.estimar(script) && p2.inventados.numeros.length + p2.inventados.nombres.length === 0) { script = s2; log(`  alargado a ${contarPalabras(script)} palabras (≈ ${Math.round(DU.estimar(script) + PC.segundosClips(partes))} s con los clips)`); } else log('  el guion alargado no sirvió (inventaba o no creció): queda el anterior'); } }
     else if (citaPedido) { const ad = require('../envivo/noticiaCita').asegurarDosPuntos(script, { texto: citaPedido.texto || '' }); if (ad.cambiado) { script = ad.script; log(`  Cita: el guion no la presentaba con ':'; se agregó «así lo contó:» (${ad.motivo})`); } }
     const final = pauta.problemas(script, lectura.hechos, base, { maxPalabras, corto });
     // 3d) frases con rol y hechos para el director
