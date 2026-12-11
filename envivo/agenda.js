@@ -194,6 +194,8 @@ function crearAgenda({ DM, infoDe, lanzar, vivo, detener, alTerminar = async () 
       for (const e of episodios.slice(0, 50)) { const no = encolarPodcast({ ...e, nombre, pais: p, origen: 'a mano' }); if (no) omitidos.push(`${e.titulo || e.id}: ${no}`); else n++; }
       return { encolados: n, omitidos };
     },
+    // Esconde de la lista las que ya terminaron; su registro sigue disponible.
+    limpiarTerminadas() { let n = 0; for (const g of st.grabaciones) if (g.estado !== 'grabando' && !g.oculta) { g.oculta = true; n++; } guardar(); return n; },
     quitarDeCola(id) { st.cola = st.cola.filter(x => x.id !== id); guardar(); },
     quitarCanal(id) { st.canales = st.canales.filter(c => c.id !== id); guardar(); },
     activarCanal(id, si) { const c = st.canales.find(x => x.id === id); if (!c) throw new Error('canal desconocido'); c.activo = Boolean(si); guardar(); return c; },

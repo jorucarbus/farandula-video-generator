@@ -116,6 +116,12 @@
     <div id="evRealitys"></div>
     <div id="evLista"></div>
   </section>
+  <section id="t-cronologia" class="oculto">
+    <div class="msg">Qué pasó y cuándo, juntando citas de en vivos y podcasts, videos de TikTok vigilados, historias de Instagram guardadas y hechos de las fichas. Horas en hora de Ecuador. Lo que solo tiene día (podcasts, fichas) va sin hora.</div>
+    <div class="fila" style="flex-wrap:wrap;gap:6px;margin:8px 0"><input id="crBuscar" type="text" placeholder="Filtrar: Cintia, Paolita, mansión…" style="flex:1;min-width:220px"><select id="crDias"><option value="2">últimos 2 días</option><option value="7" selected>última semana</option><option value="30">último mes</option><option value="0">todo</option></select><label style="flex-direction:row;gap:6px;align-items:center">desde puntaje <input id="crMin" type="number" min="0" max="10" value="0" style="width:56px"></label><button class="b p" id="crVer">Ver</button></div>
+    <div class="fila" id="crFuentes" style="gap:10px;flex-wrap:wrap"></div>
+    <div id="crLista"></div>
+  </section>
   <section id="t-archivo" class="oculto">
     <div class="msg">Disco de Telegram de farándula: guarda los videos <b>ya publicados</b> (en el canal de Telegram de su canal de TikTok) y las grabaciones de en vivos <b>ya usadas</b>. Primero sube, después el disco comprueba cada pieza en el canal, y <b>recién ahí</b> borra la copia de esta PC y manda la de Drive a la papelera. Si algo falla, no se borra nada.</div>
     <div class="fila" style="margin:8px 0"><span id="aDisco" class="chip gris">Disco: …</span><button class="b" id="aEncender">Encender disco</button><button class="b" id="aApagar" title="Apágalo antes de usar login.bat">Apagar disco</button><span style="flex:1"></span><button class="b p" id="aArchivarSel">Archivar seleccionados</button><button class="b" id="aArchivarTodos">Archivar todos</button></div>
@@ -163,7 +169,7 @@ const api = async (url, cuerpo) => {
 const q = ruta => encodeURIComponent(ruta);
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch {} }, leerLS = k => { try { return localStorage.getItem(k); } catch { return null; } };
 
-const PESTANAS = [['biblioteca', 'Biblioteca'], ['descargar', 'Descargar (Selector)'], ['crear', 'Crear video'], ['videos', 'Videos listos'], ['redes', 'Redes (sesiones)'], ['papelera', 'Papelera'], ['trabajos', 'Trabajos'], ['caras', 'Caras'], ['envivos', 'En vivos y podcasts'], ['archivo', 'Archivo (Telegram)'], ['costos', 'Costos']];
+const PESTANAS = [['biblioteca', 'Biblioteca'], ['descargar', 'Descargar (Selector)'], ['crear', 'Crear video'], ['videos', 'Videos listos'], ['redes', 'Redes (sesiones)'], ['papelera', 'Papelera'], ['trabajos', 'Trabajos'], ['caras', 'Caras'], ['envivos', 'En vivos y podcasts'], ['cronologia', 'Cronología'], ['archivo', 'Archivo (Telegram)'], ['costos', 'Costos']];
 let estado = { resumen: null, actual: null, clips: [], sel: new Set(), filtro: 'todos', texto: '' };
 
 function pestana(id) {
@@ -172,7 +178,7 @@ function pestana(id) {
   guardar('pestana', id);
   if (id === 'descargar' && $('#iframeSel') && !$('#iframeSel').src) $('#iframeSel').src = 'http://127.0.0.1:8765';
   if (id === 'redes') pintarRedes();
-  if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras(); if (id === 'archivo') cargarArchivo(); if (id === 'envivos') { cargarEnVivos(), cargarRealitys(); cargarAgenda(); } if (id === 'costos') cargarCostos();
+  if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras(); if (id === 'archivo') cargarArchivo(); if (id === 'envivos') { cargarEnVivos(), cargarRealitys(); cargarAgenda(); } if (id === 'costos') cargarCostos(); if (id === 'cronologia') cargarCronologia();
 }
 PESTANAS.forEach(([k, n]) => $('#nav').append(el('button', { textContent: n, onclick: () => pestana(k) })));
 
@@ -882,11 +888,15 @@ function dialogoCita(v, c) {
 async function cargarEnVivos() {
   let l; try { l = await api('/api/envivos'); } catch (e) { $('#evLista').replaceChildren(el('div', { className: 'msg' }, e.message)); return; }
   if (!l.length) return $('#evLista').replaceChildren(el('div', { className: 'msg' }, 'Todavía no hay en vivos ni podcasts analizados.'));
-  $('#evLista').replaceChildren(...l.map(v => {
+  const escondidos = l.filter(v => v.oculto).length, verTodo = cargarEnVivos.todo, limpiables = l.filter(v => !v.oculto && (v.usado || !v.citas.length || !v.hayVideo)).length;
+  const barra = el('div', { className: 'fila', style: 'margin:10px 0;gap:8px' }, el('h3', { style: 'margin:0;flex:1' }, 'Citas de en vivos y podcasts'),
+    limpiables ? el('button', { className: 'b p', textContent: `Limpiar usados y vacíos (${limpiables})`, title: 'Esconde los ya usados, los que no dieron citas y los que ya no tienen grabación. No borra nada.', onclick: () => accionVoz('/api/envivos-limpiar', {}) }) : '',
+    escondidos ? el('button', { className: 'b', textContent: verTodo ? 'Ocultar escondidos' : `Ver escondidos (${escondidos})`, onclick: () => { cargarEnVivos.todo = !verTodo; cargarEnVivos(); } }) : '');
+  $('#evLista').replaceChildren(barra, ...l.filter(v => verTodo || !v.oculto).map(v => {
     const pod = v.tipo === 'podcast', quien = el('input', { type: 'text', value: v.nombre, placeholder: 'Quién habla', style: 'width:200px' });
     const gem = el('input', { type: 'checkbox', checked: true });
     return el('div', { className: 'panel', style: 'margin:10px 0;padding:10px' },
-      el('div', { className: 'fila' }, el('span', { className: 'chip med' }, pod ? 'podcast' : 'en vivo'), el('b', {}, v.nombre), pod && v.publicado ? el('span', { className: 'chip gris' }, 'publicado ' + v.publicado) : '', el('span', { className: 'chip gris' }, v.pais === 'mexico' ? 'México' : 'Ecuador'), v.calidad ? el('span', { className: 'chip gris' }, v.calidad.alto ? v.calidad.alto + 'p' : '') : '', v.usado ? el('span', { className: 'chip med' }, 'ya usado') : '', v.hayVideo ? '' : el('span', { className: 'chip no' }, 'grabación archivada'), v.avisoVideo ? el('span', { className: 'chip gris' }, v.avisoVideo) : '', el('span', { style: 'flex:1;opacity:.7' }, v.titulo)),
+      el('div', { className: 'fila' }, el('span', { className: 'chip med' }, pod ? 'podcast' : 'en vivo'), el('b', {}, v.nombre), pod && v.publicado ? el('span', { className: 'chip gris' }, 'publicado ' + v.publicado) : '', el('span', { className: 'chip gris' }, v.pais === 'mexico' ? 'México' : 'Ecuador'), v.calidad ? el('span', { className: 'chip gris' }, v.calidad.alto ? v.calidad.alto + 'p' : '') : '', v.usado ? el('span', { className: 'chip med' }, 'ya usado') : '', v.hayVideo ? '' : el('span', { className: 'chip no' }, 'grabación archivada'), v.avisoVideo ? el('span', { className: 'chip gris' }, v.avisoVideo) : '', el('span', { style: 'flex:1;opacity:.7' }, v.titulo), el('button', { className: 'b', style: 'font-size:12px;padding:3px 8px', textContent: v.oculto ? 'Mostrar' : 'Esconder', title: 'Solo lo saca de la lista; no borra la grabación ni las citas', onclick: () => accionVoz('/api/envivo-ocultar', { envivo: v.carpeta, si: !v.oculto }) })),
       el('div', { className: 'fila' }, pod ? '' : el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, 'Quién habla: ', quien), el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, gem, 'con gemelo')),
       pod ? panelVoces(v) : '',
       ...(v.citas.length ? v.citas.map(c => { const h = c.habla || {}, quienC = pod ? el('input', { type: 'text', value: '', placeholder: 'Quién habla (obligatorio)', style: 'width:200px' }) : quien;
@@ -940,7 +950,8 @@ async function cargarAgenda() {
   $('#agDespierta').className = 'chip ' + (a.despierta ? 'ok' : 'gris'); $('#agDespierta').textContent = a.despierta ? 'PC despierta (hay agenda)' : 'PC con su suspensión normal';
   const P = v => v === 'mexico' ? 'México' : 'Ecuador', boton = (t, f, cl = 'b') => el('button', { className: cl, textContent: t, onclick: async () => { try { await f(); } catch (e) { alert(e.message); } cargarAgenda(); } });
   const activas = a.grabaciones.filter(g => g.estado === 'grabando');
-  $('#agGrab').replaceChildren(el('h4', {}, 'Grabaciones y análisis'), ...(a.grabaciones.length ? a.grabaciones.slice(0, 8).flatMap(g => [el('div', { className: 'fila' },
+  const visibles = a.grabaciones.filter(g => g.estado === 'grabando' || !g.oculta), terminadas = visibles.filter(g => g.estado !== 'grabando').length;
+  $('#agGrab').replaceChildren(el('h4', {}, 'Grabaciones y análisis ', terminadas ? boton(`Limpiar terminadas (${terminadas})`, () => api('/api/agenda/limpiar', {})) : ''), ...(visibles.length ? visibles.slice(0, 8).flatMap(g => [el('div', { className: 'fila' },
     el('span', { className: 'chip ' + ({ grabando: 'no', listo: 'ok', 'sin citas': 'med', 'falló': 'no', cancelada: 'gris' }[g.estado] || 'gris') }, g.estado === 'grabando' ? ({ podcast: '● analizando', momento: '● trayendo', busqueda: '● buscando' }[g.tipo] || '● grabando') : g.estado),
     el('span', { style: 'flex:1' }, `${g.nombre} (${P(g.pais)}) — ${g.titulo || g.url}`), el('span', { className: 'chip gris' }, hace(g.inicio)),
     el('a', { href: '/api/agenda/log?id=' + g.id, target: '_blank', textContent: 'registro' }),
@@ -980,6 +991,28 @@ $('#moTraer').onclick = conBoton(() => api('/api/agenda/momento', { ...datosAgen
 $('#agRevisar').onclick = async ev => { ev.target.disabled = true; try { await api('/api/agenda/revisar', {}); } catch (e) { alert(e.message); } ev.target.disabled = false; cargarAgenda(); };
 
 // ---------------------------------------------------------------- costos
+// ---------------------------------------------------------------- cronología: qué pasó y cuándo
+const COLOR_FUENTE = { 'en vivo': 'no', podcast: 'med', tiktok: 'ok', 'historia IG': 'med', ficha: 'gris' };
+async function cargarCronologia() {
+  let l; try { l = await api('/api/cronologia?buscar=' + q($('#crBuscar').value.trim()) + '&dias=' + $('#crDias').value); } catch (e) { $('#crLista').replaceChildren(el('div', { className: 'msg' }, e.message)); return; }
+  const min = Number($('#crMin').value) || 0, apagadas = cargarCronologia.apagadas || (cargarCronologia.apagadas = new Set());
+  const cuenta = {}; l.forEach(e => { cuenta[e.fuente] = (cuenta[e.fuente] || 0) + 1; });
+  $('#crFuentes').replaceChildren(...Object.keys(cuenta).map(k => el('label', { style: 'flex-direction:row;gap:4px;align-items:center' }, el('input', { type: 'checkbox', checked: !apagadas.has(k), onchange: e => { e.target.checked ? apagadas.delete(k) : apagadas.add(k); cargarCronologia(); } }), el('span', { className: 'chip ' + (COLOR_FUENTE[k] || 'gris') }, `${k} (${cuenta[k]})`))));
+  l = l.filter(e => !apagadas.has(e.fuente) && (!min || e.puntaje == null || e.puntaje >= min));
+  if (!l.length) return $('#crLista').replaceChildren(el('div', { className: 'msg' }, 'Nada en ese rango.'));
+  const ec = t => new Date(t - 5 * 3600e3).toISOString(), dias = {};
+  for (const e of l) (dias[ec(e.t).slice(0, 10)] ||= []).push(e);
+  const nombreDia = d => new Date(d + 'T12:00:00Z').toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  $('#crLista').replaceChildren(...Object.entries(dias).map(([d, es]) => el('div', { className: 'panel', style: 'padding:8px 10px;margin:8px 0' }, el('h3', { style: 'margin:0 0 6px' }, nombreDia(d)),
+    ...es.map(e => el('div', { style: 'display:grid;grid-template-columns:58px 110px 1fr;gap:8px;align-items:start;padding:4px 0;border-top:1px solid #8882' },
+      el('b', { style: 'font-variant-numeric:tabular-nums' }, e.soloDia ? '—' : ec(e.t).slice(11, 16)),
+      el('div', {}, el('span', { className: 'chip ' + (COLOR_FUENTE[e.fuente] || 'gris') }, e.fuente), e.puntaje != null ? el('span', { className: 'chip ' + (e.puntaje >= 8 ? 'ok' : 'gris'), style: 'margin-left:4px' }, e.puntaje) : ''),
+      el('div', {}, el('div', {}, el('small', { style: 'opacity:.7' }, e.quien + ' · '), e.url ? el('a', { href: e.url, target: '_blank', rel: 'noreferrer', textContent: e.texto || '(sin título)' }) : el('span', {}, e.texto)),
+        e.detalle && e.detalle !== e.texto ? el('div', { style: 'opacity:.75;font-size:12px' }, e.fuente === 'en vivo' || e.fuente === 'podcast' ? '«' + e.detalle + '»' : e.detalle) : ''))))));
+}
+$('#crVer').onclick = cargarCronologia; $('#crDias').onchange = cargarCronologia; $('#crMin').onchange = cargarCronologia;
+$('#crBuscar').onkeydown = e => { if (e.key === 'Enter') cargarCronologia(); };
+
 async function cargarCostos() {
   let r; try { r = await api('/api/costos?dias=' + $('#cDias').value); } catch (e) { $('#cCostos').replaceChildren(el('div', { className: 'msg' }, e.message)); return; }
   const usd = n => '$' + Number(n).toFixed(n >= 1 ? 2 : 4);
