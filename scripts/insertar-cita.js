@@ -64,8 +64,8 @@ const tmp = path.join(RAIZ, 'data-motor', 'tmp', 'cita-' + process.pid); fs.mkdi
       subs = { ruta: await ENF.dibujarTarjetas(FFMPEG, { palabras: w, marcadas: new Set(acercamientos.map(e => e.palabra)), dura: t.dura, acento, sinTarjeta: !arg('--con-tarjeta'), salida: path.join(tmp, `subs-${k}.mov`) }), x: (1080 - ENF.ANCHO) / 2, y: 1920 - margen - ENF.ALTO + ENF.BAJO };
     }
     const suena = lufs(['-ss', String(desde), '-t', String(t.dura), '-i', p.grabacion]);
-    console.log(`${p.tipo.toUpperCase()} ${cita.id}: ${t.dura.toFixed(1)} s del ${podcast ? 'podcast' : 'en vivo'}, entra a los ${p.tc.toFixed(2)} s de la narración${p.motivo ? ` (${p.motivo})` : ''}`);
-    clips.push({ tipo: p.tipo, grabacion: path.resolve(p.grabacion), tc: p.tc, desde, dura: t.dura, ass, recorte, planos, acercamientos, subs, dim: dimV, ganancia: suena === null ? 0 : Math.max(-20, Math.min(20, nivel - suena)) });
+    console.log(`${p.tipo.toUpperCase()} ${cita.id}: ${t.dura.toFixed(1)} s (${(t.dura / PC.VELOCIDAD).toFixed(1)} s a ${PC.VELOCIDAD}×) del ${podcast ? 'podcast' : 'en vivo'}, entra a los ${p.tc.toFixed(2)} s de la narración${p.motivo ? ` (${p.motivo})` : ''}`);
+    clips.push({ tipo: p.tipo, grabacion: path.resolve(p.grabacion), tc: p.tc, desde, dura: t.dura, vel: PC.VELOCIDAD, ass, recorte, planos, acercamientos, subs, dim: dimV, ganancia: suena === null ? 0 : Math.max(-20, Math.min(20, nivel - suena)) });
   }
   if (fin === null) fin = Number(ffprobe(video, 'format=duration', null));
   const E = NC.piezasEmpalme({ componer: (x, k) => (x.planos ? ENC.filtros(x, k) : null), narrado: path.resolve(video), clips, fin, fontsdir: path.relative(tmp, path.join(RAIZ, 'assets', 'fuentes')) });
@@ -73,7 +73,7 @@ const tmp = path.join(RAIZ, 'data-motor', 'tmp', 'cita-' + process.pid); fs.mkdi
   fs.writeFileSync(path.join(tmp, 'piezas.txt'), E.piezas.map(p => `file '${p.nombre}'`).join('\n') + '\n');
   execFileSync(FFMPEG, E.unir('piezas.txt', salida), { cwd: tmp, stdio: ['ignore', 'inherit', 'inherit'], timeout: 300000, windowsHide: true });
   fs.copyFileSync(salida, video);
-  fs.writeFileSync(marca, JSON.stringify({ tam: fs.statSync(video).size, cita: cita.id, clips: clips.map(c => ({ tipo: c.tipo, tc: c.tc, dura: c.dura })), fecha: new Date().toISOString() }, null, 1));
+  fs.writeFileSync(marca, JSON.stringify({ tam: fs.statSync(video).size, cita: cita.id, clips: clips.map(c => ({ tipo: c.tipo, tc: c.tc, dura: +(c.dura / c.vel).toFixed(3), vel: c.vel })), fecha: new Date().toISOString() }, null, 1));
   // ya se usó: el archivador puede guardar la grabación en Telegram cuando la dueña lo pida
   if (!arg('--prueba')) fs.writeFileSync(path.join(dEV, 'usado.json'), JSON.stringify({ marcado: new Date().toISOString(), por: path.basename(video), cita: cita.id, persona: g.cita.persona || undefined }));
   console.log(`Cita insertada → ${path.relative(RAIZ, video)}`);

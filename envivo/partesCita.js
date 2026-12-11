@@ -175,7 +175,9 @@ function leerMarcas(texto, partes) {
 }
 
 // Palabras de narración: el total queda como un video de hoy (~75 s) y la voz ocupa al menos la mitad.
-const segundosClips = ps => ['gancho', 'contexto', 'remate'].reduce((t, k) => t + (ps[k] ? ps[k].duracion + 0.5 : 0), 0);
+// Los clips de la cita se ven a 1,1× (da ritmo; la voz conserva su tono con atempo). CITA_VELOCIDAD=1 lo apaga.
+const VELOCIDAD = Math.min(1.5, Math.max(1, Number(process.env.CITA_VELOCIDAD) || 1.1));
+const segundosClips = ps => ['gancho', 'contexto', 'remate'].reduce((t, k) => t + (ps[k] ? ps[k].duracion / VELOCIDAD + 0.5 : 0), 0);
 // Con pocos datos baja (para no rellenar con otros temas), pero el video nunca queda en menos de ~62 s.
 const palabrasNarrador = (ps, datos = Infinity) => { const c = segundosClips(ps), n = Math.min(165, Math.max(90, c * 2.65, (75 - c) * 2.65)); return Math.round(Math.max(85, (66 - c) * 2.75, Math.min(n, datos))); };
 
@@ -203,4 +205,4 @@ function asegurarCierre(script) {
   const s = F.join(' '); return { script: s, cambiado: s !== antes };
 }
 
-module.exports = { proponer, revisarGancho, videoDeParte, bajarParte, inicioPorPalabras, puntos, marcar, quitar, leerMarcas, instruccion, quitarEco, asegurarCierre, palabrasNarrador, segundosClips, PROMPT };
+module.exports = { VELOCIDAD, proponer, revisarGancho, videoDeParte, bajarParte, inicioPorPalabras, puntos, marcar, quitar, leerMarcas, instruccion, quitarEco, asegurarCierre, palabrasNarrador, segundosClips, PROMPT };

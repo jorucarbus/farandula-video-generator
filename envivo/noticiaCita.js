@@ -161,7 +161,8 @@ function assCita({ rotulo = 'EN VIVO', dura = 10, fuente = 'Outfit', rotuloY = 2
     ...(tramos || [[0, dura]]).map(([a, b]) => `Dialogue: 1,${tiempoASS(a)},${tiempoASS(b)},Rotulo,,0,0,0,,${limpiarASS(rotulo.toUpperCase())}`)].join('\n') + '\n';
 }
 
-// Varios clips (gancho, contexto, remate): narración cortada en cada `tc` y el clip en medio. clips: [{ grabacion, tc, desde, dura, ass, recorte, ganancia, subs }]
+// Varios clips (gancho, contexto, remate): narración cortada en cada `tc` y el clip en medio. clips: [{ grabacion, tc, desde, dura, ass, recorte, ganancia, subs, vel }]
+// vel > 1: el clip se acelera al FINAL de su pieza (rótulo, tarjetas y encuadre van en el tiempo de la grabación y quedan sincronizados); dura sigue siendo lo que se lee de la grabación.
 // (ass y fontsdir RELATIVOS al cwd: en Windows «C:» rompe el filtro), en orden; `fin` = dónde acaba la narración. componer(c, k) permite otro encuadre.
 // Se arma POR PIEZAS: cada tramo de narración y cada clip es un ffmpeg aparte (1-4 s cada uno) y al final solo se pegan.
 // Todo en un único comando (muchas entradas, split, overlay y concat) dejaba a ffmpeg 8 trabado para siempre en algunos videos
@@ -180,11 +181,11 @@ function piezasEmpalme({ narrado, clips, fin, fontsdir, fps = 30, componer = nul
   let t = 0;
   clips.forEach((c, k) => {
     voz(t, c.tc); t = c.tc;
-    const n = cuadros(c.dura), D = seg(n), local = s => s.replace(new RegExp(`\\[${k + 1}:([va])\\]`, 'g'), '[0:$1]');
+    const vel = c.vel > 1 ? c.vel : 1, n = cuadros(c.dura / vel), D = seg(n), local = s => s.replace(new RegExp(`\\[${k + 1}:([va])\\]`, 'g'), '[0:$1]');
     const base = (componer && componer(c, k)) || [`[${k + 1}:v]setpts=PTS-STARTPTS${c.recorte ? ',' + c.recorte : ''},split[p${k}][q${k}]`, `[p${k}]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:4,eq=brightness=-0.14[f${k}]`, `[q${k}]scale=1080:1920:force_original_aspect_ratio=decrease[e${k}]`, `[f${k}][e${k}]overlay=(W-w)/2:max(0\\,(H-h)/2-140)[b${k}]`];
     const f = [...base.map(local), ...(c.subs ? [`[b${k}][1:v]overlay=${c.subs.x}:${c.subs.y}:eof_action=pass[d${k}]`] : []),
-      `[${c.subs ? 'd' : 'b'}${k}]ass='${esc(c.ass)}':fontsdir='${esc(fontsdir)}',${v},tpad=stop_mode=clone:stop=-1[v]`,
-      `[0:a]asetpts=PTS-STARTPTS,volume=${(c.ganancia || 0).toFixed(1)}dB,alimiter=limit=0.84:level=false,${a},apad,atrim=0:${D},afade=t=in:d=0.05,afade=t=out:st=${Math.max(0, n / fps - 0.08).toFixed(3)}:d=0.08[a]`];
+      `[${c.subs ? 'd' : 'b'}${k}]ass='${esc(c.ass)}':fontsdir='${esc(fontsdir)}',${vel > 1 ? `setpts=PTS/${vel},` : ''}${v},tpad=stop_mode=clone:stop=-1[v]`,
+      `[0:a]asetpts=PTS-STARTPTS,${vel > 1 ? `atempo=${vel},` : ''}volume=${(c.ganancia || 0).toFixed(1)}dB,alimiter=limit=0.84:level=false,${a},apad,atrim=0:${D},afade=t=in:d=0.05,afade=t=out:st=${Math.max(0, n / fps - 0.08).toFixed(3)}:d=0.08[a]`];
     piezas.push({ nombre: `pieza-${piezas.length}.mkv`, args: ['-y', '-v', 'error', '-ss', String(c.desde), '-t', String(c.dura), '-i', c.grabacion, ...(c.subs ? ['-i', c.subs.ruta] : []), '-filter_complex', f.join(';'), '-map', '[v]', '-map', '[a]', ...cod(n)] });
   });
   voz(t, fin);

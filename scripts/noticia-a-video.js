@@ -181,9 +181,11 @@ const log = (...a) => console.log(...a);
     if (partes) { const n = Math.min(objUsado.max, require('../envivo/partesCita').palabrasNarrador(partes, palabrasDatos)); objUsado = { id: 'cita', min: n - 12, max: n, minAceptable: n - 25, segundos: `unos ${Math.round(n / 2.65)} segundos` }; dos = false; log(`Con los clips de la cita, la narración va de ${n - 12} a ${n} palabras`); }
     const corto = objUsado.id !== 'normal'; // (también con la cita en partes) los canales cortos eligen los datos más fuertes en vez de cubrirlos todos
     const maxPalabras = Math.round(objUsado.max * 1.15); // por encima de esto el guion es demasiado largo
+    // Gemelo: indicaciones concretas sacadas del esqueleto del guion hermano (dato de apertura, orden, pregunta, comentario, frase del clip)
+    const GEM = require('../edl/gemelos'), notaGemelo = evitar ? GEM.nota(evitar, lectura.hechos) : '';
     const escribir = async nota => {
       // lo de los clips va en el material: el campo de indicaciones se corta a 400 caracteres y se perdía la mitad
-      const material = pauta.bloqueMaterial(cronica, lectura.hechos, nota, { corto }) + (citaPedido && citaPedido.instruccion ? `
+      const material = pauta.bloqueMaterial(cronica, lectura.hechos, [nota, notaGemelo].filter(Boolean).join('\n\n'), { corto }) + (citaPedido && citaPedido.instruccion ? `
 
 === CÓMO ENTRAN LOS CLIPS ORIGINALES (OBLIGATORIO, manda sobre la estructura; no es contenido) ===
 ${citaPedido.instruccion}
@@ -225,6 +227,15 @@ ${citaPedido.instruccion}
         const p2 = pauta.problemas(s2, lectura.hechos, base, { maxPalabras: Math.round(maxPalabras * 1.3), corto });
         if (DU.estimar(s2) > DU.estimar(script) && p2.inventados.numeros.length + p2.inventados.nombres.length === 0) { script = s2; log(`  alargado a ${contarPalabras(script)} palabras (≈ ${Math.round(DU.estimar(script) + PC.segundosClips(partes))} s con los clips)`); } else log('  el guion alargado no sirvió (inventaba o no creció): queda el anterior'); } }
     else if (citaPedido) { const ad = require('../envivo/noticiaCita').asegurarDosPuntos(script, { texto: citaPedido.texto || '' }); if (ad.cambiado) { script = ad.script; log(`  Cita: el guion no la presentaba con ':'; se agregó «así lo contó:» (${ad.motivo})`); } }
+    // Gemelo: si igual se parece al del canal hermano (sin modelo: esqueleto + frases repetidas), UN reintento. Se acepta si se parece menos, no inventa y no acorta el video.
+    if (evitar && !porTexto) { const raz = GEM.parecido(script, evitar, lectura.hechos);
+      if (raz.length) { log(`Se parece al gemelo: ${raz.join('; ')}; se reescribe`);
+        let s2 = await escribir(`TU GUION SE PARECE DEMASIADO AL DEL OTRO CANAL: ${raz.join('; ')}. Reescríbelo entero para que no se parezca en nada (otro arranque, otro orden, otro comentario, otra frase antes del clip), con los mismos datos y el mismo largo.\n\nTU GUION ANTERIOR:\n${script}`);
+        s2 = (await require('../revisionGuion').revisar(s2, contra)).guion; s2 = bienEscrito(s2);
+        if (partes) s2 = require('../envivo/partesCita').asegurarCierre(s2).script; else if (citaPedido) s2 = require('../envivo/noticiaCita').asegurarDosPuntos(s2, { texto: citaPedido.texto || '' }).script;
+        const r2 = GEM.parecido(s2, evitar, lectura.hechos), p2 = pauta.problemas(s2, lectura.hechos, base, { maxPalabras: Math.round(maxPalabras * 1.3), corto }), DU = require('../edl/duracionEstimada');
+        const largoOk = !partes || DU.estimar(s2) + require('../envivo/partesCita').segundosClips(partes) >= Math.min(64, DU.estimar(script) + require('../envivo/partesCita').segundosClips(partes) - 2);
+        if (r2.length < raz.length && largoOk && p2.inventados.numeros.length + p2.inventados.nombres.length === 0) { script = s2; log(`  reescrito${r2.length ? ' (aún: ' + r2.join('; ') + ')' : ': ya no se parece'}`); } else log(`  se conserva el anterior (el nuevo ${!largoOk ? 'acortaba el video' : r2.length >= raz.length ? 'se parecía igual' : 'inventaba'})`); } }
     const final = pauta.problemas(script, lectura.hechos, base, { maxPalabras, corto });
     // 3d) frases con rol y hechos para el director
     const { guionABeats } = require('../edl/guionABeats'), b = await guionABeats(script, cronica, { hechosDados: lectura.hechos });
