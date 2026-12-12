@@ -149,12 +149,15 @@ function sinNegro(ruta, ss) {
     const fM = path.join(path.dirname(arg('--guion', path.join(DM, 'guion-reina.json'))), 'tomas-evento.json'), mo = fs.existsSync(fM) ? JSON.parse(fs.readFileSync(fM, 'utf8')) : null;
     if (mo && (mo.frases || []).length === g.beats.length && mo.frases.every((x, i) => x === g.beats[i].frase)) for (const [k, ls] of Object.entries(mo.porFrase || {})) {
       const i = Number(k); if (elecciones.has(i)) continue;
+      // dos frases del mismo momento (Mara Topic: frases 1 y 11 en su discurso): primero una toma que aún no salió; si no queda, se repite
+      const usadas = new Set([...elecciones.values()].map(e => e.id)), ok = [];
       for (const x of ls) {
         const c = leerJ(path.join(RAIZ, `${x.carpeta}.clips.json`), []).find(q => q.name === x.archivo), et = c && leerJ(path.join(RAIZ, `${x.carpeta}.etiquetas.json`), {})[c.id]; if (!et) continue;
-        const ruta = [c.ruta, path.join(DM, 'tomas', x.carpeta, x.archivo)].find(r => r && fs.existsSync(r)); if (!ruta) continue;
-        const ros = leerJ(path.join(RAIZ, `${x.carpeta}.rostros.json`), {})[c.id]; cfgClips[c.id] = { ruta, ...dimensiones(ruta), rostro: et.rostro, duracion: et.duracion, caras: ros ? ros.cuadros : null };
-        elecciones.set(i, { id: c.id, ss: 0, motivo: x.motivo || et.descripcion, nivel: 'exacta', persona: 'el evento', carpeta: x.carpeta }); console.log(`  [evento] frase ${i + 1} ← ${x.archivo} (${x.motivo || ''})`); break;
+        const ruta = [c.ruta, path.join(DM, 'tomas', x.carpeta, x.archivo)].find(r => r && fs.existsSync(r)); if (ruta) ok.push({ x, c, et, ruta });
       }
+      const el = ok.find(o => !usadas.has(o.c.id)) || ok[0]; if (!el) continue;
+      const { x, c, et, ruta } = el, ros = leerJ(path.join(RAIZ, `${x.carpeta}.rostros.json`), {})[c.id]; cfgClips[c.id] = { ruta, ...dimensiones(ruta), rostro: et.rostro, duracion: et.duracion, caras: ros ? ros.cuadros : null };
+      elecciones.set(i, { id: c.id, ss: 0, motivo: x.motivo || et.descripcion, nivel: 'exacta', persona: 'el evento', carpeta: x.carpeta }); console.log(`  [evento] frase ${i + 1} ← ${x.archivo} (${x.motivo || ''})`);
     }
   } catch (e) { console.log('momentos del evento: ' + String(e.message).slice(0, 120)); }
   // qué toma va en cada frase y de quién es (para revisar y depurar: noticias/<video>/tomas.json)
