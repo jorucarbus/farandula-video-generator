@@ -1,0 +1,77 @@
+// Tomas de paso de una persona (edl/tomasDePaso.js): busca en YouTube, TikTok e Instagram, corta los planos limpios donde SE CONFIRMA
+// su cara, los guarda en data-motor/tomas/<Carpeta>/, los sube a su carpeta de Drive (la crea si no existe) e indexa.
+// Uso: node scripts/tomas-de-paso.js --persona "Nombre Apellido" [--carpeta Nombre_Apellido] [--videos 3] [--sin-subir]
+require('dotenv').config({ quiet: true });
+const fs = require('fs'), path = require('path'), os = require('os');
+const T = require('../edl/tomasDePaso'), FI = require('../edl/fotoInstagram'), P = require('../edl/personas');
+const arg = (n, d = null) => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] : d; };
+const RAIZ = path.join(__dirname, '..'), DM = path.join(RAIZ, 'data-motor');
+const persona = arg('--persona'); if (!persona) { console.error('uso: tomas-de-paso.js --persona "Nombre"'); process.exit(1); }
+const carpeta = require('../edl/subirFamosos').nombreDeCarpeta(arg('--carpeta') || persona), MAXV = Number(arg('--videos', 3));
+const log = (...a) => console.log(...a);
+const g = require('../gemini'), llamar = (p, u) => g.llamarJSON(p, u, g.TAREAS.historias);
+const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${process.pid}-${Math.random().toString(36).slice(2)}.jpg`); try { require('child_process').execFileSync(T.FFMPEG || 'ffmpeg', ['-y', '-v', 'error', ...f, '-vf', `scale=${ancho}:-2`, '-frames:v', '1', o], { windowsHide: true, timeout: 60000 }); return fs.readFileSync(o).toString('base64'); } finally { fs.rmSync(o, { force: true }); } };
+
+(async () => {
+  // 1) cara de referencia: la aprobada; si no, la de su Instagram (la que se repite en sus fotos)
+  let ref = P.fotoAprobada(persona, carpeta), igUsuario = null;
+  const regIG = (() => { try { return JSON.parse(fs.readFileSync(path.join(DM, 'instagram-personas.json'), 'utf8'))[FI.norm ? FI.norm(persona) : T.norm(persona)] || {}; } catch { return {}; } })();
+  igUsuario = regIG.usuario || null;
+  if (!ref) { const fi = await FI.fotoDeInstagram({ nombre: persona }, { log }).catch(() => null); if (fi) ref = { ruta: fi.ruta, an: fi.an }; igUsuario = igUsuario || (() => { try { return JSON.parse(fs.readFileSync(path.join(DM, 'instagram-personas.json'), 'utf8'))[T.norm(persona)].usuario; } catch { return null; } })(); }
+  if (!ref) throw new Error(`no tengo la cara de ${persona} para confirmar que es ella (apruébala en Caras o que tenga Instagram): sin eso no guardo tomas`);
+  const r0 = ref.an && ref.an.rostro, refB64 = r0 ? b64(['-i', ref.ruta], 720) : b64(['-i', ref.ruta], 720);
+  log(`Cara de referencia: ${path.relative(RAIZ, ref.ruta)}`);
+
+  // 2) candidatos: primero lo ya registrado (su canal, su TikTok), luego búsqueda; Gemini barato elige dónde sale en cámara
+  const reg = T.deReg(persona), ttUsuario = reg.tiktok || igUsuario;
+  const cands = [...await T.deYouTube(persona, reg), ...await T.deTikTok(ttUsuario, reg)];
+  log(`Candidatos: ${cands.length} (YouTube${reg.youtube ? ' + su canal ' + reg.youtube.canal : ''}${ttUsuario ? (T.secDe(ttUsuario, reg) ? ', TikTok @' + ttUsuario : `, TikTok @${ttUsuario} sin código de perfil: escanéalo una vez en el Selector`) : ''})`);
+  const elegidos = await T.elegirVideos(persona, cands, { llamar, max: MAXV, usados: reg.usados || [] });
+  const dirTmp = path.join(DM, 'tmp', 'tomas-' + process.pid), dirSal = path.join(DM, 'tomas', carpeta); fs.mkdirSync(dirTmp, { recursive: true }); fs.mkdirSync(dirSal, { recursive: true });
+  const videos = [];
+  for (const c of elegidos) {
+    const o = path.join(dirTmp, `${c.fuente}-${c.id}.mp4`);
+    try { await T.correr(T.YTDLP || 'yt-dlp', ['-f', 'bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]/b', '--merge-output-format', 'mp4', '--no-playlist', ...(T.tramoDescarga(c.duracion) ? ['--download-sections', T.tramoDescarga(c.duracion)] : []), '--no-warnings', ...(c.fuente === 'tiktok' && fs.existsSync(T.COOKIES_TT) ? ['--cookies', T.COOKIES_TT] : []), '-o', o, c.url], { timeout: 900000 }); videos.push({ ...c, ruta: o }); log(`  bajado: ${c.fuente} «${c.titulo.slice(0, 60)}»`); }
+    catch (e) { log(`  no se pudo bajar ${c.url}: ${e.message}`); }
+  }
+  // Instagram: sus reels (si se conoce la cuenta)
+  if (igUsuario && !(reg.usados || []).includes('instagram:reels-' + new Date().toISOString().slice(0, 10))) {
+    const py = FI.python && FI.python();
+    if (py) { try { const out = await T.correr(py, [path.join(RAIZ, 'scripts', 'ig-reels.py'), igUsuario, path.join(dirTmp, 'ig'), '2'], { timeout: 700000 }); const j = JSON.parse(out.trim().split('\n').pop()); (j.videos || []).forEach(v => videos.push({ fuente: 'instagram', id: path.basename(v, '.mp4'), url: `https://www.instagram.com/${igUsuario}/`, titulo: 'reel', canal: '@' + igUsuario, ruta: v })); log(`  Instagram @${igUsuario}: ${(j.videos || []).length} reel(s)${j.ok ? '' : ' · ' + j.error}`); } catch (e) { log('  Instagram: ' + e.message); } }
+  }
+
+  // 3) planos limpios con su cara confirmada
+  const guardadas = [];
+  for (const v of videos) {
+    try {
+      const { dura, cortes } = await T.cortesDe(v.ruta), ts = T.tramos(cortes, dura); if (!ts.length) { log(`  ${v.fuente} ${v.id}: sin planos de 4 s o más`); continue; }
+      const cuadros = ts.map(t => b64(['-ss', String((t.a + t.b) / 2), '-i', v.ruta]));
+      const js = await T.juzgar(persona, refB64, cuadros, { llamar }), buenos = ts.filter((t, i) => T.sirve(js[i]));
+      log(`  ${v.fuente} «${v.titulo.slice(0, 50)}»: ${ts.length} planos, ${js.filter(j => j.es).length} con su cara, ${buenos.length} limpios`);
+      for (const t of buenos.slice(0, 6)) {
+        const f = path.join(dirSal, `toma-${v.fuente}-${v.id}-${Math.round(t.a)}.mp4`);
+        if (!fs.existsSync(f)) await T.correr('ffmpeg', ['-y', '-v', 'error', '-ss', String(t.a), '-t', String(+(t.b - t.a).toFixed(2)), '-i', v.ruta, '-vf', "scale='min(1080,iw)':-2", '-c:v', 'libx264', '-crf', '19', '-preset', 'medium', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', f], { timeout: 300000 });
+        guardadas.push(f);
+      }
+      // registro: la fuente queda anotada solo si su cara se confirmó en ese video
+      T.anotar(persona, x => {
+        x.usados = [...new Set([...(x.usados || []), v.fuente + ':' + v.id])].slice(-300);
+        if (js.some(j => j.es)) {
+          if (v.fuente === 'youtube' && v.canalUrl && T.esSuyo(v.canal, persona)) x.youtube = { canal: v.canal, url: v.canalUrl };
+          if (v.fuente === 'youtube' && v.canalUrl && !T.esSuyo(v.canal, persona)) x.dondeSale = [...new Map([...(x.dondeSale || []), { canal: v.canal, url: v.canalUrl }].map(c => [c.url, c])).values()].slice(-10);
+          if (v.fuente === 'tiktok') x.tiktok = v.canal.replace('@', '');
+          if (v.fuente === 'instagram') x.instagram = v.canal.replace('@', '');
+        }
+      });
+    } catch (e) { log(`  ${v.fuente} ${v.id}: ${e.message}`); }
+  }
+  fs.rmSync(dirTmp, { recursive: true, force: true });
+  log(`\nTomas guardadas: ${guardadas.length} en ${path.relative(RAIZ, dirSal)}`);
+  if (!guardadas.length) { log('Ninguna toma limpia con su cara confirmada.'); return; }
+  if (process.argv.includes('--sin-subir')) return;
+
+  // 4) a su carpeta de Drive (se crea si no existe) y al índice de la biblioteca
+  const drive = require('../drive'); const r = await require('../edl/subirFamosos').subirAFamosos({ carpeta, rutas: guardadas, drive, log });
+  log(`Drive: ${r.nueva ? 'carpeta NUEVA ' : ''}${r.carpeta} · ${r.subidos.length} subidas, ${r.saltados.length} ya estaban, ${r.fallos.length} fallaron`);
+  await T.correr(process.execPath, ['-r', 'dotenv/config', path.join(RAIZ, 'scripts', 'biblioteca-indexar-nuevos.js'), r.carpeta], { timeout: 3600000 }).then(() => log('Indexado: listas para usarse en los videos')).catch(e => log('Indexar: ' + e.message + ' (se indexa la próxima vez que se use la carpeta)'));
+})().catch(e => { console.error('FALLO', e.message); process.exit(1); });

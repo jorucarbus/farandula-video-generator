@@ -201,6 +201,8 @@ function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, cana
     }
     if (r && /^(📁|🎞)/.test(r.text || '')) { await decir('Eso ya no está pendiente: no se cambió nada.', contestar); return true; }
     if (/^\/(estado|pendientes|cancelar)\b/i.test(texto)) { await estado(); return true; }
+    // /tomas Nombre: tomas de paso de esa persona (YouTube, TikTok, Instagram) a su carpeta, creándola si no existe
+    { const mt = /^\/tomas(?:@\w+)?\s+(.{3,60})$/i.exec(texto); if (mt) { try { const r = await accion('/api/tomas-de-paso', { persona: mt[1].trim() }); await decir(`🎞 Busco tomas de paso de ${mt[1].trim()}: trabajo #${r.id}. Quedan en su carpeta ${r.carpeta}${r.nueva ? ' (nueva)' : ''}.`, contestar); } catch (e) { await decir('No pude: ' + corto(e.message, 300), contestar); } return true; } }
     if (/^\//.test(texto)) { await decir(AYUDA); return true; }
     if (r && !hayLink(texto)) return false; // respuesta a otra cosa (un guion viejo): no es una noticia nueva
     const p = leerPedido(texto); if (!p) { log(`Telegram: mensaje sin link reconocible (${Object.keys(m).join(', ')}): «${corto(texto, 120)}»`); await decir(`No encontré un link en tu mensaje${texto ? ` («${corto(texto, 80)}»)` : ''}.\n\n${AYUDA}`); return true; }

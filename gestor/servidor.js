@@ -97,6 +97,32 @@ app.post('/api/subir-selector', async (req, res) => {
     ok(res, { id: encolar(`Selector → Drive: ${buenas.length} video(s) a ${existe ? existe.nombre : nombre}`, pasos).id, carpeta: existe ? existe.nombre : nombre, nueva: !existe, omitidos: rutas.length - buenas.length });
   } catch (e) { mal(res, e); }
 });
+// Tomas de paso (edl/tomasDePaso.js): videos de la persona en YouTube/TikTok/Instagram → planos limpios con su cara confirmada → su carpeta (se crea si falta)
+function pedirTomas(persona, { auto = false } = {}) {
+  persona = String(persona || '').replace(/\s+/g, ' ').trim(); if (!/^[\p{L}][\p{L} .'-]{2,58}$/u.test(persona)) throw new Error('nombre inválido');
+  if (trabajos.some(t => ['en cola', 'corriendo'].includes(t.estado) && t.tomasDe === persona.toLowerCase())) throw new Error('ya estoy buscando tomas de ' + persona);
+  const SF = require('../edl/subirFamosos'), CO = require('../edl/clipsDeOtros'), existente = CO.buscarCarpeta(persona, G.carpetasBiblioteca()), carpeta = existente || SF.nombreDeCarpeta(persona);
+  const t = encolar(`Tomas de paso: ${persona}${auto ? ' (automático)' : ''}`, [{ ...node('tomas-de-paso.js', '--persona', persona, '--carpeta', carpeta), titulo: 'Buscar, cortar y guardar tomas de paso' }], { tomasDe: persona.toLowerCase() });
+  return { id: t.id, carpeta, nueva: !existente };
+}
+app.post('/api/tomas-de-paso', (req, res) => { try { ok(res, pedirTomas(req.body.persona)); } catch (e) { mal(res, e); } });
+// Automático: personas de los TikToks vigilados de las últimas 24 h sin carpeta o con menos de 5 clips. Cada persona como mucho
+// una vez por semana (registro data-motor/fuentes-personas.json) y 2 por día en total.
+function tomasAutomaticas() {
+  try {
+    const T = require('../edl/tomasDePaso'), CO = require('../edl/clipsDeOtros'), reg = T.leerReg(), hoy = new Date().toISOString().slice(0, 10), dirTT = path.join(G.DM, 'tiktok');
+    const hechasHoy = Object.values(reg).filter(x => x.intentoAuto === hoy).length; if (hechasHoy >= 2) return;
+    const personas = new Map();
+    for (const d of fs.readdirSync(dirTT, { withFileTypes: true }).filter(x => x.isDirectory())) { const a = leerJ(path.join(dirTT, d.name, 'analisis.json')); if (!a || Date.now() - Date.parse(a.creado || 0) > 864e5 || (a.puntaje || 0) < 7) continue; for (const p of a.personas || []) personas.set(T.norm(p), p); }
+    for (const [k, p] of personas) {
+      const x = reg[k] || {}; if (x.intentoAuto && Date.now() - Date.parse(x.intentoAuto) < 7 * 864e5) continue;
+      const c = CO.buscarCarpeta(p, G.carpetasBiblioteca()), n = c ? G.clipsDeBiblioteca(c).length : 0; if (n >= 5) continue;
+      T.anotar(p, y => { y.intentoAuto = hoy; }); try { const r = pedirTomas(p, { auto: true }); anotar(`Tomas de paso automáticas: ${p} (${c ? n + ' clips' : 'sin carpeta'}) → #${r.id}`); } catch (e) { anotar('Tomas automáticas: ' + e.message); }
+      if (Object.values(T.leerReg()).filter(y => y.intentoAuto === hoy).length >= 2) return;
+    }
+  } catch (e) { anotar('Tomas automáticas: ' + e.message); }
+}
+setInterval(tomasAutomaticas, 3600e3).unref(); setTimeout(tomasAutomaticas, 300e3).unref();
 app.post('/api/importar', (req, res) => { try { ok(res, G.importarDeSelector(Array.isArray(req.body.rutas) ? req.body.rutas : [], req.body.carpeta, { mover: Boolean(req.body.mover) })); } catch (e) { mal(res, e); } });
 
 // ---------------------------------------------------------------- trabajos en segundo plano (uno a la vez: comparten GPU/CPU y la rotación de clips)

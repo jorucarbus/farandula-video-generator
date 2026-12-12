@@ -1,0 +1,93 @@
+// TOMAS DE PASO (pedido de la dueña, 2026-12-11): personas nuevas o con la carpeta flaca. Se buscan videos suyos en YouTube, TikTok
+// e Instagram, se cortan los planos LIMPIOS de varios segundos (4-12 s: sin texto encima, nítidos, con ELLA en cámara, confirmada
+// contra su cara de referencia) y se guardan enteros en su carpeta (se crea si no existe). Al editar, el motor toma de ahí solo
+// los segundos que necesita (nunca más de 3: regla de uso legítimo).
+// REGISTRO (data-motor/fuentes-personas.json): dónde se la encontró (su canal de YouTube, su TikTok, su Instagram) y qué videos ya se
+// usaron. Una fuente se anota solo cuando su cara se CONFIRMÓ en ese video; la próxima vez se va directo ahí y no se repite nada.
+const fs = require('fs');
+const path = require('path');
+const { execFile } = require('child_process');
+
+const DM = process.env.DATA_MOTOR_DIR || path.join(__dirname, '..', 'data-motor');
+const F_REG = path.join(DM, 'fuentes-personas.json');
+const YTDLP = process.env.YTDLP_BIN || 'yt-dlp', FFMPEG = process.env.FFMPEG || 'ffmpeg';
+const COOKIES_TT = path.join(process.env.SELECTOR_DIR || path.join(__dirname, '..', '..', 'selector-videos'), 'datos', 'cookies_tt.txt');
+const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const correr = (bin, args, { timeout = 600000 } = {}) => new Promise((ok, ko) => execFile(bin, args, { timeout, maxBuffer: 1 << 27, windowsHide: true }, (e, out, err) => (e ? ko(new Error(String(err || e.message).trim().split('\n').pop().slice(0, 200))) : ok(String(out)))));
+
+// ---------- registro
+const leerReg = (f = F_REG) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return {}; } };
+function anotar(nombre, cambio, f = F_REG) { const r = leerReg(f), k = norm(nombre), x = r[k] || { nombre, usados: [] }; cambio(x); x.actualizado = new Date().toISOString().slice(0, 10); r[k] = x; fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f + '.tmp', JSON.stringify(r, null, 1)); fs.renameSync(f + '.tmp', f); return x; }
+const deReg = (nombre, f = F_REG) => leerReg(f)[norm(nombre)] || { nombre, usados: [] };
+// ¿El canal es de ella? Todas las palabras de su nombre (de 3+ letras) están en el nombre del canal.
+const esSuyo = (canal, nombre) => { const c = norm(canal).replace(/ /g, ''), ws = norm(nombre).split(' ').filter(w => w.length >= 3); return ws.length > 0 && ws.every(w => c.includes(w)); };
+
+// ---------- buscar candidatos: [{ fuente, id, url, titulo, canal, canalUrl }]
+async function listar(url, { cookies = null, fin = 15 } = {}) {
+  const out = await correr(YTDLP, ['--flat-playlist', '-J', '--no-warnings', '--playlist-end', String(fin), '--add-headers', 'Accept-Language:es-419,es;q=0.9', ...(cookies && fs.existsSync(cookies) ? ['--cookies', cookies] : []), url], { timeout: 180000 });
+  return (JSON.parse(out).entries || []).filter(e => e && e.id);
+}
+async function deYouTube(nombre, reg) {
+  const yt = reg.youtube;
+  const es = yt && yt.url ? await listar(yt.url.replace(/\/$/, '') + '/videos').catch(() => []) : [];
+  const q = s => listar('https://www.youtube.com/results?search_query=' + encodeURIComponent(s) + '&hl=es').catch(() => []);
+  const busqueda = [...await q(`${nombre} entrevista`), ...await q(nombre)];
+  // largos (podcasts de 1-3 h) también sirven: de esos se baja solo un tramo del medio (ver tramoDescarga)
+  return [...es, ...busqueda].filter(e => e.id.length === 11 && (!e.duration || (e.duration >= 45 && e.duration <= 3 * 3600)))
+    .map(e => ({ fuente: 'youtube', id: e.id, url: 'https://www.youtube.com/watch?v=' + e.id, titulo: e.title || '', canal: e.channel || e.uploader || '', canalUrl: e.channel_url || (e.channel_id ? 'https://www.youtube.com/channel/' + e.channel_id : ''), duracion: e.duration || 0 }));
+}
+// TikTok no deja leer un perfil por su nombre: hace falta su código interno (secUid). Sale del registro o de lo que ya escaneó el Selector.
+const secDe = (usuario, reg = {}) => { if (reg.tiktokSec) return reg.tiktokSec; try { return JSON.parse(fs.readFileSync(path.join(path.dirname(COOKIES_TT), 'tiktok_secuid.json'), 'utf8'))[String(usuario).toLowerCase()] || null; } catch { return null; } };
+async function deTikTok(usuario, reg = {}) {
+  const sec = usuario && secDe(usuario, reg); if (!sec) return [];
+  return (await listar('tiktokuser:' + sec, { cookies: COOKIES_TT, fin: 8 }).catch(() => [])).map(e => ({ fuente: 'tiktok', id: String(e.id), url: e.url || `https://www.tiktok.com/@${usuario}/video/${e.id}`, titulo: e.title || e.description || '', canal: '@' + usuario }));
+}
+
+const PROMPT_ELEGIR = `Busco videos donde una persona aparezca EN CÁMARA un buen rato (entrevista, podcast, vlog suyo, programa donde sale), para sacar tomas de ella.
+Te paso su nombre y una lista numerada (título · canal). Descarta recopilaciones de otros temas, reacciones de terceros, canciones con portada fija,
+noticieros donde solo la nombran y videos de otra persona con nombre parecido.
+Responde SOLO JSON: {"elegidos":[números, los mejores primero, máximo 4]}`;
+async function elegirVideos(nombre, cands, { llamar, max = 3, usados = [] } = {}) {
+  const libres = cands.filter((c, i) => !usados.includes(c.fuente + ':' + c.id) && cands.findIndex(x => x.id === c.id) === i).slice(0, 25);
+  if (!libres.length) return [];
+  const r = await llamar(PROMPT_ELEGIR, `PERSONA: ${nombre}\n\n${libres.map((c, i) => `${i + 1}. ${c.titulo.slice(0, 120)} · ${c.canal}`).join('\n')}`).catch(() => null);
+  return [...new Set(((r && r.elegidos) || []).map(Number))].map(i => libres[i - 1]).filter(Boolean).slice(0, max);
+}
+
+// ---------- planos: cortes de escena → tramos de 4 a 12 s (los largos se parten), repartidos por todo el video
+// porEscena: un plano largo y quieto da tomas casi iguales; se toman como mucho 2 de cada escena.
+function tramos(cortes, dura, { min = 4, max = 12, hasta = 16, porEscena = 2 } = {}) {
+  const bordes = [0, ...cortes.filter(t => t > 0.3 && t < dura - 0.3).sort((a, b) => a - b), dura], out = [];
+  for (let i = 0; i + 1 < bordes.length; i++) {
+    const a = bordes[i] + 0.3, b = bordes[i + 1] - 0.3; if (b - a < min) continue;
+    const trozos = []; for (let t = a; b - t >= min; t += max) trozos.push({ a: +t.toFixed(2), b: +Math.min(b, t + max).toFixed(2) });
+    out.push(...(trozos.length <= porEscena ? trozos : [trozos[0], trozos[Math.floor(trozos.length / 2)]]));
+  }
+  if (out.length <= hasta) return out;
+  const paso = out.length / hasta; return Array.from({ length: hasta }, (_, i) => out[Math.floor(i * paso)]);
+}
+async function cortesDe(video) {
+  const err = await new Promise(ok => execFile(FFMPEG, ['-hide_banner', '-i', video, '-vf', "scale=320:-2,select='gt(scene,0.32)',showinfo", '-an', '-f', 'null', '-'], { timeout: 900000, maxBuffer: 1 << 27, windowsHide: true }, (e, o, er) => ok(String(er))));
+  const dur = Number((/Duration: (\d+):(\d+):([\d.]+)/.exec(err) || []).slice(1).reduce((s, x, i) => s + Number(x) * [3600, 60, 1][i], 0)) || 0;
+  return { dura: dur, cortes: [...err.matchAll(/pts_time:([\d.]+)/g)].map(m => Number(m[1])) };
+}
+
+// ---------- juez: cara de referencia + un cuadro del medio de cada tramo
+const PROMPT_JUEZ = `La PRIMERA imagen es la cara de referencia de {{NOMBRE}}. Las demás son cuadros numerados (en orden) de tomas de un video.
+Para cada cuadro di si sirve como toma de paso de {{NOMBRE}}:
+- "es": true solo si {{NOMBRE}} aparece y se le ve bien la cara (misma persona que la referencia; si dudas, false).
+- "limpia": true si NO tiene texto grande encima, subtítulos quemados, marcos, logos grandes, pantallas divididas ni collage.
+- "nitida": true si no está borrosa, oscura ni pixelada.
+- "sola": true si es la persona principal del cuadro (no una más en un grupo).
+Responde SOLO JSON: {"tomas":[{"n":1,"es":true,"limpia":true,"nitida":true,"sola":true}]}`;
+async function juzgar(nombre, refB64, cuadrosB64, { llamar }) {
+  const partes = [{ text: 'Referencia:' }, { inlineData: { mimeType: 'image/jpeg', data: refB64 } }, ...cuadrosB64.flatMap((d, i) => [{ text: `Cuadro ${i + 1}:` }, { inlineData: { mimeType: 'image/jpeg', data: d } }])];
+  const r = await llamar(PROMPT_JUEZ.replace(/\{\{NOMBRE\}\}/g, nombre), partes); const ts = (r && r.tomas) || [];
+  return cuadrosB64.map((_, i) => { const t = ts.find(x => Number(x.n) === i + 1) || {}; return { es: t.es === true, limpia: t.limpia === true, nitida: t.nitida !== false, sola: t.sola !== false }; });
+}
+const sirve = j => j.es && j.limpia && j.nitida;
+
+// Video largo: se baja solo un tramo de 3 min desde el 30 % (ya pasó la presentación). → '*desde-hasta' para yt-dlp, o null.
+const tramoDescarga = d => (d > 1200 ? `*${Math.round(d * 0.3)}-${Math.round(d * 0.3) + 180}` : null);
+
+module.exports = { tramoDescarga, secDe, F_REG, COOKIES_TT, leerReg, anotar, deReg, esSuyo, listar, deYouTube, deTikTok, elegirVideos, tramos, cortesDe, juzgar, sirve, correr, norm, PROMPT_JUEZ, PROMPT_ELEGIR };
