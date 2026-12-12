@@ -218,6 +218,12 @@ async function bombear() {
       hijoActual = null;
       if (t.parar) { t.estado = 'pausado'; t.parar = false; t.log += '\n⏸ Parado por ti. «Reanudar» repite este paso; lo ya hecho (guion, voz…) se reutiliza.\n'; fallo = true; break; }
       if (code !== 0 && !p.opcional) { t.estado = 'falló'; t.log += `\n✖ terminó con código ${code}\n`; fallo = true; break; }
+      // Un paso opcional que falla no frena el video, pero NO puede pasar callado (el link del evento de Mara Topic falló y nadie se enteró)
+      if (code !== 0 && p.opcional && /tomas-de-evento/.test(p.titulo || '')) {
+        const err = ((t.log.match(/FALLO (.+)/g) || []).pop() || 'falló').replace(/^FALLO /, '').slice(0, 300), msg = `No pude sacar tomas del evento: ${err}. El video sigue con las carpetas aprobadas.`;
+        t.avisos = [...(t.avisos || []), msg].slice(-5); t.log += `\n⚠ ${msg}\n`;
+        if (botTG) botTG.enviar('sendMessage', { text: `⚠ #${t.id} · ${msg}` }).catch(() => {});
+      }
     }
     t.paso = null;
     if (t.cancelar) { descartar(t); fallo = true; }
@@ -629,7 +635,7 @@ async function distribucionDe(t, n) {
   return (t.propuestaDistribucion[n] = { episodio, nombre: n, canal: g.canal, titulo: g.titulo, protagonista: prot.carpeta, carpetas: todas.map(x => ({ carpeta: x.carpeta, nombre: x.nombre })), frases, origen });
 }
 app.get('/api/distribucion-pendiente', async (req, res) => {
-  try { const t = pendiente(req.query.id, 'distribucion'); ok(res, { id: t.id, titulo: t.titulo, videos: (await Promise.all(t.nombres.map(n => distribucionDe(t, n)))).map(v => ({ ...v, carpetas: v.carpetas.map(c => ({ ...c, letras: EP.es(c.carpeta) ? null : LETRAS.resumen(c.carpeta, (leerJ(path.join(G.DM, 'biblioteca', `${c.carpeta}.clips.json`)) || []).map(x => x.id)) })) })) }); } catch (e) { mal(res, e); }
+  try { const t = pendiente(req.query.id, 'distribucion'); ok(res, { id: t.id, titulo: t.titulo, avisos: t.avisos || [], videos: (await Promise.all(t.nombres.map(n => distribucionDe(t, n)))).map(v => ({ ...v, carpetas: v.carpetas.map(c => ({ ...c, letras: EP.es(c.carpeta) ? null : LETRAS.resumen(c.carpeta, (leerJ(path.join(G.DM, 'biblioteca', `${c.carpeta}.clips.json`)) || []).map(x => x.id)) })) })) }); } catch (e) { mal(res, e); }
 });
 // clips (opcional): { nombre: { "0": id de la toma del episodio } }
 // distribucion: { nombre: { "0": "Carpeta", "1": "Carpeta", … } } (índice de frase, desde 0)
