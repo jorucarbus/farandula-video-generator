@@ -593,7 +593,7 @@ app.post('/api/aprobar-carpetas', async (req, res) => {
     if (fEv) fEv.pasos = fEv.pasos.filter(p => !/tomas-de-evento/.test(p.titulo || ''));
     if (idEv && fEv) {
       const cs = [...new Set(escribir.flatMap(([, d]) => [d.protagonista, ...d.otras]).map(x => x.carpeta))], ns = cs.map(c => { const d = escribir.map(([, x]) => [x.protagonista, ...x.otras].find(o => o.carpeta === c)).find(Boolean); return (d && d.nombres && d.nombres[0]) || ''; });
-      fEv.pasos.push({ ...node('tomas-de-evento.js', '--url', 'https://www.youtube.com/watch?v=' + idEv, '--carpetas', cs.join(','), '--nombres', ns.join('|')), opcional: true, titulo: `tomas-de-evento: ${cs.join(', ')} desde ${idEv}` });
+      fEv.pasos.push({ ...node('tomas-de-evento.js', '--url', 'https://www.youtube.com/watch?v=' + idEv, '--carpetas', cs.join(','), '--nombres', ns.join('|'), '--guion', path.join(dirNoticia(t.nombres[0]), 'guion.json'), '--momentos-salida', path.join(dirNoticia(t.nombres[0]), 'tomas-evento.json')), opcional: true, titulo: `tomas-de-evento: ${cs.join(', ')} desde ${idEv}` });
       t.evento = 'https://www.youtube.com/watch?v=' + idEv;
     }
     for (const [f, d] of escribir) fs.writeFileSync(f, JSON.stringify(d, null, 1));

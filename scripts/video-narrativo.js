@@ -142,6 +142,21 @@ function sinNegro(ruta, ss) {
       otros.avisos.forEach(a => console.log('OTROS:', a)); await AL.sincronizar({});
     } catch (e) { console.log('sin clips de otras personas:', String(e.message).slice(0, 140)); }
   }
+  // MOMENTOS DEL EVENTO (scripts/tomas-de-evento.js con --guion): la toma que muestra lo que cuenta una frase va EN esa frase.
+  // Solo si el archivo es de este mismo guion (el gemelo tiene otras frases) y la frase no tiene ya un clip elegido.
+  try {
+    const leerJ = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+    const fM = path.join(path.dirname(arg('--guion', path.join(DM, 'guion-reina.json'))), 'tomas-evento.json'), mo = fs.existsSync(fM) ? JSON.parse(fs.readFileSync(fM, 'utf8')) : null;
+    if (mo && (mo.frases || []).length === g.beats.length && mo.frases.every((x, i) => x === g.beats[i].frase)) for (const [k, ls] of Object.entries(mo.porFrase || {})) {
+      const i = Number(k); if (elecciones.has(i)) continue;
+      for (const x of ls) {
+        const c = leerJ(path.join(RAIZ, `${x.carpeta}.clips.json`), []).find(q => q.name === x.archivo), et = c && leerJ(path.join(RAIZ, `${x.carpeta}.etiquetas.json`), {})[c.id]; if (!et) continue;
+        const ruta = [c.ruta, path.join(DM, 'tomas', x.carpeta, x.archivo)].find(r => r && fs.existsSync(r)); if (!ruta) continue;
+        const ros = leerJ(path.join(RAIZ, `${x.carpeta}.rostros.json`), {})[c.id]; cfgClips[c.id] = { ruta, ...dimensiones(ruta), rostro: et.rostro, duracion: et.duracion, caras: ros ? ros.cuadros : null };
+        elecciones.set(i, { id: c.id, ss: 0, motivo: x.motivo || et.descripcion, nivel: 'exacta', persona: 'el evento', carpeta: x.carpeta }); console.log(`  [evento] frase ${i + 1} ← ${x.archivo} (${x.motivo || ''})`); break;
+      }
+    }
+  } catch (e) { console.log('momentos del evento: ' + String(e.message).slice(0, 120)); }
   // qué toma va en cada frase y de quién es (para revisar y depurar: noticias/<video>/tomas.json)
   try { fs.writeFileSync(path.join(path.dirname(arg('--guion', path.join(DM, 'guion-reina.json'))), 'tomas.json'), JSON.stringify([...elecciones].sort((a, b) => a[0] - b[0]).map(([i, c]) => ({ frase: i + 1, clip: c.id, carpeta: c.carpeta || carpeta, persona: c.persona || null, nivel: c.nivel || 'exacta', motivo: c.motivo })), null, 1)); } catch { /* opcional */ }
   const SIN_MUNECO = process.argv.includes('--sin-muneco'); // sin personajes: tomas reales + motion graphics
