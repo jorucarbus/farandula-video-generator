@@ -80,12 +80,15 @@ Para cada cuadro di si sirve como toma de paso de {{NOMBRE}}:
 - "limpia": true si NO tiene texto grande encima, subtítulos quemados, marcos, logos grandes, pantallas divididas ni collage.
 - "nitida": true si no está borrosa, oscura ni pixelada.
 - "sola": true si es la persona principal del cuadro (no una más en un grupo).
-Responde SOLO JSON: {"tomas":[{"n":1,"es":true,"despejada":true,"limpia":true,"nitida":true,"sola":true}]}`;
+- "vertical": si el cuadro es HORIZONTAL, true solo si un recorte vertical angosto (9:16, un tercio del ancho) alrededor de su cara la muestra bien
+  (no queda cortada ni comparte el centro con otra persona). En cuadros verticales, siempre true.
+Responde SOLO JSON: {"tomas":[{"n":1,"es":true,"despejada":true,"limpia":true,"nitida":true,"sola":true,"vertical":true}]}`;
 async function juzgar(nombre, refB64, cuadrosB64, { llamar }) {
   const partes = [{ text: 'Referencia:' }, { inlineData: { mimeType: 'image/jpeg', data: refB64 } }, ...cuadrosB64.flatMap((d, i) => [{ text: `Cuadro ${i + 1}:` }, { inlineData: { mimeType: 'image/jpeg', data: d } }])];
   const r = await llamar(PROMPT_JUEZ.replace(/\{\{NOMBRE\}\}/g, nombre), partes); const ts = (r && r.tomas) || [];
-  return cuadrosB64.map((_, i) => { const t = ts.find(x => Number(x.n) === i + 1) || {}; return { es: t.es === true, despejada: t.despejada !== false, limpia: t.limpia === true, nitida: t.nitida !== false, sola: t.sola !== false }; });
+  return cuadrosB64.map((_, i) => { const t = ts.find(x => Number(x.n) === i + 1) || {}; return { es: t.es === true, despejada: t.despejada !== false, vertical: t.vertical !== false, limpia: t.limpia === true, nitida: t.nitida !== false, sola: t.sola !== false }; });
 }
-const sirve = j => j.es && j.despejada !== false && j.limpia && j.nitida;
+// Los videos del canal son verticales: un horizontal se muestra recortado a 9:16 alrededor de su cara, así que ella tiene que caber ahí.
+const sirve = j => j.es && j.despejada !== false && j.vertical !== false && j.limpia && j.nitida;
 
 module.exports = { secDe, F_REG, COOKIES_TT, leerReg, anotar, deReg, esSuyo, listar, deYouTube, deTikTok, elegirVideos, tramos, cortesDe, juzgar, sirve, correr, norm, PROMPT_JUEZ, PROMPT_ELEGIR };

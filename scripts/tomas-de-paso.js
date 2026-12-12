@@ -31,7 +31,7 @@ const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${pro
   const videos = [];
   for (const c of elegidos) {
     const o = path.join(dirTmp, `${c.fuente}-${c.id}.mp4`);
-    try { await T.correr(T.YTDLP || 'yt-dlp', ['-f', 'bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]/b', '--merge-output-format', 'mp4', '--no-playlist', '--no-warnings', ...(c.fuente === 'tiktok' && fs.existsSync(T.COOKIES_TT) ? ['--cookies', T.COOKIES_TT] : []), '-o', o, c.url], { timeout: 900000 }); videos.push({ ...c, ruta: o }); log(`  bajado: ${c.fuente} «${c.titulo.slice(0, 60)}»`); }
+    try { await T.correr(T.YTDLP || 'yt-dlp', ['-f', 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b', '--merge-output-format', 'mp4', '--no-playlist', '--no-warnings', ...(c.fuente === 'tiktok' && fs.existsSync(T.COOKIES_TT) ? ['--cookies', T.COOKIES_TT] : []), '-o', o, c.url], { timeout: 900000 }); videos.push({ ...c, ruta: o }); log(`  bajado: ${c.fuente} «${c.titulo.slice(0, 60)}»`); }
     catch (e) { log(`  no se pudo bajar ${c.url}: ${e.message}`); }
   }
   // Instagram: sus reels (si se conoce la cuenta)
@@ -50,7 +50,7 @@ const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${pro
       log(`  ${v.fuente} «${v.titulo.slice(0, 50)}»: ${ts.length} planos, ${js.filter(j => j.es).length} con su cara, ${buenos.length} limpios`);
       for (const t of buenos.slice(0, 6)) {
         const f = path.join(dirSal, `toma-${v.fuente}-${v.id}-${Math.round(t.a)}.mp4`);
-        if (!fs.existsSync(f)) await T.correr('ffmpeg', ['-y', '-v', 'error', '-ss', String(t.a), '-t', String(+(t.b - t.a).toFixed(2)), '-i', v.ruta, '-vf', "scale='min(1080,iw)':-2", '-c:v', 'libx264', '-crf', '19', '-preset', 'medium', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', f], { timeout: 300000 });
+        if (!fs.existsSync(f)) await T.correr('ffmpeg', ['-y', '-v', 'error', '-ss', String(t.a), '-t', String(+(t.b - t.a).toFixed(2)), '-i', v.ruta, '-c:v', 'libx264', '-crf', '19', '-preset', 'medium', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', f], { timeout: 300000 });
         guardadas.push(f);
       }
       // registro: la fuente queda anotada solo si su cara se confirmó en ese video
