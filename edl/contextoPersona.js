@@ -9,6 +9,11 @@ const C = require('../envivo/cronologia');
 const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const VACIAS = new Set('para pero porque como cuando donde desde hasta sobre entre tras ante contra este esta estos estas todo toda todos todas tambien ademas luego despues antes ahora mansion reality casa participantes programa'.split(' '));
 const claves = t => new Set((norm(t).match(/[a-zñ0-9]+/g) || []).filter(w => w.length >= 4 && !VACIAS.has(w)).map(w => w.slice(0, 5)));
+const { BIO } = require('./pautaGuion');
+// Un antecedente solo sirve si toca lo de hoy: comparte un tema o a otra persona de la noticia. Sin eso el guion se iba por la
+// tangente («nació en…», un pleito de otro tema). Biografía (nacimiento, estudios, edad) y fichas sueltas nunca entran.
+const GENERICAS = new Set([...claves('temporada participante participantes compañeros compañera video videos clips contenido comentarios comentó dijo dice creador creadora redes seguidores polémica polémicos intensa fuerte reality')]);
+function tocaHoy(texto, base, nombre) { const fuera = claves(nombre); return [...claves(texto)].filter(w => !fuera.has(w) && !GENERICAS.has(w) && base.has(w)).length >= 2; }
 const fecha = t => new Date(t).toLocaleDateString('es-EC', { day: 'numeric', month: 'short', timeZone: 'America/Guayaquil' }).replace('.', '');
 
 // ¿Este evento cuenta el mismo hecho que la noticia? (parte de sus palabras clave, sin contar el nombre de la persona)
@@ -27,7 +32,7 @@ function contexto(DM, personas, hoy, { dias = 21, ahora = Date.now(), max = 6, a
       const k = norm(e.texto).slice(0, 80); if (vistos.has(k)) continue; vistos.add(k);
       const de = e.fuente === 'tiktok' ? `según ${e.quien} en TikTok` : e.fuente === 'historia' ? `historia de ${e.quien}` : e.fuente === 'ficha' ? 'ficha del reality' : `${e.fuente} ${e.quien || ''}`.trim();
       if (mismoHecho(e.texto, base, nombre) || mismoHecho(`${e.texto} ${e.detalle || ''}`, base, nombre)) { if (e.fuente === 'tiktok' && lecturas.length < 4) lecturas.push(`${e.quien}: ${String(e.detalle || e.texto).slice(0, 260)}`); }
-      else if (antecedentes.length < max) antecedentes.push(`(${fecha(e.t)}, ${de}) ${String(e.texto).slice(0, 220)}`);
+      else if (antecedentes.length < max && e.fuente !== 'ficha' && !BIO.test(`${e.texto} ${e.detalle || ''}`) && tocaHoy(e.texto, base, nombre)) antecedentes.push(`(${fecha(e.t)}, ${de}) ${String(e.texto).slice(0, 220)}`);
     }
   }
   return { antecedentes, lecturas };
@@ -39,8 +44,8 @@ function bloque(ctx, { gemelo = false, persona = '' } = {}) {
   const l = [];
   if (ctx.lecturas.length) l.push(`=== CÓMO LO CONTARON LOS CREADORES (para el TONO y la mirada humana; no son datos nuevos) ===\n${ctx.lecturas.map(x => '- ' + x).join('\n')}\nTONO: cuéntalo con el tono que muestran la fuente y estos creadores. Si para ellos es broma, juego o desmadre de la casa, NO lo conviertas en humillación, castigo, abuso ni drama. Si ellos lo ven grave, puedes decirlo. No exageres más que la fuente.\n=== FIN ===`);
   if (ctx.antecedentes.length) l.push(`=== ANTECEDENTES DE ${(persona || 'LA PROTAGONISTA').toUpperCase()} (pasaron ANTES; son reales y se pueden afirmar con su fecha o como «días atrás») ===\n${ctx.antecedentes.map(x => '- ' + x).join('\n')}\n${gemelo
-    ? 'ESTE VIDEO ENTRA POR AQUÍ: abre o arma el guion conectando lo de hoy con 2 o 3 de estos antecedentes (patrón, revancha, «no es la primera vez»…). Ese es tu matiz: el otro canal cuenta solo lo de hoy.'
-    : 'Usa como mucho UNO, solo si explica lo de hoy. El centro es lo que pasó hoy.'}\nNo mezcles fechas: lo de antes es de antes.\n=== FIN ===`);
+    ? 'ESTE ES TU MATIZ: cuenta lo de hoy conectándolo con 1 o 2 de estos antecedentes (patrón, revancha, «no es la primera vez»…). El otro canal cuenta solo lo de hoy. Abre SIEMPRE con lo de hoy, nunca con un antecedente.'
+    : 'Usa como mucho UNO, solo si explica lo de hoy. El centro es lo que pasó hoy.'}\nNo mezcles fechas: lo de antes es de antes. PROHIBIDO irte por la tangente: nada de biografía (dónde nació, edad, estudios, carrera) ni antecedentes que no expliquen lo de hoy.\n=== FIN ===`);
   return l.join('\n\n');
 }
 
