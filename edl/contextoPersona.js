@@ -49,4 +49,23 @@ function bloque(ctx, { gemelo = false, persona = '' } = {}) {
   return l.join('\n\n');
 }
 
-module.exports = { contexto, bloque, mismoHecho };
+// MEMORIA POR PERSONA (memoria/base.js, embeddings locales en Ollama, gratis). contexto() solo mira 21 días y por palabras; la memoria
+// encuentra lo de MÁS ATRÁS que trata de lo mismo con otras palabras. Entra como antecedente (con fecha), con los mismos filtros:
+// nada de biografía, nada del mismo hecho de hoy, máximo 2. Sin Ollama o si tarda, no pasa nada: el guion sale como antes.
+async function conMemoria(ctx, persona, hoy, { ahora = Date.now(), base, disponible = () => require('../memoria/ollama').disponible('bge-m3'), excluir = '', timeoutMs = 90000 } = {}) {
+  if (!persona || !ctx) return { agregadas: 0 };
+  const trabajo = (async () => {
+    if (!(await disponible())) return { agregadas: 0, motivo: 'Ollama apagado' };
+    const B = base || require('../memoria/base').crearBase();
+    if (!base) { const F = require('../memoria/fuentes'), DM = path.join(__dirname, '..', 'data-motor'); await B.agregar([...F.deEnVivos(path.join(DM, 'en-vivos')), ...F.deNoticias(path.join(DM, 'noticias'))].filter(e => !excluir || (e.fuente && e.fuente.ref) !== excluir)); }
+    const textoHoy = [].concat(hoy).join(' '), cl = claves(textoHoy), corte = new Date(ahora - 3 * 864e5).toISOString().slice(0, 10);
+    const ya = new Set(ctx.antecedentes.map(a => norm(a).replace(/^\([^)]*\)\s*/, '').slice(0, 60)));
+    const rs = (await B.contexto(persona, textoHoy.slice(0, 1500), { k: 6, minimo: 0.55, hasta: corte }))
+      .filter(e => e.confirmado && !BIO.test(e.texto) && !mismoHecho(e.texto, cl, persona) && !ya.has(norm(e.texto).slice(0, 60))).slice(0, 2);
+    for (const e of rs) ctx.antecedentes.push(`(${fecha(e.fecha + 'T12:00:00Z')}, ${e.tipo === 'dijo' ? 'lo dijo en' : 'se informó en'} ${e.fuente.tipo === 'noticia' ? 'una noticia' : 'un en vivo'}) ${String(e.texto).slice(0, 220)}`);
+    return { agregadas: rs.length };
+  })();
+  return Promise.race([trabajo, new Promise(r => setTimeout(() => r({ agregadas: 0, motivo: 'la memoria tardó demasiado' }), timeoutMs).unref())]).catch(e => ({ agregadas: 0, motivo: e.message }));
+}
+
+module.exports = { contexto, conMemoria, bloque, mismoHecho };

@@ -129,8 +129,20 @@ const log = (...a) => console.log(...a);
       else { log('Separando las voces (local)…'); try { await VOC.separar(carpeta, { audio: video ? null : (wav || await audio()), tr: trans, log }); } catch (e) { log('  no se pudieron separar las voces: ' + e.message); } }
     }
     if (podcast) VOC.preparar(trans, carpeta); else if (ficha) trans.palabras = VOC.grafiasEnPalabras(trans.palabras, FICHA.grafias(ficha));
+    // PREFILTRO LOCAL (envivo/prefiltro.js, Qwen3 8B en Ollama, gratis): en vivos de 30 min o más (realitys, transmisiones largas) solo
+    // los bloques de 60 s con algo citable (umbral 6, medido en docs/informe-local-2026-12-06.md) van a Gemini. Sin Ollama, va todo como antes.
+    // PREFILTRO=0 lo apaga. Los podcasts no pasan por aquí: una entrevista es casi toda citable.
+    let transG = trans;
+    if (!podcast && process.env.PREFILTRO !== '0' && (trans.duracion || 0) >= 1800 && await require('../memoria/ollama').disponible('qwen3:8b')) {
+      try {
+        const PF = require('../envivo/prefiltro'), bs = PF.bloques(trans.palabras), t0 = Date.now(); log(`Prefiltro local: ${bs.length} bloques de 60 s…`);
+        const el = PF.elegir(await PF.puntuar(bs), { umbral: 6 }), pal = PF.palabrasEn(trans.palabras, el.tramos);
+        if (pal.length >= 20) { transG = { ...trans, palabras: pal }; log(`  queda ${Math.round(el.fraccionQueda * 100)} % del en vivo (${el.tramos.length} tramos) en ${Math.round((Date.now() - t0) / 1000)} s; el resto no va a Gemini`); }
+        else log('  el prefiltro no dejó casi nada: va todo a Gemini');
+      } catch (e) { log('  prefiltro falló (' + e.message + '): va todo a Gemini'); }
+    }
     log('Buscando citas (Gemini, solo texto)…');
-    const x = await extraerCitas(trans, { max: Number(op('max', 10)), nombre, pais, log, elenco: FICHA.paraModelo(ficha), podcast: podcast ? { invitado, titulo: info.titulo, descripcion: info.descripcion, publicado: info.publicado } : null });
+    const x = await extraerCitas(transG, { max: Number(op('max', 10)), nombre, pais, log, elenco: FICHA.paraModelo(ficha), podcast: podcast ? { invitado, titulo: info.titulo, descripcion: info.descripcion, publicado: info.publicado } : null });
     r = { fuente: trans.fuente, video: video ? path.basename(video) : null, calidad: cal, creado: new Date().toISOString(), ...x };
     if (yaCitas && yaCitas.alPaso) { r.citas = require('../envivo/alPaso').unirFinal(yaCitas.citas, x.citas, Number(op('max', 10))); log(`  ${yaCitas.citas.length} ya avisada(s) durante el directo; total ${r.citas.length}`); }
     fs.writeFileSync(podcast ? fParcial : fCitas, JSON.stringify(r, null, 2));
