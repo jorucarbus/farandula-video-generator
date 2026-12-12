@@ -46,3 +46,26 @@ test('entender: limpia la respuesta del modelo', async () => {
   assert.equal(r.chisme, 'A'); assert.deepEqual(r.personas, ['B']); assert.deepEqual(r.historias.map(h => [h.usuario, h.red]), [['b.c', 'instagram']]); assert.equal(r.puntaje, 10);
   assert.equal(TT.limpiarHandle('https://www.tiktok.com/@SoyEddyNieblas?lang=es'), 'soyeddynieblas');
 });
+
+test('pistas: tu respuesta a la tarjeta (o a un aviso que cuelga de ella) se guarda; si nombra un reality, busca en su directo', async () => {
+  const s = 1_800_000_000, clips = [];
+  const DM = fs.mkdtempSync(path.join(os.tmpdir(), 'vigia-')), env = [], pedidos = [];
+  const v = crearVigia({ DM, cuentas: ['soyeddynieblas'], ahora: () => s * 1000, listar: async () => [{ id: '9', url: 'u9', fecha: s - 60 }],
+    enviar: async (m, c) => { env.push({ m, c }); return { message_id: 100 + env.length }; },
+    lanzar: (args) => { const dir = args[args.indexOf('--carpeta') + 1]; fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'analisis.json'), JSON.stringify({ ...AN, historias: [] })); return 1; },
+    vivo: () => true, historias: async () => ({ ok: false }), pedirNoticia: async (url, msg, ind) => pedidos.push({ url, msg, ind }),
+    realityDe: t => (/mansi[oó]n vip/i.test(t) ? { nombre: 'La Mansión VIP' } : null),
+    buscarClip: async (t, msg, k) => { clips.push({ pistas: t.pistas.map(p => p.texto), msg, k }); return { reality: 'La Mansión VIP' }; } });
+  await v.tick(); await v.tick();
+  const tarjeta = 101, aviso = 500, raiz = id => (id === aviso ? tarjeta : id);
+  assert.equal(await v.alRespuesta({ message_id: 7, text: 'Hola', reply_to_message: { message_id: 999 } }, raiz), false, 'mensaje ajeno');
+  assert.equal(await v.alRespuesta({ message_id: 8, text: 'ese fragmento es del en vivo de la mansión vip', reply_to_message: { message_id: aviso } }, raiz), true);
+  assert.deepEqual(clips, [{ pistas: ['ese fragmento es del en vivo de la mansión vip'], msg: tarjeta, k: clips[0].k }]);
+  assert.match(env.at(-1).c.text, /Busco ese momento en el directo de La Mansión VIP/);
+  // pista sin reality, en otra tarjeta sin pedir: entra como indicación al versionar
+  const k = clips[0].k, t = v.estado().tarjetas[k]; t.pedido = false;
+  await v.alRespuesta({ message_id: 9, text: 'Fulano lo negó después', reply_to_message: { message_id: tarjeta } }, raiz);
+  assert.match(env.at(-1).c.text, /Anotado como pista/);
+  const v2 = await v.alBoton('t', ['t', k, 'v'], { message: { message_id: tarjeta } }, () => {});
+  assert.equal(v2, true); assert.match(clips.at(-1).pistas.join(' '), /lo negó/);
+});

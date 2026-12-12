@@ -13,7 +13,7 @@ const TT = require('../envivo/tiktok');
 const MAX_MB_TELEGRAM = 48;
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
-function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarClip = async () => null, cancelarClip = () => false, carpetaDe = () => null, indexar = () => {}, buscarCuenta = async () => null, fuenteDe = async () => null, agruparHistorias = async () => [], videoDeHistorias = async () => null, listar = TT.listar,
+function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarClip = async () => null, cancelarClip = () => false, clipActivo = () => false, realityDe = () => null, msgDe = () => null, carpetaDe = () => null, indexar = () => {}, buscarCuenta = async () => null, fuenteDe = async () => null, agruparHistorias = async () => [], videoDeHistorias = async () => null, listar = TT.listar,
   cuentas = ['soyeddynieblas', 'dayanechrissel'], cada = 40, maxA = 2, ahora = () => Date.now(), log = () => {} }) {
   const DIR = path.join(DM, 'tiktok'), F = path.join(DIR, 'vigia.json');
   fs.mkdirSync(DIR, { recursive: true });
@@ -65,10 +65,11 @@ function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarC
     const botones = { inline_keyboard: [[{ text: '🎬 Versionar', callback_data: `t:${k}:v` }], ...hs.filter(h => h.archivos.length).map((h, i) => [{ text: `📸 Ver historias de @${h.usuario}`.slice(0, 60), callback_data: `t:${k}:h${i}` }]),
       ...hs.filter(h => !h.archivos.length).map(h => [{ text: `🔗 Abrir historias de @${h.usuario}`.slice(0, 60), url: `https://www.instagram.com/stories/${h.usuario}/` }])] };
     const v = path.join(x.carpeta, a.video || 'video.mp4');
+    const anotarMsg = r => { if (r && r.message_id) { st.tarjetas[k].msg = r.message_id; guardar(); } return r; }; // para reconocer tus respuestas (pistas)
     if (fs.existsSync(v) && fs.statSync(v).size < MAX_MB_TELEGRAM * 1e6) {
-      try { return await enviar('sendVideo', { caption: texto, reply_markup: botones, supports_streaming: true, _archivo: { campo: 'video', ruta: v } }); } catch (e) { log('TikTok: no pude mandar el video: ' + e.message); }
+      try { return anotarMsg(await enviar('sendVideo', { caption: texto, reply_markup: botones, supports_streaming: true, _archivo: { campo: 'video', ruta: v } })); } catch (e) { log('TikTok: no pude mandar el video: ' + e.message); }
     }
-    return enviar('sendMessage', { text: texto + '\n\n' + x.url, reply_markup: botones });
+    return anotarMsg(await enviar('sendMessage', { text: texto + '\n\n' + x.url, reply_markup: botones }));
   }
 
   async function revisarCola() {
@@ -128,10 +129,10 @@ function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarC
       let r = null; try { r = await prepararHistorias(t, q.message.message_id); } catch (e) { log('TikTok: historias para graficar: ' + e.message); }
       if (r && r.fuente && r.fuente.trabajo) return true;
       // lo escribió en la historia: esa es la fuente, no hace falta buscar en el directo
-      if (r && r.fuente && r.fuente.escrito) { await pedirNoticia(t.url, q.message.message_id, `Fuente original: ${r.fuente.persona || '@' + r.fuente.usuario} lo escribió en su historia de Instagram: «${r.fuente.escrito.slice(0, 800)}». Cita esas palabras textuales; lo que cuenta el TikTok es solo contexto.`); return true; }
+      if (r && r.fuente && r.fuente.escrito) { await pedirNoticia(t.url, q.message.message_id, `${pistasDe(t)}${pistasDe(t) ? ' ' : ''}Fuente original: ${r.fuente.persona || '@' + r.fuente.usuario} lo escribió en su historia de Instagram: «${r.fuente.escrito.slice(0, 800)}». Cita esas palabras textuales; lo que cuenta el TikTok es solo contexto.`); return true; }
       // 2) el momento en el directo del reality, si es de uno; 3) versión normal
       let b = null; try { b = await buscarClip(t, q.message.message_id, k); } catch (e) { log('TikTok: no pude buscar el clip: ' + e.message); }
-      if (!b) await pedirNoticia(t.url, q.message.message_id); return true;
+      if (!b) await pedirNoticia(t.url, q.message.message_id, pistasDe(t)); return true;
     }
     // grupo de historias (mismo tema) → un video con todas (envivo/grupoHistorias.js)
     if (/^g\d+$/.test(dato)) {
@@ -161,7 +162,29 @@ function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarC
     return true;
   }
 
-  return { tick, alBoton, prepararHistorias, estado: () => st };
+  // PISTAS (pedido de la dueña, 2026-12-12): lo que respondes a una tarjeta o a cualquier aviso que cuelga de ella («ese fragmento es del
+  // en vivo de La Mansión VIP») queda guardado con ese TikTok y se usa: si nombra un reality que la superapp conoce, se busca el momento
+  // en su directo; si no, entra como indicación al versionar. raiz(id) sube por el hilo de respuestas hasta la tarjeta.
+  function pistasDe(t) { const ps = (t.pistas || []).map(p => p.texto); return ps.length ? `Pistas de la dueña sobre este chisme (son ciertas, úsalas): ${ps.join(' / ')}.` : ''; }
+  async function alRespuesta(m, raiz = id => id) {
+    const r = m.reply_to_message, texto = String(m.text || '').trim(); if (!r || !texto || /^\//.test(texto) || /https?:\/\//.test(texto)) return false;
+    const ids = new Set([r.message_id, raiz(r.message_id)]), k = Object.keys(st.tarjetas).find(x => ids.has(st.tarjetas[x].msg || msgDe(x))); if (!k) return false; // msgDe: tarjetas de antes de guardar su mensaje
+    const t = st.tarjetas[k], contestar = { reply_to_message_id: m.message_id };
+    t.pistas = [...(t.pistas || []), { texto: texto.slice(0, 500), fecha: new Date(ahora()).toISOString() }].slice(-8); guardar();
+    try { fs.writeFileSync(path.join(t.carpeta, 'pistas.json'), JSON.stringify(t.pistas, null, 1)); } catch { /* la carpeta pudo borrarse */ }
+    const rea = realityDe(texto);
+    if (rea && rea.sinDirecto) { await enviar('sendMessage', { ...contestar, text: `📝 Anotado. Reconozco ${rea.nombre}, pero no tengo su directo en la agenda: agrégalo en «En vivos» (vigilar canal) y vuelve a responder.` }); return true; }
+    if (rea) {
+      if (clipActivo(k)) { await enviar('sendMessage', { ...contestar, text: `📝 Anotado. Ya estoy buscando ese momento en el directo de ${rea.nombre}.` }); return true; }
+      let b = null; try { b = await buscarClip(t, t.msg || r.message_id, k); } catch (e) { log('TikTok: pista: no pude buscar el clip: ' + e.message); }
+      if (b) { t.pedido = true; guardar(); await enviar('sendMessage', { ...contestar, text: `🔎 Anotado. Busco ese momento en el directo de ${b.reality}, de hora en hora hacia atrás desde que se subió el TikTok (con la huella de audio). Si aparece, te llegan las citas; si no, lo versiono normal con tu pista.` }); return true; }
+      await enviar('sendMessage', { ...contestar, text: `📝 Anotado, pero no puedo buscar en el directo de ${rea.nombre}: el TikTok es de hace más de 4 días y medio (YouTube ya no guarda ese tramo). Al versionar va como indicación.` }); return true;
+    }
+    await enviar('sendMessage', { ...contestar, text: t.pedido ? '📝 Anotado como pista de este chisme. Ya estaba pedido: si quieres que la use, vuelve a mandar el link del TikTok con tu indicación.' : '📝 Anotado como pista: la uso cuando toques «🎬 Versionar».' });
+    return true;
+  }
+
+  return { tick, alBoton, alRespuesta, prepararHistorias, estado: () => st };
 }
 
 module.exports = { crearVigia };

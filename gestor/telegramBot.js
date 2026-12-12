@@ -48,9 +48,14 @@ function resultadoDesdeEstado(t) {
 // alBoton(op, partes, q, responder): botones que no son del guion (p. ej. las tarjetas de citas de un en vivo). Devuelve true si lo atendió.
 function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => {}, estadoArchivo = null, llamar = null, log = () => {}, alBoton = null, alMensaje = null }) {
   const tg = llamar || llamadaReal(token), CHAT = String(chat);
-  let offset = 0;
-  if (estadoArchivo) { try { offset = JSON.parse(fs.readFileSync(estadoArchivo, 'utf8')).offset || 0; } catch { /* primera vez */ } }
-  const guardarOffset = () => { if (estadoArchivo) try { fs.writeFileSync(estadoArchivo, JSON.stringify({ offset })); } catch { /* sin estado */ } };
+  let offset = 0, hilos = {};
+  if (estadoArchivo) { try { const e = JSON.parse(fs.readFileSync(estadoArchivo, 'utf8')); offset = e.offset || 0; hilos = e.hilos || {}; } catch { /* primera vez */ } }
+  const guardarOffset = () => { if (estadoArchivo) try { fs.writeFileSync(estadoArchivo, JSON.stringify({ offset, hilos })); } catch { /* sin estado */ } };
+  // HILOS: mensaje → mensaje al que responde. Telegram solo dice a qué mensaje respondes, no a cuál respondía ese; con esto se llega
+  // a la tarjeta de origen (p. ej. respondes al aviso «no encontré el momento» y se sabe de qué TikTok hablas).
+  const anotarHilo = (id, padre) => { if (!id || !padre) return; hilos[id] = padre; const ks = Object.keys(hilos); if (ks.length > 1500) for (const k of ks.slice(0, ks.length - 1500)) delete hilos[k]; guardarOffset(); };
+  const raiz = id => { let x = id; for (let i = 0; i < 12 && hilos[x]; i++) x = hilos[x]; return x; };
+  const enviar = async (m, c) => { const r = await tg(m, { chat_id: CHAT, ...c }); if (c && c.reply_to_message_id && r && r.message_id) anotarHilo(r.message_id, c.reply_to_message_id); return r; };
 
   async function cerrar(t, resultado) {
     const s = t.tg; if (!s || !s.mensajes) return;
@@ -119,7 +124,7 @@ function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => 
       return;
     }
     const m = u.message; if (!m || String(m.chat && m.chat.id) !== CHAT) return;
-    const r = m.reply_to_message;
+    const r = m.reply_to_message; if (r) anotarHilo(m.message_id, r.message_id);
     const td = r && trabajos.find(x => x.tg && x.tg.dirigir && x.tg.dirigir[r.message_id]);
     if (td) {
       const decir = text => tg('sendMessage', { chat_id: CHAT, reply_to_message_id: m.message_id, text }), texto = String(m.text || '').trim();
@@ -156,7 +161,7 @@ function crearBot({ token, chat, trabajos, leerGuiones, accion, guardar = () => 
       } catch (e) { log(e.message); await new Promise(r => setTimeout(r, espera)); espera = Math.min(espera * 2, 60000); }
     }
   }
-  return { revisar, atender, bucle, enviar: (m, c) => tg(m, { chat_id: CHAT, ...c }), parar: () => { vivo = false; } };
+  return { revisar, atender, bucle, enviar, raiz, parar: () => { vivo = false; } };
 }
 
 module.exports = { crearBot, textoGuion, resultadoDesdeEstado, esperandoGuion };

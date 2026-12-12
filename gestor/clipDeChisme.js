@@ -42,14 +42,14 @@ function crearBuscadorClip({ DM, agenda, enviar, versionarNormal, hacerNoticia =
   // a: { chisme, resumen, personas, titulo }, publicado: s epoch del TikTok, url del TikTok, msg: tarjeta a la que se responde.
   // → la búsqueda creada, o null si no aplica (entonces se versiona normal).
   function iniciar({ a, publicado, url, msg, clave, video = null }) {
-    const texto = [a.titulo, a.chisme, a.resumen, ...(a.personas || [])].join(' ');
+    const texto = [a.titulo, a.chisme, a.resumen, ...(a.personas || []), a.pista].join(' '); // pista: lo que la dueña respondió («es del en vivo de La Mansión VIP»)
     const ficha = realityDe(texto, FICHA.leerTodas(DM)); if (!ficha) return null;
     const directo = directoDe(ficha, (agenda.estado().canales || [])); if (!directo) return null;
     const fin = Math.min(ahora(), (publicado || ahora() / 1000) * 1000) - margenMin * 60000;
     if (ahora() - fin > 4.5 * 864e5) return null; // YouTube ya no guarda ese tramo
     const id = clave || crypto.randomBytes(3).toString('hex');
     const b = { id, reality: ficha.nombre, pais: ficha.pais === 'mexico' ? 'mexico' : 'ecuador', directo, url, msg, tema: String(a.chisme || '').slice(0, 200),
-      instruccion: `Versión de este chisme (de un TikTok): ${a.chisme}. ${a.resumen || ''}`.slice(0, 1500), fin, hora: 0, mejor: null, estado: 'esperando', creado: ahora(), ...(video ? { huella: video } : {}) };
+      instruccion: `Versión de este chisme (de un TikTok): ${a.chisme}. ${a.resumen || ''}${a.pista ? ` Pista de la dueña: ${a.pista}` : ''}`.slice(0, 1500), fin, hora: 0, mejor: null, estado: 'esperando', creado: ahora(), ...(video ? { huella: video } : {}) };
     st.busquedas[id] = b; guardar(); return b;
   }
 
@@ -113,7 +113,8 @@ function crearBuscadorClip({ DM, agenda, enviar, versionarNormal, hacerNoticia =
 
   function cancelar(id) { const b = st.busquedas[id]; if (!b || ['listo', 'bajando', 'cancelado'].includes(b.estado)) return false; b.estado = 'cancelado'; guardar(); return true; }
 
-  return { iniciar, tick, alTerminar, cancelar, estado: () => st };
+  const activa = id => { const b = st.busquedas[id]; return Boolean(b && ['esperando', 'buscando', 'bajando'].includes(b.estado)); };
+  return { iniciar, tick, alTerminar, cancelar, activa, estado: () => st };
 }
 
 module.exports = { crearBuscadorClip, realityDe, directoDe, horaLocal };
