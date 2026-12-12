@@ -856,6 +856,22 @@ const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.
         buscarClip: async (t, msg, k) => { let a, info = {}; try { a = JSON.parse(fs.readFileSync(path.join(t.carpeta, 'analisis.json'), 'utf8')); } catch { return null; } try { info = JSON.parse(fs.readFileSync(path.join(t.carpeta, 'video.info.json'), 'utf8')); } catch { /* sin ficha */ }
           const b = clipTT.iniciar({ a, publicado: info.timestamp, url: t.url, msg, clave: k, video: path.join(t.carpeta, 'video.mp4') }); if (b) await clipTT.tick(); return b; },
         cancelarClip: k => clipTT.cancelar(k),
+        // Historias de una cuenta → leídas y agrupadas por tema (envivo/grupoHistorias.js); cada grupo guarda lo leído para hacer el video.
+        agruparHistorias: async hs => { const GH = require('../envivo/grupoHistorias'), wh = r => require('../edl/tiemposPalabras').ejecutarWhisper(r, { modelo: process.env.WHISPER_MODELO_ENVIVO || 'large-v3-turbo', dispositivo: process.env.WHISPER_DEVICE || 'auto', vad: true, timeout: 900000 });
+          const ls = await GH.leer(hs, { transcribir: wh, log: anotar }), gs = await GH.agrupar(ls); anotar(`Historias: ${ls.length} leída(s), ${gs.length} tema(s)`);
+          return gs.map(g => ({ tema: g.tema, historias: g.historias.map(i => ({ ruta: ls[i].ruta, usuario: ls[i].usuario, persona: ls[i].persona, habla: ls[i].habla, dice: ls[i].dice, escrito: ls[i].escrito, resumen: ls[i].resumen })) })); },
+        // Un grupo → video. Si alguien habla: sus historias pegadas = «en vivo» con cita y audio original; si no: noticia desde el texto literal.
+        // Las historias quedan en la carpeta de la persona en la biblioteca (para futuras ediciones).
+        videoDeHistorias: async (g, msg) => { const GH = require('../envivo/grupoHistorias'), FH = require('../envivo/fuenteHistoria'), h0 = g.historias[0], persona = h0.persona || '@' + h0.usuario, p = GH.plan(g.historias, persona);
+          try { const HN = require('../envivo/historiasNoticia'), cd = n => { const cs = G.carpetasBiblioteca(), CO = require('../edl/clipsDeOtros'); return CO.buscarCarpeta(n, cs); }; HN.aBiblioteca(g.historias.map(h => ({ ...h, tipo: /\.(mp4|mov|webm)$/i.test(h.ruta) ? 'video' : 'foto', que: h.resumen || g.tema })), { BIB: path.join(G.DM, 'biblioteca'), carpetaDe: cd, log: anotar }); } catch (e) { anotar('Historias: no pude guardarlas en la biblioteca: ' + e.message); }
+          if (p.tipo === 'texto') { await control.alMensaje({ message_id: msg, text: `${g.tema}\n\n${p.texto}` }); return { texto: true }; }
+          const b = path.basename(p.hablan[0].ruta).replace(/\.[^.]+$/, ''), pegado = GH.pegar(p.hablan, path.join(G.DM, 'tmp', `${b}-g${p.hablan.length}.mp4`));
+          const tr = await require('../edl/tiemposPalabras').ejecutarWhisper(pegado, { modelo: process.env.WHISPER_MODELO_ENVIVO || 'large-v3-turbo', dispositivo: process.env.WHISPER_DEVICE || 'auto', vad: true, timeout: 900000 });
+          const nombre = await FH.aEnVivo({ ruta: pegado, usuario: h0.usuario, persona: h0.persona }, { DM: G.DM, pais: process.env.TIKTOK_VIGIA_PAIS || 'mexico', chisme: g.tema, t: tr, texto: p.dice });
+          if (pegado !== p.hablan[0].ruta) fs.rmSync(pegado, { force: true });
+          if (!nombre) { await control.alMensaje({ message_id: msg, text: `${g.tema}\n\n${p.indicacion}` }); return { texto: true }; }
+          const r = await pedirPropio('/api/envivo-noticia', { envivo: nombre, cita: 'cita-01', persona: h0.persona || '', gemelo: true, instruccion: `Tema: ${g.tema}. Versión con la fuente original: ${persona} lo contó en sus historias de Instagram.\n${p.indicacion}`.slice(0, 1800) });
+          return { envivo: nombre, trabajo: r.id }; },
         // Fuente original: la historia que muestra el TikTok, con su audio, como cita (envivo/fuenteHistoria.js).
         fuenteDe: async (t, todas) => {
           const FH = require('../envivo/fuenteHistoria'), ms = await FH.buscar(path.join(t.carpeta, 'video.mp4'), todas, { log: anotar }); if (!ms.length) return null;

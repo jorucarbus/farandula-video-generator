@@ -13,7 +13,7 @@ const TT = require('../envivo/tiktok');
 const MAX_MB_TELEGRAM = 48;
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
-function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarClip = async () => null, cancelarClip = () => false, carpetaDe = () => null, indexar = () => {}, buscarCuenta = async () => null, fuenteDe = async () => null, listar = TT.listar,
+function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarClip = async () => null, cancelarClip = () => false, carpetaDe = () => null, indexar = () => {}, buscarCuenta = async () => null, fuenteDe = async () => null, agruparHistorias = async () => [], videoDeHistorias = async () => null, listar = TT.listar,
   cuentas = ['soyeddynieblas', 'dayanechrissel'], cada = 40, maxA = 2, ahora = () => Date.now(), log = () => {} }) {
   const DIR = path.join(DM, 'tiktok'), F = path.join(DIR, 'vigia.json');
   fs.mkdirSync(DIR, { recursive: true });
@@ -133,6 +133,15 @@ function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarC
       let b = null; try { b = await buscarClip(t, q.message.message_id, k); } catch (e) { log('TikTok: no pude buscar el clip: ' + e.message); }
       if (!b) await pedirNoticia(t.url, q.message.message_id); return true;
     }
+    // grupo de historias (mismo tema) → un video con todas (envivo/grupoHistorias.js)
+    if (/^g\d+$/.test(dato)) {
+      const g = (t.grupos || [])[Number(dato.slice(1))]; if (!g) { await responder('Ese grupo ya no está'); return true; }
+      if (g.pedido) { await responder('Ya lo pediste'); return true; }
+      g.pedido = true; guardar(); await responder('Va: armo el video con esas historias');
+      try { const r = await videoDeHistorias(g, q.message.message_id); if (r && r.trabajo) await enviar('sendMessage', { reply_to_message_id: q.message.message_id, text: `🎬 «${g.tema}»: alguien habla en las historias, sale con su audio original. Trabajo #${r.trabajo}; el guion te llega para aprobar.` }); }
+      catch (e) { g.pedido = false; guardar(); await enviar('sendMessage', { reply_to_message_id: q.message.message_id, text: '⚠ No pude armar el video de esas historias: ' + String(e.message).slice(0, 200) }).catch(() => {}); }
+      return true;
+    }
     if (dato === 's') { if (!cancelarClip(k)) { await responder('Ya no se puede: el clip está en camino'); return true; } await responder('Va sin clip'); await pedirNoticia(t.url, q.message.message_id); return true; }
     const h = t.historias.filter(y => y.archivos.length)[Number(String(dato).slice(1))];
     if (!h) { await responder('No encuentro esas historias'); return true; }
@@ -141,6 +150,14 @@ function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarC
       if (!fs.existsSync(f)) continue; const video = /\.(mp4|mov|webm)$/i.test(f);
       try { await enviar(video ? 'sendVideo' : 'sendPhoto', { caption: `@${h.usuario}`, reply_to_message_id: q.message.message_id, _archivo: { campo: video ? 'video' : 'photo', ruta: f } }); } catch (e) { log('TikTok: no pude mandar una historia: ' + e.message); }
     }
+    // no se quedan como anécdota: se leen, se juntan por tema y cada grupo trae su botón para hacer el video
+    try {
+      const gs = await agruparHistorias(h.archivos.filter(f => fs.existsSync(f)).map(ruta => ({ ruta, usuario: h.usuario, persona: h.persona })));
+      if (gs.length) { const base = (t.grupos || []).length; t.grupos = [...(t.grupos || []), ...gs]; guardar();
+        await enviar('sendMessage', { reply_to_message_id: q.message.message_id, text: `🧩 Las historias de @${h.usuario} tratan ${gs.length} tema(s):\n` + gs.map(g => `• ${g.tema} (${g.historias.length} historia${g.historias.length > 1 ? 's' : ''}${g.historias.some(x => x.habla) ? ', habla' : ''})`).join('\n'),
+          reply_markup: { inline_keyboard: gs.map((g, i) => [{ text: `🎬 Video: ${g.tema}`.slice(0, 60), callback_data: `t:${k}:g${base + i}` }]) } });
+      } else await enviar('sendMessage', { reply_to_message_id: q.message.message_id, text: `Ninguna historia de @${h.usuario} tiene chisme para un video.` });
+    } catch (e) { log('TikTok: no pude agrupar las historias: ' + e.message); }
     return true;
   }
 

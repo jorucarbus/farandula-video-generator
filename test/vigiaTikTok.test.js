@@ -31,7 +31,7 @@ test('tarjeta: resumen, historias guardadas al toque, Versionar pide la noticia 
   const filas = t.c.reply_markup.inline_keyboard.flat(); assert.equal(filas[0].text, '🎬 Versionar'); assert.match(filas[1].text, /@cuentaweb/);
   const k = filas[0].callback_data.split(':')[1], q = { message: { message_id: 50 } }, r = [];
   assert.equal(await a.v.alBoton('t', ['t', k, 'v'], q, x => r.push(x)), true); assert.deepEqual(a.pedidos, [{ url: 'https://www.tiktok.com/@soyeddynieblas/video/9', msg: 50 }]);
-  await a.v.alBoton('t', ['t', k, 'h0'], q, x => r.push(x)); assert.equal(a.env.at(-1).m, 'sendPhoto');
+  await a.v.alBoton('t', ['t', k, 'h0'], q, x => r.push(x)); assert.equal(a.env.at(-2).m, 'sendPhoto'); assert.match(a.env.at(-1).c.text, /Ninguna historia de @cuentaweb tiene chisme/); // sin grupos: lo dice
   assert.equal(await a.v.alBoton('n', ['n', k], q, () => {}), false, 'otros botones no son suyos');
 });
 
