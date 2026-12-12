@@ -154,6 +154,8 @@ const log = (...a) => console.log(...a);
     // 3a-ter) contexto del protagonista (cronología en disco: antecedentes + cómo lo contaron los creadores). El gemelo entra por los antecedentes.
     const CP = require('../edl/contextoPersona'), protas = [citaPedido && citaPedido.persona, ...(lectura.acta.personas || [])].filter(Boolean);
     if (!lectura.contextoPersona) { try { lectura.contextoPersona = CP.contexto(DM, [...new Set(protas)], [lectura.temaCita && lectura.temaCita.tema, ...((lectura.temaCita || {}).datos || []), instruccionUsuario, lectura.acta.hechos].filter(Boolean)); fs.writeFileSync(path.join(dir, 'lectura.json'), JSON.stringify(lectura, null, 1)); } catch (e) { lectura.contextoPersona = { antecedentes: [], lecturas: [] }; log('Contexto del protagonista: no se pudo (' + String(e.message).slice(0, 80) + ')'); } }
+    // Lo que dice la gente: si la fuente no trajo comentarios (TikTok/Instagram no los dan), los del mismo hecho en YouTube (envivo/comentarios.js)
+    if (!(lectura.comentarios || []).length && !lectura.comentariosTema) { try { lectura.comentariosTema = await require('../envivo/comentarios').deTema([lectura.temaCita && lectura.temaCita.tema, lectura.cronica && lectura.cronica.titulo, instruccionUsuario].filter(Boolean).join('. ').slice(0, 600), [...new Set(protas)], { donde: (lectura.temaCita || {}).donde || '', log }); } catch (e) { lectura.comentariosTema = []; log('Comentarios del tema: no se pudo (' + String(e.message).slice(0, 80) + ')'); } fs.writeFileSync(path.join(dir, 'lectura.json'), JSON.stringify(lectura, null, 1)); }
     const ctxP = lectura.contextoPersona; if (ctxP.antecedentes.length || ctxP.lecturas.length) log(`Contexto de ${protas[0] || 'la protagonista'}: ${ctxP.antecedentes.length} antecedente(s), ${ctxP.lecturas.length} lectura(s) de creadores`);
     // 3a-bis) contexto de internet (solo si se pidió): hechos con fuente citada; los sensibles quedan apartados para decisión humana (no entran al guion)
     if ((pedido.web || bandera('--web')) && !lectura.contextoWeb) {
@@ -190,7 +192,7 @@ const log = (...a) => console.log(...a);
     const GEM = require('../edl/gemelos'), notaGemelo = evitar ? GEM.nota(evitar, lectura.hechos) : '';
     const escribir = async nota => {
       // lo de los clips va en el material: el campo de indicaciones se corta a 400 caracteres y se perdía la mitad
-      const material = pauta.bloqueMaterial(cronica, lectura.hechos, [nota, notaGemelo].filter(Boolean).join('\n\n'), { corto }) + (ctxP.antecedentes.length || ctxP.lecturas.length ? '\n\n' + CP.bloque(ctxP, { gemelo: Boolean(desde), persona: protas[0] }) : '') + (citaPedido && citaPedido.instruccion ? `
+      const material = pauta.bloqueMaterial(cronica, lectura.hechos, [nota, notaGemelo].filter(Boolean).join('\n\n'), { corto }) + (ctxP.antecedentes.length || ctxP.lecturas.length ? '\n\n' + CP.bloque(ctxP, { gemelo: Boolean(desde), persona: protas[0] }) : '') + ((lectura.comentariosTema || []).length ? '\n\n=== ' + require('../envivo/comentarios').paraGuion(lectura.comentariosTema).replace('en la fuente', 'en YouTube sobre este mismo hecho') + '\n=== FIN ===' : '') + (citaPedido && citaPedido.instruccion ? `
 
 === CÓMO ENTRAN LOS CLIPS ORIGINALES (OBLIGATORIO, manda sobre la estructura; no es contenido) ===
 ${citaPedido.instruccion}
