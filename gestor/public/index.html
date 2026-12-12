@@ -90,6 +90,23 @@
   <section id="t-papelera" class="oculto"><div class="msg">Nada se borra de verdad: aquí puedes restaurar lo que mandaste a la papelera (<code>data-motor/papelera</code>).</div><div class="grid" id="gridPapelera"></div></section>
   <section id="t-trabajos" class="oculto"><div id="listaTrabajos"></div></section>
   <section id="t-caras" class="oculto"><div class="msg">La cara de cada persona se aprueba UNA vez: se usa en los círculos, la protagonista, las portadas y las miniaturas de YouTube. Sin cara aprobada no sale su foto de la carpeta (las carpetas mezclan a otras personas). «Ninguna es» = esa persona va sin foto.</div><div class="fila" style="margin:8px 0"><input id="carasBuscar" type="text" placeholder="Buscar carpeta…" autocomplete="off"><label style="flex-direction:row;align-items:center;gap:6px"><input id="carasPend" type="checkbox" checked> solo pendientes</label></div><div id="listaCaras"></div></section>
+  <section id="t-artistas" class="oculto">
+    <div class="msg">Escribe el artista y sus cuentas (link o @usuario; las que no sepas, déjalas vacías). Queda registrado dónde buscarlo y se arma su carpeta con <b>tomas de paso</b>: planos limpios de varios segundos donde se confirma su cara, de YouTube, TikTok e Instagram. Si la carpeta no existe, se crea (aquí y en Drive). Al editar se usan máximo 3 s de cada una.</div>
+    <div class="panel" style="padding:10px;margin:8px 0">
+      <div class="fila" style="flex-wrap:wrap;gap:6px"><input id="arNombre" type="text" placeholder="Nombre del artista (ej. Cintia Cossio)" style="flex:1;min-width:240px" autocomplete="off"></div>
+      <div class="fila" style="flex-wrap:wrap;gap:6px;margin-top:6px">
+        <input id="arYoutube" type="text" placeholder="YouTube: https://www.youtube.com/@canal" style="flex:1;min-width:240px">
+        <input id="arInstagram" type="text" placeholder="Instagram: @usuario o link" style="flex:1;min-width:200px">
+      </div>
+      <div class="fila" style="flex-wrap:wrap;gap:6px;margin-top:6px">
+        <input id="arTiktok" type="text" placeholder="TikTok: link de UN video suyo (así se lee su perfil) o @usuario" style="flex:1;min-width:300px">
+        <input id="arX" type="text" placeholder="X: @usuario" style="width:150px"><input id="arFacebook" type="text" placeholder="Facebook: página" style="width:170px">
+      </div>
+      <div class="fila" style="gap:6px;margin-top:8px"><button class="b p" id="arCrear">Analizar y crear tomas de paso</button><button class="b" id="arSoloGuardar" title="Solo registra las cuentas, sin buscar ahora">Solo guardar cuentas</button><span id="arMsg" class="chip gris" style="display:none"></span></div>
+    </div>
+    <div class="fila" style="margin:8px 0"><input id="arBuscar" type="text" placeholder="Buscar artista…" autocomplete="off"><button class="b" id="arRecargar">Actualizar</button></div>
+    <div id="listaArtistas"></div>
+  </section>
   <section id="t-costos" class="oculto">
     <div class="fila"><label style="flex-direction:row;align-items:center;gap:6px">Últimos <select id="cDias"><option>1</option><option selected>7</option><option>30</option><option>90</option></select> días</label><span class="chip gris">Gemini, ElevenLabs y búsquedas a precio de lista (costos/precios.json). La GPU de la PC cuesta $0; al lado, cuánto costaría en RunPod serverless.</span></div>
     <div id="cCostos"></div>
@@ -169,7 +186,7 @@ const api = async (url, cuerpo) => {
 const q = ruta => encodeURIComponent(ruta);
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch {} }, leerLS = k => { try { return localStorage.getItem(k); } catch { return null; } };
 
-const PESTANAS = [['biblioteca', 'Biblioteca'], ['descargar', 'Descargar (Selector)'], ['crear', 'Crear video'], ['videos', 'Videos listos'], ['redes', 'Redes (sesiones)'], ['papelera', 'Papelera'], ['trabajos', 'Trabajos'], ['caras', 'Caras'], ['envivos', 'En vivos y podcasts'], ['cronologia', 'Cronología'], ['archivo', 'Archivo (Telegram)'], ['costos', 'Costos']];
+const PESTANAS = [['biblioteca', 'Biblioteca'], ['descargar', 'Descargar (Selector)'], ['crear', 'Crear video'], ['videos', 'Videos listos'], ['redes', 'Redes (sesiones)'], ['papelera', 'Papelera'], ['trabajos', 'Trabajos'], ['caras', 'Caras'], ['artistas', 'Artistas'], ['envivos', 'En vivos y podcasts'], ['cronologia', 'Cronología'], ['archivo', 'Archivo (Telegram)'], ['costos', 'Costos']];
 let estado = { resumen: null, actual: null, clips: [], sel: new Set(), filtro: 'todos', texto: '' };
 
 function pestana(id) {
@@ -178,7 +195,7 @@ function pestana(id) {
   guardar('pestana', id);
   if (id === 'descargar' && $('#iframeSel') && !$('#iframeSel').src) $('#iframeSel').src = 'http://127.0.0.1:8765';
   if (id === 'redes') pintarRedes();
-  if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras(); if (id === 'archivo') cargarArchivo(); if (id === 'envivos') { cargarEnVivos(), cargarRealitys(); cargarAgenda(); } if (id === 'costos') cargarCostos(); if (id === 'cronologia') cargarCronologia();
+  if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras(); if (id === 'artistas') cargarArtistas(); if (id === 'archivo') cargarArchivo(); if (id === 'envivos') { cargarEnVivos(), cargarRealitys(); cargarAgenda(); } if (id === 'costos') cargarCostos(); if (id === 'cronologia') cargarCronologia();
 }
 PESTANAS.forEach(([k, n]) => $('#nav').append(el('button', { textContent: n, onclick: () => pestana(k) })));
 
@@ -625,6 +642,45 @@ function widgetCara(carpeta, { abierto = false } = {}) {
   api('/api/cara?carpeta=' + encodeURIComponent(carpeta)).then(e => { pintar(e); if (abierto && e.estado === 'pendiente') abrir(); }).catch(() => cab.replaceChildren(el('span', { className: 'chip gris' }, 'sin clips locales')));
   return caja;
 }
+// ---------------------------------------------------------------- artistas (tomas de paso)
+let artistas = [], relojArt = null;
+function tarjetaArtista(a) {
+  const c = a.cuentas, chip = (t, cls = 'gris') => el('span', { className: 'chip ' + cls }, t);
+  const cuentas = [c.youtube && chip('YouTube ' + c.youtube.replace('https://www.youtube.com/', '')), c.tiktok && chip('TikTok @' + c.tiktok + (c.tiktokListo ? '' : c.tiktokVideo ? ' (se lee al buscar)' : ' (falta link de un video)'), c.tiktokListo || c.tiktokVideo ? 'gris' : 'med'),
+    c.instagram && chip('Instagram @' + c.instagram), c.x && chip('X @' + c.x), c.facebook && chip('Facebook ' + c.facebook)].filter(Boolean);
+  const t = a.trabajo, estadoT = t ? (t.estado === 'listo' ? '✔ listo' : t.estado === 'falló' ? '✖ falló' : '⏳ ' + t.estado) + ' (#' + t.id + ')' : 'sin búsqueda todavía';
+  const btn = el('button', { className: 'b', textContent: 'Buscar más tomas', disabled: Boolean(t && ['corriendo', 'en cola'].includes(t.estado)), onclick: async () => { btn.disabled = true; try { await api('/api/tomas-de-paso', { persona: a.nombre }); cargarArtistas(); } catch (e) { alert(e.message); btn.disabled = false; } } });
+  const editar = el('button', { className: 'b', textContent: 'Editar cuentas', onclick: () => { $('#arNombre').value = a.nombre; $('#arYoutube').value = c.youtube; $('#arInstagram').value = c.instagram; $('#arTiktok').value = c.tiktok ? '@' + c.tiktok : ''; $('#arX').value = c.x; $('#arFacebook').value = c.facebook; $('#arNombre').scrollIntoView({ behavior: 'smooth' }); } });
+  return el('div', { className: 'panel', style: 'display:flex;gap:12px;padding:10px;margin:6px 0;align-items:flex-start' },
+    a.img ? el('img', { src: a.img, style: 'width:64px;height:64px;border-radius:50%;object-fit:cover' }) : el('div', { style: 'width:64px;height:64px;border-radius:50%;background:var(--fondo);display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--suave);text-align:center' }, 'sin cara'),
+    el('div', { style: 'flex:1;min-width:0' },
+      el('div', {}, el('strong', {}, a.nombre), ' · ', a.carpeta ? `carpeta ${a.carpeta}: ${a.clips} clips (${a.tomas} tomas de paso)` : 'sin carpeta todavía', ' · cara: ', a.cara),
+      el('div', { style: 'display:flex;gap:4px;flex-wrap:wrap;margin:4px 0' }, cuentas.length ? cuentas : chip('sin cuentas registradas')),
+      a.dondeSale.length ? el('div', { style: 'font-size:12px;color:var(--suave)' }, 'También sale en: ' + a.dondeSale.join(', ')) : '',
+      el('div', { style: 'font-size:12px;margin-top:4px' }, 'Última búsqueda: ', estadoT, a.usados ? ` · ${a.usados} videos ya revisados` : ''),
+      t && t.log.length ? el('details', {}, el('summary', { style: 'cursor:pointer;font-size:12px' }, 'Ver análisis'), el('pre', { style: 'white-space:pre-wrap;font-size:11px;margin:4px 0' }, t.log.join('\n'))) : '',
+      el('div', { style: 'display:flex;gap:6px;margin-top:6px' }, btn, editar)));
+}
+function pintarArtistas() {
+  const t = $('#arBuscar').value.trim().toLowerCase(), filas = artistas.filter(a => !t || a.nombre.toLowerCase().includes(t));
+  $('#listaArtistas').replaceChildren(...(filas.length ? filas.map(tarjetaArtista) : [el('div', { className: 'vacio' }, 'Todavía no hay artistas registrados.')]));
+}
+async function cargarArtistas() {
+  try { artistas = (await api('/api/artistas')).artistas; pintarArtistas(); } catch (e) { $('#listaArtistas').replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)); return; }
+  clearTimeout(relojArt); if (artistas.some(a => a.trabajo && ['corriendo', 'en cola'].includes(a.trabajo.estado)) && !$('#t-artistas').classList.contains('oculto')) relojArt = setTimeout(cargarArtistas, 8000);
+}
+async function enviarArtista(buscar) {
+  const m = $('#arMsg'); m.style.display = ''; m.textContent = 'Guardando…';
+  try {
+    const r = await api('/api/artista', { nombre: $('#arNombre').value, youtube: $('#arYoutube').value, instagram: $('#arInstagram').value, tiktok: $('#arTiktok').value, x: $('#arX').value, facebook: $('#arFacebook').value, buscar });
+    m.textContent = r.trabajo ? `Analizando: trabajo #${r.trabajo.id} → carpeta ${r.trabajo.carpeta}${r.trabajo.nueva ? ' (nueva)' : ''}` : 'Cuentas guardadas';
+    for (const k of ['arNombre', 'arYoutube', 'arInstagram', 'arTiktok', 'arX', 'arFacebook']) $('#' + k).value = '';
+    cargarArtistas();
+  } catch (e) { m.textContent = '⚠ ' + e.message; }
+}
+$('#arCrear').onclick = () => enviarArtista(true); $('#arSoloGuardar').onclick = () => enviarArtista(false);
+$('#arBuscar').oninput = pintarArtistas; $('#arRecargar').onclick = cargarArtistas;
+
 async function cargarCaras() {
   const lista = $('#listaCaras'); lista.replaceChildren(el('div', { className: 'vacio' }, 'Cargando…'));
   let d; try { d = await api('/api/caras'); } catch (e) { lista.replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)); return; }

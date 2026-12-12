@@ -106,6 +106,48 @@ function pedirTomas(persona, { auto = false } = {}) {
   const t = encolar(`Tomas de paso: ${persona}${auto ? ' (automático)' : ''}`, [{ ...node('tomas-de-paso.js', '--persona', persona, '--carpeta', carpeta), titulo: 'Buscar, cortar y guardar tomas de paso' }], { tomasDe: carpeta.toLowerCase() });
   return { id: t.id, carpeta, nueva: !existente };
 }
+// ARTISTAS (pestaña de la superapp): la dueña da el nombre y sus cuentas; quedan en el registro de fuentes y se buscan sus tomas de paso.
+const TP = require('../edl/tomasDePaso');
+function fichaArtista(k, x) {
+  const SF = require('../edl/subirFamosos'), CO = require('../edl/clipsDeOtros'), P = require('../edl/personas'), IGP = leerJ(path.join(G.DM, 'instagram-personas.json')) || {};
+  const carpeta = CO.buscarCarpeta(x.nombre, G.carpetasBiblioteca()) || null, clips = carpeta ? G.clipsDeBiblioteca(carpeta) : [], ig = IGP[k] || {};
+  const aprobada = P.fotoAprobada(x.nombre, carpeta), cara = aprobada ? 'aprobada' : ig.foto && fs.existsSync(ig.foto) ? 'instagram' : 'sin cara';
+  const t = [...trabajos].reverse().find(j => j.tomasDe === String(carpeta || SF.nombreDeCarpeta(x.nombre)).toLowerCase() || j.titulo === `Tomas de paso: ${x.nombre}`);
+  const log = t ? String(t.log || '').split('\n').filter(l => /^(Cara|Candidatos|  (youtube|tiktok|instagram|bajado|Instagram|no se)|Tomas guardadas|Drive|Indexado|FALLO|Ninguna)/.test(l)).slice(-14) : [];
+  return { nombre: x.nombre, carpeta, clips: clips.length, tomas: clips.filter(c => /^toma-/.test(c.nombre || '')).length, cara, img: aprobada && carpeta ? imgCara(carpeta) : cara === 'instagram' ? '/api/artista-foto?k=' + encodeURIComponent(k) : null,
+    cuentas: { youtube: x.youtube ? x.youtube.url : '', tiktok: x.tiktok || '', tiktokListo: Boolean(TP.secDe(x.tiktok, x)), tiktokVideo: Boolean(x.tiktokVideo), instagram: x.instagram || ig.usuario || '', x: x.x || '', facebook: x.facebook || '' },
+    dondeSale: (x.dondeSale || []).map(c => c.canal), usados: (x.usados || []).length, trabajo: t ? { id: t.id, estado: t.estado, log } : null };
+}
+app.get('/api/artistas', (req, res) => { try { ok(res, { artistas: Object.entries(TP.leerReg()).map(([k, x]) => fichaArtista(k, x)).sort((a, b) => a.nombre.localeCompare(b.nombre)) }); } catch (e) { mal(res, e); } });
+app.get('/api/artista-foto', (req, res) => { try { const ig = (leerJ(path.join(G.DM, 'instagram-personas.json')) || {})[String(req.query.k || '')]; if (!ig || !ig.foto || !G.rutaPermitida(ig.foto, [path.join(G.DM, 'personas')]) || !fs.existsSync(ig.foto)) return res.status(404).end(); res.sendFile(path.resolve(ig.foto)); } catch (e) { mal(res, e); } });
+// Acepta links o @usuario. → { youtube:{url}, tiktok, tiktokVideo, instagram, x, facebook } (vacíos fuera)
+function cuentasDe(b) {
+  const usuario = (v, re) => { v = String(v || '').trim(); if (!v) return ''; const m = re.exec(v); const u = (m ? m[1] : v).replace(/^@/, '').replace(/[/?#].*$/, ''); if (!/^[\w.-]{2,40}$/.test(u)) throw new Error('cuenta inválida: ' + v.slice(0, 60)); return u; };
+  const out = {}, yt = String(b.youtube || '').trim();
+  if (yt) { const m = /^(?:https?:\/\/)?(?:www\.|m\.)?youtube\.com\/((?:@[\w.-]+)|(?:channel\/[\w-]+)|(?:c\/[\w.-]+))/i.exec(yt) || (/^@[\w.-]+$/.test(yt) ? [0, yt] : null); if (!m) throw new Error('el YouTube va como link del canal (https://www.youtube.com/@canal) o @canal'); out.youtube = { url: 'https://www.youtube.com/' + m[1] }; }
+  const tt = String(b.tiktok || '').trim(), vid = /tiktok\.com\/@([\w.-]+)\/video\/(\d+)/i.exec(tt);
+  if (vid) { out.tiktok = vid[1]; out.tiktokVideo = 'https://www.tiktok.com/@' + vid[1] + '/video/' + vid[2]; } else if (tt) out.tiktok = usuario(tt, /tiktok\.com\/@([\w.-]+)/i);
+  const ttv = /tiktok\.com\/@([\w.-]+)\/video\/(\d+)/i.exec(String(b.tiktokVideo || '')); if (ttv) { out.tiktokVideo = 'https://www.tiktok.com/@' + ttv[1] + '/video/' + ttv[2]; out.tiktok = out.tiktok || ttv[1]; }
+  if (b.instagram) out.instagram = usuario(b.instagram, /instagram\.com\/([\w.-]+)/i);
+  if (b.x) out.x = usuario(b.x, /(?:x|twitter)\.com\/([\w.-]+)/i);
+  if (b.facebook) out.facebook = usuario(b.facebook, /facebook\.com\/([\w.-]+)/i);
+  return out;
+}
+app.post('/api/artista', (req, res) => {
+  try {
+    const nombre = String(req.body.nombre || '').replace(/\s+/g, ' ').trim(); if (!/^[\p{L}][\p{L} .'-]{2,58}$/u.test(nombre)) throw new Error('escribe el nombre del artista');
+    const c = cuentasDe(req.body || {});
+    TP.anotar(nombre, x => { x.nombre = nombre; if (c.youtube) x.youtube = { canal: x.youtube && x.youtube.url === c.youtube.url ? x.youtube.canal : '', url: c.youtube.url };
+      if (c.tiktok && c.tiktok !== x.tiktok) { x.tiktok = c.tiktok; delete x.tiktokSec; } if (c.tiktokVideo) x.tiktokVideo = c.tiktokVideo;
+      for (const k of ['instagram', 'x', 'facebook']) if (c[k]) x[k] = c[k]; x.aMano = true; });
+    if (c.instagram) { // la cuenta que da la dueña manda: se olvida lo que se había buscado (y la foto, si era de otra cuenta)
+      const f = path.join(G.DM, 'instagram-personas.json'), r = leerJ(f) || {}, k = TP.norm(nombre), prev = r[k] || {};
+      if (prev.usuario !== c.instagram) { r[k] = { usuario: c.instagram, fecha: new Date().toISOString().slice(0, 10), aMano: true }; require('../edl/respaldoIndice').escribirSeguro(f, r); }
+    }
+    let trabajo = null; if (req.body.buscar !== false) trabajo = pedirTomas(nombre);
+    ok(res, { ficha: fichaArtista(TP.norm(nombre), TP.deReg(nombre)), trabajo });
+  } catch (e) { mal(res, e); }
+});
 app.post('/api/tomas-de-paso', (req, res) => { try { ok(res, pedirTomas(req.body.persona)); } catch (e) { mal(res, e); } });
 // Automático: personas de los TikToks vigilados de las últimas 24 h sin carpeta o con menos de 5 clips. Cada persona como mucho
 // una vez por semana (registro data-motor/fuentes-personas.json) y 2 por día en total.

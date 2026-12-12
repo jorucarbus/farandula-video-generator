@@ -16,16 +16,21 @@ const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${pro
   // 1) cara de referencia: la aprobada; si no, la de su Instagram (la que se repite en sus fotos)
   let ref = P.fotoAprobada(persona, carpeta), igUsuario = null;
   const regIG = (() => { try { return JSON.parse(fs.readFileSync(path.join(DM, 'instagram-personas.json'), 'utf8'))[FI.norm ? FI.norm(persona) : T.norm(persona)] || {}; } catch { return {}; } })();
-  igUsuario = regIG.usuario || null;
+  igUsuario = regIG.usuario || T.deReg(persona).instagram || null;
   if (!ref) { const fi = await FI.fotoDeInstagram({ nombre: persona }, { log }).catch(() => null); if (fi) ref = { ruta: fi.ruta, an: fi.an }; igUsuario = igUsuario || (() => { try { return JSON.parse(fs.readFileSync(path.join(DM, 'instagram-personas.json'), 'utf8'))[T.norm(persona)].usuario; } catch { return null; } })(); }
   if (!ref) throw new Error(`no tengo la cara de ${persona} para confirmar que es ella (apruébala en Caras o que tenga Instagram): sin eso no guardo tomas`);
   const r0 = ref.an && ref.an.rostro, refB64 = r0 ? b64(['-i', ref.ruta], 720) : b64(['-i', ref.ruta], 720);
   log(`Cara de referencia: ${path.relative(RAIZ, ref.ruta)}`);
 
   // 2) candidatos: primero lo ya registrado (su canal, su TikTok), luego búsqueda; Gemini barato elige dónde sale en cámara
-  const reg = T.deReg(persona), ttUsuario = reg.tiktok || igUsuario;
+  let reg = T.deReg(persona); const ttUsuario = reg.tiktok || igUsuario;
+  // TikTok no deja leer un perfil por su nombre: con el link de UN video suyo se saca el código del perfil y queda registrado
+  if (ttUsuario && !T.secDe(ttUsuario, reg) && reg.tiktokVideo) {
+    try { const j = JSON.parse(await T.correr(T.YTDLP || 'yt-dlp', ['-J', '--no-warnings', ...(fs.existsSync(T.COOKIES_TT) ? ['--cookies', T.COOKIES_TT] : []), reg.tiktokVideo], { timeout: 120000 }));
+      if (j.channel_id) { reg = T.anotar(persona, x => { x.tiktokSec = j.channel_id; }); log('TikTok: código del perfil sacado del video y registrado'); } } catch (e) { log('TikTok: no pude leer el video (' + e.message + ')'); }
+  }
   const cands = [...await T.deYouTube(persona, reg), ...await T.deTikTok(ttUsuario, reg)];
-  log(`Candidatos: ${cands.length} (YouTube${reg.youtube ? ' + su canal ' + reg.youtube.canal : ''}${ttUsuario ? (T.secDe(ttUsuario, reg) ? ', TikTok @' + ttUsuario : `, TikTok @${ttUsuario} sin código de perfil: escanéalo una vez en el Selector`) : ''})`);
+  log(`Candidatos: ${cands.length} (YouTube${reg.youtube ? ' + su canal ' + reg.youtube.canal : ''}${ttUsuario ? (T.secDe(ttUsuario, reg) ? ', TikTok @' + ttUsuario : `, TikTok @${ttUsuario} sin código de perfil: pega el link de un video suyo en Artistas`) : ''})`);
   const elegidos = await T.elegirVideos(persona, cands, { llamar, max: MAXV, usados: reg.usados || [] });
   const dirTmp = path.join(DM, 'tmp', 'tomas-' + process.pid), dirSal = path.join(DM, 'tomas', carpeta); fs.mkdirSync(dirTmp, { recursive: true }); fs.mkdirSync(dirSal, { recursive: true });
   const videos = [];

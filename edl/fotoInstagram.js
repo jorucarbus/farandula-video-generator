@@ -56,13 +56,14 @@ async function fotoDeInstagram(persona, { contexto = '', reg = null, archivo = A
   if (previo && previo.foto && fs.existsSync(previo.foto)) return { ruta: previo.foto, fuente: `instagram @${previo.usuario}`, an: previo.an };
   if (previo && (!previo.usuario || previo.foto === null) && hoy - Date.parse(previo.fecha) < DIAS_NEGATIVO * 864e5) return null; // ya se buscó: sin cuenta, o sin foto útil
   if (bajar === bajarFotos && !python()) return null; // sin Python/gallery-dl no se gasta ni la búsqueda
-  const anotar = d => { reg[k] = { ...d, fecha: new Date(hoy).toISOString().slice(0, 10) }; guardar(reg, archivo); };
+  const anotar = d => { reg[k] = { ...d, ...(previo && previo.aMano && d.usuario === previo.usuario ? { aMano: true } : {}), fecha: new Date(hoy).toISOString().slice(0, 10) }; guardar(reg, archivo); };
   let usuario = previo && previo.usuario;
   if (!usuario) { try { usuario = await buscar(persona.nombre, { contexto: [persona.rol, contexto].filter(Boolean).join('. ') }); } catch { return null; } } // sin internet: se reintenta otro día
   if (!usuario) { anotar({ usuario: null }); log(`  ${persona.nombre}: sin cuenta de Instagram confiable`); return null; }
   const dirTmp = path.join(DM, 'tmp', 'ig-' + slug(persona.nombre)), r = bajar(usuario, { salida: dirTmp });
   if (!r || !r.ok) { anotar({ usuario }); log(`  ${persona.nombre}: Instagram @${usuario} no dio fotos (${(r && r.error) || 'error'})`); return null; } // se guarda la cuenta (no se vuelve a buscar) pero no la falta de foto: puede ser la sesión o un bloqueo pasajero
-  if (!coincide(persona.nombre, { usuario, nombrePerfil: r.nombre })) { anotar({ usuario: null, descartada: usuario }); log(`  ${persona.nombre}: @${usuario} (${r.nombre || 's/n'}) no parece su cuenta; no se usa`); return null; }
+  // la cuenta que dio la dueña a mano no se discute
+  if (!(previo && previo.aMano) && !coincide(persona.nombre, { usuario, nombrePerfil: r.nombre })) { anotar({ usuario: null, descartada: usuario }); log(`  ${persona.nombre}: @${usuario} (${r.nombre || 's/n'}) no parece su cuenta; no se usa`); return null; }
   // Varias fotos: el dueño de la cuenta es la cara que se REPITE (en la de Tony Aguirre salía de perfil y la cara "principal" era otra persona).
   const fotos = (r.fotos || []).slice(0, 4);
   if (fotos.length >= 2 && !analizar) {
