@@ -32,8 +32,8 @@ async function deYouTube(nombre, reg) {
   const es = yt && yt.url ? await listar(yt.url.replace(/\/$/, '') + '/videos').catch(() => []) : [];
   const q = s => listar('https://www.youtube.com/results?search_query=' + encodeURIComponent(s) + '&hl=es').catch(() => []);
   const busqueda = [...await q(`${nombre} entrevista`), ...await q(nombre)];
-  // largos (podcasts de 1-3 h) también sirven: de esos se baja solo un tramo del medio (ver tramoDescarga)
-  return [...es, ...busqueda].filter(e => e.id.length === 11 && (!e.duration || (e.duration >= 45 && e.duration <= 3 * 3600)))
+  // hasta 20 min: bajar solo un tramo de un podcast largo falla en Windows (yt-dlp mata su ffmpeg; las URLs directas dan 403)
+  return [...es, ...busqueda].filter(e => e.id.length === 11 && (!e.duration || (e.duration >= 45 && e.duration <= 1200)))
     .map(e => ({ fuente: 'youtube', id: e.id, url: 'https://www.youtube.com/watch?v=' + e.id, titulo: e.title || '', canal: e.channel || e.uploader || '', canalUrl: e.channel_url || (e.channel_id ? 'https://www.youtube.com/channel/' + e.channel_id : ''), duracion: e.duration || 0 }));
 }
 // TikTok no deja leer un perfil por su nombre: hace falta su código interno (secUid). Sale del registro o de lo que ya escaneó el Selector.
@@ -76,18 +76,16 @@ async function cortesDe(video) {
 const PROMPT_JUEZ = `La PRIMERA imagen es la cara de referencia de {{NOMBRE}}. Las demás son cuadros numerados (en orden) de tomas de un video.
 Para cada cuadro di si sirve como toma de paso de {{NOMBRE}}:
 - "es": true solo si {{NOMBRE}} aparece y se le ve bien la cara (misma persona que la referencia; si dudas, false).
+- "despejada": false si manos, lentes oscuros, pelo u objetos le tapan buena parte de la cara.
 - "limpia": true si NO tiene texto grande encima, subtítulos quemados, marcos, logos grandes, pantallas divididas ni collage.
 - "nitida": true si no está borrosa, oscura ni pixelada.
 - "sola": true si es la persona principal del cuadro (no una más en un grupo).
-Responde SOLO JSON: {"tomas":[{"n":1,"es":true,"limpia":true,"nitida":true,"sola":true}]}`;
+Responde SOLO JSON: {"tomas":[{"n":1,"es":true,"despejada":true,"limpia":true,"nitida":true,"sola":true}]}`;
 async function juzgar(nombre, refB64, cuadrosB64, { llamar }) {
   const partes = [{ text: 'Referencia:' }, { inlineData: { mimeType: 'image/jpeg', data: refB64 } }, ...cuadrosB64.flatMap((d, i) => [{ text: `Cuadro ${i + 1}:` }, { inlineData: { mimeType: 'image/jpeg', data: d } }])];
   const r = await llamar(PROMPT_JUEZ.replace(/\{\{NOMBRE\}\}/g, nombre), partes); const ts = (r && r.tomas) || [];
-  return cuadrosB64.map((_, i) => { const t = ts.find(x => Number(x.n) === i + 1) || {}; return { es: t.es === true, limpia: t.limpia === true, nitida: t.nitida !== false, sola: t.sola !== false }; });
+  return cuadrosB64.map((_, i) => { const t = ts.find(x => Number(x.n) === i + 1) || {}; return { es: t.es === true, despejada: t.despejada !== false, limpia: t.limpia === true, nitida: t.nitida !== false, sola: t.sola !== false }; });
 }
-const sirve = j => j.es && j.limpia && j.nitida;
+const sirve = j => j.es && j.despejada !== false && j.limpia && j.nitida;
 
-// Video largo: se baja solo un tramo de 3 min desde el 30 % (ya pasó la presentación). → '*desde-hasta' para yt-dlp, o null.
-const tramoDescarga = d => (d > 1200 ? `*${Math.round(d * 0.3)}-${Math.round(d * 0.3) + 180}` : null);
-
-module.exports = { tramoDescarga, secDe, F_REG, COOKIES_TT, leerReg, anotar, deReg, esSuyo, listar, deYouTube, deTikTok, elegirVideos, tramos, cortesDe, juzgar, sirve, correr, norm, PROMPT_JUEZ, PROMPT_ELEGIR };
+module.exports = { secDe, F_REG, COOKIES_TT, leerReg, anotar, deReg, esSuyo, listar, deYouTube, deTikTok, elegirVideos, tramos, cortesDe, juzgar, sirve, correr, norm, PROMPT_JUEZ, PROMPT_ELEGIR };

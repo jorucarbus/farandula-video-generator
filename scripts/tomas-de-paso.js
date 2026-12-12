@@ -31,13 +31,13 @@ const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${pro
   const videos = [];
   for (const c of elegidos) {
     const o = path.join(dirTmp, `${c.fuente}-${c.id}.mp4`);
-    try { await T.correr(T.YTDLP || 'yt-dlp', ['-f', 'bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]/b', '--merge-output-format', 'mp4', '--no-playlist', ...(T.tramoDescarga(c.duracion) ? ['--download-sections', T.tramoDescarga(c.duracion)] : []), '--no-warnings', ...(c.fuente === 'tiktok' && fs.existsSync(T.COOKIES_TT) ? ['--cookies', T.COOKIES_TT] : []), '-o', o, c.url], { timeout: 900000 }); videos.push({ ...c, ruta: o }); log(`  bajado: ${c.fuente} «${c.titulo.slice(0, 60)}»`); }
+    try { await T.correr(T.YTDLP || 'yt-dlp', ['-f', 'bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]/b', '--merge-output-format', 'mp4', '--no-playlist', '--no-warnings', ...(c.fuente === 'tiktok' && fs.existsSync(T.COOKIES_TT) ? ['--cookies', T.COOKIES_TT] : []), '-o', o, c.url], { timeout: 900000 }); videos.push({ ...c, ruta: o }); log(`  bajado: ${c.fuente} «${c.titulo.slice(0, 60)}»`); }
     catch (e) { log(`  no se pudo bajar ${c.url}: ${e.message}`); }
   }
   // Instagram: sus reels (si se conoce la cuenta)
   if (igUsuario && !(reg.usados || []).includes('instagram:reels-' + new Date().toISOString().slice(0, 10))) {
     const py = FI.python && FI.python();
-    if (py) { try { const out = await T.correr(py, [path.join(RAIZ, 'scripts', 'ig-reels.py'), igUsuario, path.join(dirTmp, 'ig'), '2'], { timeout: 700000 }); const j = JSON.parse(out.trim().split('\n').pop()); (j.videos || []).forEach(v => videos.push({ fuente: 'instagram', id: path.basename(v, '.mp4'), url: `https://www.instagram.com/${igUsuario}/`, titulo: 'reel', canal: '@' + igUsuario, ruta: v })); log(`  Instagram @${igUsuario}: ${(j.videos || []).length} reel(s)${j.ok ? '' : ' · ' + j.error}`); } catch (e) { log('  Instagram: ' + e.message); } }
+    if (py) { try { const out = await T.correr(py, [path.join(RAIZ, 'scripts', 'ig-reels.py'), igUsuario, path.join(dirTmp, 'ig'), '4'], { timeout: 700000 }); const j = JSON.parse(out.trim().split('\n').pop()); (j.videos || []).filter(v => !(reg.usados || []).includes('instagram:' + path.basename(v, '.mp4'))).forEach(v => videos.push({ fuente: 'instagram', id: path.basename(v, '.mp4'), url: `https://www.instagram.com/${igUsuario}/`, titulo: 'reel', canal: '@' + igUsuario, ruta: v })); log(`  Instagram @${igUsuario}: ${(j.videos || []).length} reel(s)${j.ok ? '' : ' · ' + j.error}`); } catch (e) { log('  Instagram: ' + e.message); } }
   }
 
   // 3) planos limpios con su cara confirmada

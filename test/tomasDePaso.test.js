@@ -8,8 +8,6 @@ test('tramos: planos de 4-12 s, máximo 2 por escena, ninguno corto', () => {
   assert.ok(ts.every(t => t.b - t.a >= 4 && t.b - t.a <= 12));
   assert.strictEqual(ts.filter(t => t.a >= 3 && t.b <= 50).length, 2); // escena larga de 47 s: solo 2 tomas
   assert.ok(!ts.some(t => t.a >= 50 && t.b <= 52)); // escena de 2 s: nada
-  assert.strictEqual(T.tramoDescarga(600), null);
-  assert.strictEqual(T.tramoDescarga(3600), '*1080-1260');
 });
 
 test('registro: anota fuentes y videos usados; canal propio solo si el nombre coincide', () => {
