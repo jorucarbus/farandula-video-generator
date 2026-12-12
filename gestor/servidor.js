@@ -100,9 +100,10 @@ app.post('/api/subir-selector', async (req, res) => {
 // Tomas de paso (edl/tomasDePaso.js): videos de la persona en YouTube/TikTok/Instagram → planos limpios con su cara confirmada → su carpeta (se crea si falta)
 function pedirTomas(persona, { auto = false } = {}) {
   persona = String(persona || '').replace(/\s+/g, ' ').trim(); if (!/^[\p{L}][\p{L} .'-]{2,58}$/u.test(persona)) throw new Error('nombre inválido');
-  if (trabajos.some(t => ['en cola', 'corriendo'].includes(t.estado) && t.tomasDe === persona.toLowerCase())) throw new Error('ya estoy buscando tomas de ' + persona);
   const SF = require('../edl/subirFamosos'), CO = require('../edl/clipsDeOtros'), existente = CO.buscarCarpeta(persona, G.carpetasBiblioteca()), carpeta = existente || SF.nombreDeCarpeta(persona);
-  const t = encolar(`Tomas de paso: ${persona}${auto ? ' (automático)' : ''}`, [{ ...node('tomas-de-paso.js', '--persona', persona, '--carpeta', carpeta), titulo: 'Buscar, cortar y guardar tomas de paso' }], { tomasDe: persona.toLowerCase() });
+  // por carpeta, no por nombre: «Cintia Cosio» y «Cintia Cossio» son la misma
+  if (trabajos.some(t => ['en cola', 'corriendo'].includes(t.estado) && t.tomasDe === carpeta.toLowerCase())) throw new Error('ya estoy buscando tomas de ' + persona);
+  const t = encolar(`Tomas de paso: ${persona}${auto ? ' (automático)' : ''}`, [{ ...node('tomas-de-paso.js', '--persona', persona, '--carpeta', carpeta), titulo: 'Buscar, cortar y guardar tomas de paso' }], { tomasDe: carpeta.toLowerCase() });
   return { id: t.id, carpeta, nueva: !existente };
 }
 app.post('/api/tomas-de-paso', (req, res) => { try { ok(res, pedirTomas(req.body.persona)); } catch (e) { mal(res, e); } });
@@ -114,7 +115,12 @@ function tomasAutomaticas() {
     const hechasHoy = Object.values(reg).filter(x => x.intentoAuto === hoy).length; if (hechasHoy >= 2) return;
     const personas = new Map();
     for (const d of fs.readdirSync(dirTT, { withFileTypes: true }).filter(x => x.isDirectory())) { const a = leerJ(path.join(dirTT, d.name, 'analisis.json')); if (!a || Date.now() - Date.parse(a.creado || 0) > 864e5 || (a.puntaje || 0) < 7) continue; for (const p of a.personas || []) personas.set(T.norm(p), p); }
+    // Solo personas con cara conocida (aprobada o de Instagram): sin ella no se confirma nada y el trabajo falla. Una vez por cuenta de
+    // Instagram: el análisis escribe el mismo nombre de varias formas («Cintia Cosio» / «Cintia Cossio»).
+    const IGP = leerJ(path.join(G.DM, 'instagram-personas.json')) || {}, P = require('../edl/personas'), cuentas = new Set();
     for (const [k, p] of personas) {
+      const ig = IGP[k] || {}, cara = P.fotoAprobada(p) || (ig.foto && fs.existsSync(ig.foto)); if (!cara) continue;
+      if (ig.usuario) { if (cuentas.has(ig.usuario)) continue; cuentas.add(ig.usuario); }
       const x = reg[k] || {}; if (x.intentoAuto && Date.now() - Date.parse(x.intentoAuto) < 7 * 864e5) continue;
       const c = CO.buscarCarpeta(p, G.carpetasBiblioteca()), n = c ? G.clipsDeBiblioteca(c).length : 0; if (n >= 5) continue;
       T.anotar(p, y => { y.intentoAuto = hoy; }); try { const r = pedirTomas(p, { auto: true }); anotar(`Tomas de paso automáticas: ${p} (${c ? n + ' clips' : 'sin carpeta'}) → #${r.id}`); } catch (e) { anotar('Tomas automáticas: ' + e.message); }
