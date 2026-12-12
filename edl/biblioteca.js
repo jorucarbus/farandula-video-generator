@@ -49,11 +49,11 @@ function llamarGeminiVideo(ruta) {
 // ETIQUETADO POR CUADROS (barato): en vez de subir el video entero (1 cuadro/s + audio), se mandan N cuadros al azar (uno por tramo del clip, así cubren toda la toma).
 // Pierde lo que se DICE en el audio ("dice" queda vacío); el resto de la etiqueta sale igual. N=4 por defecto (env CUADROS_POR_CLIP).
 const PROMPT_CUADROS = PROMPT_ETIQUETA.replace('Analiza este video corto', 'Analiza estos cuadros tomados al azar de un video corto').replace('"dice":"resumen de lo que se dice (1 frase) o vacío",', '"dice":"",').replace('"t":segundo en que el rostro principal se ve mejor', '"cuadro":número del cuadro (1 a N) donde el rostro principal se ve mejor').replace('relativos a las dimensiones del cuadro en ese segundo t.', 'relativos a las dimensiones de ESE cuadro.');
-function cuadrosAlAzar(ruta, duracion, n = Number(process.env.CUADROS_POR_CLIP) || 4) {
+function cuadrosAlAzar(ruta, duracion, n = Number(process.env.CUADROS_POR_CLIP) || 4, ancho = 640) {
   const FFM = process.env.FFMPEG_BIN || require('ffmpeg-static'), d = Math.max(0.5, duracion || 3), out = [];
   for (let i = 0; i < n; i++) {
     const t = +((i + Math.random()) * d / n).toFixed(2), tt = Math.min(t, Math.max(0, d - 0.1));
-    try { const b = require('child_process').execFileSync(FFM, ['-v', 'error', '-ss', String(tt), '-i', ruta, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '4', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-'], { maxBuffer: 1 << 24 }); if (b.length) out.push({ t: tt, data: b.toString('base64') }); } catch (e) { /* cuadro ilegible: se omite */ }
+    try { const b = require('child_process').execFileSync(FFM, ['-v', 'error', '-ss', String(tt), '-i', ruta, '-frames:v', '1', '-vf', `scale=${ancho}:-2`, '-q:v', '4', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-'], { maxBuffer: 1 << 24 }); if (b.length) out.push({ t: tt, data: b.toString('base64') }); } catch (e) { /* cuadro ilegible: se omite */ }
   }
   return out;
 }
@@ -69,7 +69,7 @@ async function llamarGeminiCuadros(ruta, clip) {
 // Variante LOCAL (gratis): los mismos cuadros y el mismo prompt, con un modelo de visión en Ollama (qwen2.5vl:7b por defecto).
 // Opt-in: ETIQUETAR_LOCAL=1 o pasarla como `etiquetador`. Calidad medida en docs/informe-local-2026-12-06.md antes de usarla.
 async function llamarLocalCuadros(ruta, clip, { modelo = process.env.OLLAMA_VISION || 'qwen2.5vl:7b' } = {}) {
-  const cuadros = cuadrosAlAzar(ruta, clip && clip.duracion);
+  const cuadros = cuadrosAlAzar(ruta, clip && clip.duracion, undefined, Number(process.env.CUADRO_LOCAL_PX) || 640); // CUADRO_LOCAL_PX=448: cuadros más chicos, más rápido en la GPU
   if (!cuadros.length) throw new Error('sin cuadros legibles');
   const texto = PROMPT_CUADROS.replace('1 a N', '1 a ' + cuadros.length) + ' Los cuadros van en orden: ' + cuadros.map((c, i) => `cuadro ${i + 1} = segundo ${c.t}`).join(', ') + '.';
   const r = await require('../memoria/ollama').json('Respondes solo JSON válido, en español.', texto, { modelo, tarea: 'etiqueta:clip-local', imagenes: cuadros.map(c => c.data), contexto: 8192 });

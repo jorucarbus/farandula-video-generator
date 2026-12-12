@@ -25,7 +25,7 @@ Puntúa cada bloque de 60 s (0-10) para mandar a Gemini solo lo jugoso. Whisper 
 
 - En la gala bajó bien el relleno (ritual, votaciones), pero con umbral 7 ya se pierden razones de nominación citables. **Recomendado: umbral 6** para realitys.
 - **Límite honesto**: el material de prueba son programas de farándula ya editados, casi todo es útil. Un reality 24/7 tiene mucho más relleno: ahí el ahorro debería ser mayor, pero no se midió.
-- **No conectado** a `en-vivo-citas.js` todavía.
+- **Conectado** (2026-12-12) a `en-vivo-citas.js`: en vivos de 30 min o más, umbral 6, solo si Ollama está prendido; `PREFILTRO=0` lo apaga.
 
 ## 3. Etiquetado local de clips (`ETIQUETAR_LOCAL=1`, qwen2.5vl:7b) — NO SIRVE AÚN
 
@@ -42,10 +42,21 @@ Puntúa cada bloque de 60 s (0-10) para mandar a Gemini solo lo jugoso. Whisper 
 - Las descripciones locales se leen razonables y a veces más detalladas, pero el TIPO no es fiable: muchas veces Gemini puso «otro» y el local eligió algo concreto (música, concurso_belleza…), y otras confunde selfie con evento. El 6 % de palabras comunes no dice que esté mal: describen lo mismo con otras palabras.
 - Para que valga: probar cuadros más chicos (448 px), un modelo de visión más liviano, o hacerlo con la PC sin otras apps abiertas. Hasta entonces, **seguir con Gemini** para etiquetar.
 
+### Segunda prueba (2026-12-12): cuadros de 448 px (`CUADRO_LOCAL_PX=448`), 10 clips
+| Qué | 640 px (06-dic, 50 clips) | 448 px (12-dic, 10 clips) |
+|---|---|---|
+| segundos por clip | 116 | 39 |
+| tipo de toma | 48 % | 10 % |
+| personas | 78 % | 60 % |
+| rostro visible | 56 % | 60 % |
+
+Más rápido (3 veces), pero acierta MENOS. **Decisión: `ETIQUETAR_LOCAL` sigue apagado; se etiqueta con Gemini.** Lo que queda por probar sería un modelo de visión distinto (requiere descargarlo).
+Resultado en `data-motor/pruebas-local/etiquetas-comparacion-448.json`.
+
 ## Archivos de resultados (no van a git)
 `data-motor/memoria/base.json`, `data-motor/memoria/contradicciones.json`, `data-motor/pruebas-local/prefiltro-resultado.json`, `prefiltro-3.json`, `etiquetas-comparacion.json`.
 
 ## No verificado
-- Memoria y prefiltro con un guion real de punta a punta (no están conectados).
+- Memoria: conectada al guion (2026-12-12, `CP.conMemoria`); probada con Yeferson Cossio (2 antecedentes del 3-dic, 70 s con la ingesta). Prefiltro: conectado pero sin correr aún con un reality 24/7 real.
 - Prefiltro con un reality 24/7 real.
 - Etiquetado local con la GPU libre (la medición se hizo con Windows y apps abiertas).

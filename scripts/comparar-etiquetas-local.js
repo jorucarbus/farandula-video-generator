@@ -33,6 +33,6 @@ const jaccard = (a, b) => { const A = pal(a), Bb = pal(b); if (!A.size && !Bb.si
   const ok = filas.filter(f => f.igual), pct = k => Math.round(100 * ok.filter(f => f.igual[k]).length / (ok.length || 1));
   const res = { fecha: new Date().toISOString(), n: filas.length, errores: filas.length - ok.length, segundosPorClip: +(seg / filas.length).toFixed(1),
     coincide: { tipo: pct('tipo'), personas: pct('personas'), rostro: pct('rostro') }, descripcionPalabrasComunes: +(ok.reduce((s, f) => s + f.igual.descripcion, 0) / (ok.length || 1)).toFixed(2), filas };
-  const f = path.join(__dirname, '..', 'data-motor', 'pruebas-local', 'etiquetas-comparacion.json'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(res, null, 1));
+  const f = path.join(__dirname, '..', 'data-motor', 'pruebas-local', `etiquetas-comparacion${process.env.CUADRO_LOCAL_PX ? '-' + process.env.CUADRO_LOCAL_PX : ''}.json`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(res, null, 1));
   console.log(JSON.stringify({ ...res, filas: undefined }), '\n→', f);
 })().catch(e => { console.error(e); process.exit(1); });
