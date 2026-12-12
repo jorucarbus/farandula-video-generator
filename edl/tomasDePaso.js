@@ -77,18 +77,24 @@ const PROMPT_JUEZ = `La PRIMERA imagen es la cara de referencia de {{NOMBRE}}. L
 Para cada cuadro di si sirve como toma de paso de {{NOMBRE}}:
 - "es": true solo si {{NOMBRE}} aparece y se le ve bien la cara (misma persona que la referencia; si dudas, false).
 - "despejada": false si manos, lentes oscuros, pelo u objetos le tapan buena parte de la cara.
-- "limpia": true si NO tiene texto grande encima, subtítulos quemados, marcos, logos grandes, pantallas divididas ni collage.
+- "letras": texto PUESTO ENCIMA del video (subtítulos, títulos, stickers de texto, usuario, logo de otra cuenta). Los letreros del lugar y la ropa NO cuentan.
+    "ninguna" = sin texto puesto encima;
+    "borde" = el texto está solo en la franja de arriba o de abajo y su cara (y el centro del cuadro) quedan libres;
+    "encima" = el texto tapa o toca su cara, cruza el centro, o es texto a pantalla completa.
+- "limpia": true si NO hay marcos, pantalla dividida, collage ni pantalla de celular grabada.
 - "nitida": true si no está borrosa, oscura ni pixelada.
 - "sola": true si es la persona principal del cuadro (no una más en un grupo).
 - "vertical": si el cuadro es HORIZONTAL, true solo si un recorte vertical angosto (9:16, un tercio del ancho) alrededor de su cara la muestra bien
   (no queda cortada ni comparte el centro con otra persona). En cuadros verticales, siempre true.
-Responde SOLO JSON: {"tomas":[{"n":1,"es":true,"despejada":true,"limpia":true,"nitida":true,"sola":true,"vertical":true}]}`;
+Responde SOLO JSON: {"tomas":[{"n":1,"es":true,"despejada":true,"letras":"ninguna","limpia":true,"nitida":true,"sola":true,"vertical":true}]}`;
 async function juzgar(nombre, refB64, cuadrosB64, { llamar }) {
   const partes = [{ text: 'Referencia:' }, { inlineData: { mimeType: 'image/jpeg', data: refB64 } }, ...cuadrosB64.flatMap((d, i) => [{ text: `Cuadro ${i + 1}:` }, { inlineData: { mimeType: 'image/jpeg', data: d } }])];
   const r = await llamar(PROMPT_JUEZ.replace(/\{\{NOMBRE\}\}/g, nombre), partes); const ts = (r && r.tomas) || [];
-  return cuadrosB64.map((_, i) => { const t = ts.find(x => Number(x.n) === i + 1) || {}; return { es: t.es === true, despejada: t.despejada !== false, vertical: t.vertical !== false, limpia: t.limpia === true, nitida: t.nitida !== false, sola: t.sola !== false }; });
+  return cuadrosB64.map((_, i) => { const t = ts.find(x => Number(x.n) === i + 1) || {}; return { es: t.es === true, despejada: t.despejada !== false, vertical: t.vertical !== false, letras: ['ninguna', 'borde', 'encima'].includes(t.letras) ? t.letras : 'encima', limpia: t.limpia === true, nitida: t.nitida !== false, sola: t.sola !== false }; });
 }
 // Los videos del canal son verticales: un horizontal se muestra recortado a 9:16 alrededor de su cara, así que ella tiene que caber ahí.
-const sirve = j => j.es && j.despejada !== false && j.vertical !== false && j.limpia && j.nitida;
+// Letras en el borde sí sirven: al editar, edl/letrasEnToma.js (OCR local) busca otro momento sin letras o un encuadre que las deja fuera.
+// Letras encima de la cara o en el centro no tienen arreglo: se bota.
+const sirve = j => j.es && j.despejada !== false && j.vertical !== false && (j.letras || 'ninguna') !== 'encima' && j.limpia && j.nitida;
 
 module.exports = { secDe, F_REG, COOKIES_TT, leerReg, anotar, deReg, esSuyo, listar, deYouTube, deTikTok, elegirVideos, tramos, cortesDe, juzgar, sirve, correr, norm, PROMPT_JUEZ, PROMPT_ELEGIR };

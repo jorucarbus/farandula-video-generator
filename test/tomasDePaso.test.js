@@ -21,8 +21,9 @@ test('registro: anota fuentes y videos usados; canal propio solo si el nombre co
   assert.ok(!T.esSuyo('GIL VELASCO', 'Paolita Suárez'));
 });
 
-test('juez: solo sirve la toma con su cara, limpia y nítida', async () => {
-  const llamar = async () => ({ tomas: [{ n: 1, es: true, limpia: true, nitida: true }, { n: 2, es: true, limpia: false }, { n: 3, es: false, limpia: true }] });
-  const js = await T.juzgar('X', 'ref', ['a', 'b', 'c'], { llamar });
-  assert.deepStrictEqual(js.map(T.sirve), [true, false, false]);
+test('juez: sirve con su cara, limpia y nítida; letras en el borde sí, encima no', async () => {
+  const llamar = async () => ({ tomas: [{ n: 1, es: true, letras: 'ninguna', limpia: true, nitida: true }, { n: 2, es: true, letras: 'ninguna', limpia: false }, { n: 3, es: false, letras: 'ninguna', limpia: true },
+    { n: 4, es: true, letras: 'borde', limpia: true }, { n: 5, es: true, letras: 'encima', limpia: true }, { n: 6, es: true, limpia: true }] });
+  const js = await T.juzgar('X', 'ref', ['a', 'b', 'c', 'd', 'e', 'f'], { llamar });
+  assert.deepStrictEqual(js.map(T.sirve), [true, false, false, true, false, false]); // sin respuesta de letras: se bota
 });

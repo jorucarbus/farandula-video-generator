@@ -52,7 +52,7 @@ const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${pro
       const { dura, cortes } = await T.cortesDe(v.ruta), ts = T.tramos(cortes, dura); if (!ts.length) { log(`  ${v.fuente} ${v.id}: sin planos de 4 s o más`); continue; }
       const cuadros = ts.map(t => b64(['-ss', String((t.a + t.b) / 2), '-i', v.ruta]));
       const js = await T.juzgar(persona, refB64, cuadros, { llamar }), buenos = ts.filter((t, i) => T.sirve(js[i]));
-      log(`  ${v.fuente} «${v.titulo.slice(0, 50)}»: ${ts.length} planos, ${js.filter(j => j.es).length} con su cara, ${buenos.length} limpios`);
+      log(`  ${v.fuente} «${v.titulo.slice(0, 50)}»: ${ts.length} planos, ${js.filter(j => j.es).length} con su cara, ${buenos.length} sirven${buenos.some((t, i) => js[ts.indexOf(t)].letras === "borde") ? ` (${buenos.filter(t => js[ts.indexOf(t)].letras === "borde").length} con letras en el borde: al editar se recortan)` : ""}, ${js.filter(j => j.es && j.letras === "encima").length} botadas por letras encima`);
       for (const t of buenos.slice(0, 6)) {
         const f = path.join(dirSal, `toma-${v.fuente}-${v.id}-${Math.round(t.a)}.mp4`);
         if (!fs.existsSync(f)) await T.correr('ffmpeg', ['-y', '-v', 'error', '-ss', String(t.a), '-t', String(+(t.b - t.a).toFixed(2)), '-i', v.ruta, '-c:v', 'libx264', '-crf', '19', '-preset', 'medium', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', f], { timeout: 300000 });
