@@ -44,6 +44,22 @@ const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${pro
     const py = FI.python && FI.python();
     if (py) { try { const out = await T.correr(py, [path.join(RAIZ, 'scripts', 'ig-reels.py'), igUsuario, path.join(dirTmp, 'ig'), '4'], { timeout: 700000 }); const j = JSON.parse(out.trim().split('\n').pop()); (j.videos || []).filter(v => !(reg.usados || []).includes('instagram:' + path.basename(v, '.mp4'))).forEach(v => videos.push({ fuente: 'instagram', id: path.basename(v, '.mp4'), url: `https://www.instagram.com/${igUsuario}/`, titulo: 'reel', canal: '@' + igUsuario, ruta: v })); log(`  Instagram @${igUsuario}: ${(j.videos || []).length} reel(s)${j.ok ? '' : ' · ' + j.error}`); } catch (e) { log('  Instagram: ' + e.message); } }
   }
+  // X: los videos de su pestaña Multimedia (si se conoce la cuenta), una vez al día como Instagram
+  const hoyD = new Date().toISOString().slice(0, 10), xUsuario = reg.x;
+  if (xUsuario && !(reg.usados || []).includes('x:media-' + hoyD)) {
+    const py = FI.python && FI.python();
+    if (py) { try { const out = await T.correr(py, [path.join(RAIZ, 'scripts', 'x-videos.py'), xUsuario, path.join(dirTmp, 'x'), '4'], { timeout: 700000 }); const j = JSON.parse(out.trim().split('\n').pop()); (j.videos || []).filter(v => !(reg.usados || []).includes('x:' + path.basename(v, '.mp4'))).forEach(v => videos.push({ fuente: 'x', id: path.basename(v, '.mp4'), url: `https://x.com/${xUsuario}`, titulo: 'video de X', canal: '@' + xUsuario, ruta: v })); log(`  X @${xUsuario}: ${(j.videos || []).length} video(s)${j.ok ? '' : ' · ' + j.error}`); } catch (e) { log('  X: ' + e.message); } }
+  }
+  // Facebook: no deja listar un perfil; se bajan los links de videos que se pegaron en Artistas (cada uno una sola vez)
+  for (const u of (reg.facebookVideos || []).filter(u => !(reg.usados || []).includes('facebook:' + T.idFb(u))).slice(0, 4)) {
+    const id = T.idFb(u), o = path.join(dirTmp, `facebook-${id}.mp4`), ck = path.join(path.dirname(T.COOKIES_TT), 'cookies_fb.txt');
+    try { await T.correr(T.YTDLP || 'yt-dlp', ['-f', 'bv*[height<=1080]+ba/b[height<=1080]/b', '--merge-output-format', 'mp4', '--no-playlist', '--no-warnings', ...(fs.existsSync(ck) ? ['--cookies', ck] : []), '-o', o, u], { timeout: 600000 }); if (fs.existsSync(o)) videos.push({ fuente: 'facebook', id, url: u, titulo: 'video de Facebook', canal: reg.facebook || 'Facebook', ruta: o }); }
+    catch (e) { log(`  Facebook: no se pudo bajar ${u}: ${String(e.message).slice(0, 120)}`); }
+  }
+  // una sola visita al día a cada perfil (antes la marca de Instagram se consultaba pero nunca se escribía)
+  const visitas = [igUsuario && 'instagram:reels-' + hoyD, xUsuario && 'x:media-' + hoyD].filter(Boolean);
+  if (visitas.length) T.anotar(persona, x => { x.usados = [...new Set([...(x.usados || []), ...visitas])].slice(-300); });
+  if (reg.facebook && !(reg.facebookVideos || []).length) log(`  Facebook ${reg.facebook}: Facebook no deja listar sus videos; pega links de videos suyos en Artistas`);
 
   // 3) planos limpios con su cara confirmada
   const guardadas = [];

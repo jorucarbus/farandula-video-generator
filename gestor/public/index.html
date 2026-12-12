@@ -100,7 +100,7 @@
       </div>
       <div class="fila" style="flex-wrap:wrap;gap:6px;margin-top:6px">
         <input id="arTiktok" type="text" placeholder="TikTok: link de UN video suyo (así se lee su perfil) o @usuario" style="flex:1;min-width:300px">
-        <input id="arX" type="text" placeholder="X: @usuario" style="width:150px"><input id="arFacebook" type="text" placeholder="Facebook: página" style="width:170px">
+        <input id="arX" type="text" placeholder="X: @usuario" style="width:150px"><input id="arFacebook" type="text" placeholder="Facebook: página y/o links de videos suyos (FB no deja listar su perfil)" style="flex:1;min-width:300px">
       </div>
       <div class="fila" style="gap:6px;margin-top:8px"><button class="b p" id="arCrear">Analizar y crear tomas de paso</button><button class="b" id="arSoloGuardar" title="Solo registra las cuentas, sin buscar ahora">Solo guardar cuentas</button><span id="arMsg" class="chip gris" style="display:none"></span></div>
     </div>
@@ -647,7 +647,7 @@ let artistas = [], relojArt = null;
 function tarjetaArtista(a) {
   const c = a.cuentas, chip = (t, cls = 'gris') => el('span', { className: 'chip ' + cls }, t);
   const cuentas = [c.youtube && chip('YouTube ' + c.youtube.replace('https://www.youtube.com/', '')), c.tiktok && chip('TikTok @' + c.tiktok + (c.tiktokListo ? '' : c.tiktokVideo ? ' (se lee al buscar)' : ' (falta link de un video)'), c.tiktokListo || c.tiktokVideo ? 'gris' : 'med'),
-    c.instagram && chip('Instagram @' + c.instagram), c.x && chip('X @' + c.x), c.facebook && chip('Facebook ' + c.facebook)].filter(Boolean);
+    c.instagram && chip('Instagram @' + c.instagram), c.x && chip('X @' + c.x), (c.facebook || c.facebookVideos) && chip('Facebook ' + (c.facebook || '') + (c.facebookVideos ? ` (${c.facebookVideos} video${c.facebookVideos > 1 ? 's' : ''})` : ' (pega links de videos)'), c.facebookVideos ? 'gris' : 'med')].filter(Boolean);
   const t = a.trabajo, estadoT = t ? (t.estado === 'listo' ? '✔ listo' : t.estado === 'falló' ? '✖ falló' : '⏳ ' + t.estado) + ' (#' + t.id + ')' : 'sin búsqueda todavía';
   const btn = el('button', { className: 'b', textContent: 'Buscar más tomas', disabled: Boolean(t && ['corriendo', 'en cola'].includes(t.estado)), onclick: async () => { btn.disabled = true; try { await api('/api/tomas-de-paso', { persona: a.nombre }); cargarArtistas(); } catch (e) { alert(e.message); btn.disabled = false; } } });
   const editar = el('button', { className: 'b', textContent: 'Editar cuentas', onclick: () => { $('#arNombre').value = a.nombre; $('#arYoutube').value = c.youtube; $('#arInstagram').value = c.instagram; $('#arTiktok').value = c.tiktok ? '@' + c.tiktok : ''; $('#arX').value = c.x; $('#arFacebook').value = c.facebook; $('#arNombre').scrollIntoView({ behavior: 'smooth' }); } });

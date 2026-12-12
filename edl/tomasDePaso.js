@@ -102,4 +102,7 @@ const sirve = j => j.es && j.despejada !== false && j.vertical !== false && (j.l
 const AMPLIACION_MAX = 1.6;
 const ampliacion = (ancho, alto) => { const w = Math.min(ancho, alto * 9 / 16), h = w * 16 / 9; return +Math.max(1, 665 / w, 1183 / h).toFixed(2); };
 
-module.exports = { AMPLIACION_MAX, ampliacion, secDe, F_REG, COOKIES_TT, leerReg, anotar, deReg, esSuyo, listar, deYouTube, deTikTok, elegirVideos, tramos, cortesDe, juzgar, sirve, correr, norm, PROMPT_JUEZ, PROMPT_ELEGIR };
+// id estable de un link de video de Facebook (reel/ID, watch?v=ID, /videos/ID; si no, un resumen del link)
+const idFb = u => { const m = /(?:\/reel\/|[?&]v=|\/videos\/(?:[^/?#]+\/)?|\/share\/[rv]\/|fb\.watch\/)([\w-]+)/.exec(String(u)); return m ? m[1] : require('crypto').createHash('md5').update(String(u)).digest('hex').slice(0, 12); };
+
+module.exports = { AMPLIACION_MAX, ampliacion, secDe, F_REG, COOKIES_TT, leerReg, anotar, deReg, esSuyo, listar, deYouTube, deTikTok, elegirVideos, tramos, cortesDe, juzgar, sirve, correr, norm, PROMPT_JUEZ, PROMPT_ELEGIR, idFb };

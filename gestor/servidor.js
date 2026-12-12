@@ -115,7 +115,7 @@ function fichaArtista(k, x) {
   const t = [...trabajos].reverse().find(j => j.tomasDe === String(carpeta || SF.nombreDeCarpeta(x.nombre)).toLowerCase() || j.titulo === `Tomas de paso: ${x.nombre}`);
   const log = t ? String(t.log || '').split('\n').filter(l => /^(Cara|Candidatos|  (youtube|tiktok|instagram|bajado|Instagram|no se)|Tomas guardadas|Drive|Indexado|FALLO|Ninguna)/.test(l)).slice(-14) : [];
   return { nombre: x.nombre, carpeta, clips: clips.length, tomas: clips.filter(c => /^toma-/.test(c.nombre || '')).length, cara, img: aprobada && carpeta ? imgCara(carpeta) : cara === 'instagram' ? '/api/artista-foto?k=' + encodeURIComponent(k) : null,
-    cuentas: { youtube: x.youtube ? x.youtube.url : '', tiktok: x.tiktok || '', tiktokListo: Boolean(TP.secDe(x.tiktok, x)), tiktokVideo: Boolean(x.tiktokVideo), instagram: x.instagram || ig.usuario || '', x: x.x || '', facebook: x.facebook || '' },
+    cuentas: { youtube: x.youtube ? x.youtube.url : '', tiktok: x.tiktok || '', tiktokListo: Boolean(TP.secDe(x.tiktok, x)), tiktokVideo: Boolean(x.tiktokVideo), instagram: x.instagram || ig.usuario || '', x: x.x || '', facebook: x.facebook || '', facebookVideos: (x.facebookVideos || []).length },
     dondeSale: (x.dondeSale || []).map(c => c.canal), usados: (x.usados || []).length, trabajo: t ? { id: t.id, estado: t.estado, log } : null };
 }
 app.get('/api/artistas', (req, res) => { try { ok(res, { artistas: Object.entries(TP.leerReg()).map(([k, x]) => fichaArtista(k, x)).sort((a, b) => a.nombre.localeCompare(b.nombre)) }); } catch (e) { mal(res, e); } });
@@ -130,7 +130,11 @@ function cuentasDe(b) {
   const ttv = /tiktok\.com\/@([\w.-]+)\/video\/(\d+)/i.exec(String(b.tiktokVideo || '')); if (ttv) { out.tiktokVideo = 'https://www.tiktok.com/@' + ttv[1] + '/video/' + ttv[2]; out.tiktok = out.tiktok || ttv[1]; }
   if (b.instagram) out.instagram = usuario(b.instagram, /instagram\.com\/([\w.-]+)/i);
   if (b.x) out.x = usuario(b.x, /(?:x|twitter)\.com\/([\w.-]+)/i);
-  if (b.facebook) out.facebook = usuario(b.facebook, /facebook\.com\/([\w.-]+)/i);
+  // Facebook no deja listar los videos de un perfil: además de la página, se aceptan links de videos/reels suyos (se bajan uno por uno)
+  const fbs = String(b.facebook || '').split(/[\s,]+/).filter(Boolean), esVideoFb = l => /facebook\.com\/(?:reel\/|watch\/?\?v=|[\w.-]+\/videos\/|share\/[rv]\/)|fb\.watch\//i.test(l);
+  const fbVid = fbs.filter(esVideoFb).map(l => (/^https?:/.test(l) ? l : 'https://' + l).split('&')[0]), fbPag = fbs.find(l => !esVideoFb(l));
+  if (fbVid.length) out.facebookVideos = fbVid.slice(0, 8);
+  if (fbPag) out.facebook = usuario(fbPag, /facebook\.com\/([\w.-]+)/i);
   return out;
 }
 app.post('/api/artista', (req, res) => {
@@ -139,7 +143,7 @@ app.post('/api/artista', (req, res) => {
     const c = cuentasDe(req.body || {});
     TP.anotar(nombre, x => { x.nombre = nombre; if (c.youtube) x.youtube = { canal: x.youtube && x.youtube.url === c.youtube.url ? x.youtube.canal : '', url: c.youtube.url };
       if (c.tiktok && c.tiktok !== x.tiktok) { x.tiktok = c.tiktok; delete x.tiktokSec; } if (c.tiktokVideo) x.tiktokVideo = c.tiktokVideo;
-      for (const k of ['instagram', 'x', 'facebook']) if (c[k]) x[k] = c[k]; x.aMano = true; });
+      for (const k of ['instagram', 'x', 'facebook']) if (c[k]) x[k] = c[k]; if (c.facebookVideos) x.facebookVideos = [...new Set([...(x.facebookVideos || []), ...c.facebookVideos])].slice(-12); x.aMano = true; });
     if (c.instagram) { // la cuenta que da la dueña manda: se olvida lo que se había buscado (y la foto, si era de otra cuenta)
       const f = path.join(G.DM, 'instagram-personas.json'), r = leerJ(f) || {}, k = TP.norm(nombre), prev = r[k] || {};
       if (prev.usuario !== c.instagram) { r[k] = { usuario: c.instagram, fecha: new Date().toISOString().slice(0, 10), aMano: true }; require('../edl/respaldoIndice').escribirSeguro(f, r); }
@@ -913,7 +917,7 @@ const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.
     // Control remoto: pedir videos con un link, aprobar carpetas y reparto, recibir el video listo o el fallo, /estado.
     const control = require('./telegramControl').crearControl({ trabajos, guardar: guardarTrabajos, enviar: (m, c) => bot.enviar(m, c), accion: pedirPropio, leer: async ruta => { const r = await fetch(`http://127.0.0.1:${PUERTO}${ruta}`), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; },
       canales: () => Object.values(canales.cargar()).map(f => ({ ...f, clave: canales.normalizar(f.nombre), hermano: f.hermano ? canales.normalizar(f.hermano) : null, monetiza: f.monetiza !== false })), ficha: n => leerJ(path.join(dirNoticia(n), 'guion.json')), renders: path.join(G.DM, 'renders'), estadoArchivo: path.join(G.DM, 'gestor', 'telegram-control.json'), info: u => require('../envivo/grabar').infoDe(u), log: (...a) => anotar(...a) });
-    const bot = botTG = require('./telegramBot').crearBot({ token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID, trabajos, guardar: guardarTrabajos, alBoton: async (...a) => await avisosEV.alBoton(...a) || (vigiaTT && await vigiaTT.alBoton(...a)) || control.alBoton(...a), alMensaje: async m => await avisosEV.alMensaje(m) || control.alMensaje(m), estadoArchivo: path.join(G.DM, 'gestor', 'telegram.json'), log: (...a) => anotar(...a),
+    const bot = botTG = require('./telegramBot').crearBot({ token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID, trabajos, guardar: guardarTrabajos, alBoton: async (...a) => await avisosEV.alBoton(...a) || (vigiaTT && await vigiaTT.alBoton(...a)) || control.alBoton(...a), alMensaje: async m => await avisosEV.alMensaje(m) || await control.alMensaje(m) || Boolean(vigiaTT && await vigiaTT.alRespuesta(m, id => bot.raiz(id))), estadoArchivo: path.join(G.DM, 'gestor', 'telegram.json'), log: (...a) => anotar(...a),
       leerGuiones: t => t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); return { nombre: n, canal: g.canal, titulo: g.titulo, voz: vozDe(g), script: g.borrador || require('../envivo/noticiaCita').guionMarcado(g), error: DG.ver(dirNoticia(n)).error, palabras: g.palabras, cita: g.cita ? (g.cita.partes ? 'partes' : true) : false }; }),
       accion: pedirPropio });
     // Vigía de TikTok de chismes (gestor/vigiaTikTok.js): videos nuevos → tarjeta con resumen, «Versionar» e historias de Instagram.
@@ -927,7 +931,10 @@ const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.
         buscarCuenta: n => FI.buscarCuentaWeb(n),
         pedirNoticia: (url, msg, indicacion = '') => control.alMensaje({ message_id: msg, text: indicacion ? `${url}\n${indicacion}` : url }),
         // reality conocido → buscar el momento en su directo, de hora en hora hacia atrás (gestor/clipDeChisme.js)
-        buscarClip: async (t, msg, k) => { let a, info = {}; try { a = JSON.parse(fs.readFileSync(path.join(t.carpeta, 'analisis.json'), 'utf8')); } catch { return null; } try { info = JSON.parse(fs.readFileSync(path.join(t.carpeta, 'video.info.json'), 'utf8')); } catch { /* sin ficha */ }
+        clipActivo: k => clipTT.activa(k), msgDe: k => (clipTT.estado().busquedas[k] || {}).msg || null,
+        // ¿la pista nombra un reality que la superapp conoce? { nombre } o { nombre, sinDirecto } si no hay directo vigilado
+        realityDe: texto => { const CD = require('./clipDeChisme'), f = CD.realityDe(texto, require('../envivo/ficha').leerTodas(G.DM)); if (!f) return null; return CD.directoDe(f, agendaEV.estado().canales || []) ? { nombre: f.nombre } : { nombre: f.nombre, sinDirecto: true }; },
+        buscarClip: async (t, msg, k) => { let a, info = {}; try { a = JSON.parse(fs.readFileSync(path.join(t.carpeta, 'analisis.json'), 'utf8')); } catch { return null; } if (t.pistas && t.pistas.length) a.pista = t.pistas.map(p => p.texto).join(' / '); try { info = JSON.parse(fs.readFileSync(path.join(t.carpeta, 'video.info.json'), 'utf8')); } catch { /* sin ficha */ }
           const b = clipTT.iniciar({ a, publicado: info.timestamp, url: t.url, msg, clave: k, video: path.join(t.carpeta, 'video.mp4') }); if (b) await clipTT.tick(); return b; },
         cancelarClip: k => clipTT.cancelar(k),
         // Historias de una cuenta → leídas y agrupadas por tema (envivo/grupoHistorias.js); cada grupo guarda lo leído para hacer el video.
