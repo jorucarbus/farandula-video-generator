@@ -49,6 +49,8 @@ const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${pro
   const guardadas = [];
   for (const v of videos) {
     try {
+      const dim = require('../edl/biblioteca').dimensiones(v.ruta), amp = T.ampliacion(dim.ancho, dim.alto);
+      if (amp > T.AMPLIACION_MAX) { log(`  ${v.fuente} «${v.titulo.slice(0, 50)}»: resolución baja (${dim.ancho}x${dim.alto}, se ampliaría ${amp}×): no se usa`); continue; }
       const { dura, cortes } = await T.cortesDe(v.ruta), ts = T.tramos(cortes, dura); if (!ts.length) { log(`  ${v.fuente} ${v.id}: sin planos de 4 s o más`); continue; }
       const cuadros = ts.map(t => b64(['-ss', String((t.a + t.b) / 2), '-i', v.ruta]));
       const js = await T.juzgar(persona, refB64, cuadros, { llamar }), buenos = ts.filter((t, i) => T.sirve(js[i]));

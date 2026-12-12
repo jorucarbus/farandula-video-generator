@@ -10,6 +10,14 @@ test('tramos: planos de 4-12 s, máximo 2 por escena, ninguno corto', () => {
   assert.ok(!ts.some(t => t.a >= 50 && t.b <= 52)); // escena de 2 s: nada
 });
 
+test('ampliación: 1080p horizontal y 720p vertical sirven; 720p horizontal y 360p no', () => {
+  assert.ok(T.ampliacion(1920, 1080) <= T.AMPLIACION_MAX);
+  assert.ok(T.ampliacion(720, 1280) <= T.AMPLIACION_MAX);
+  assert.ok(T.ampliacion(1280, 720) > T.AMPLIACION_MAX);
+  assert.ok(T.ampliacion(480, 854) <= T.AMPLIACION_MAX); // va en la tarjeta de 665 px, no a pantalla completa
+  assert.ok(T.ampliacion(360, 640) > T.AMPLIACION_MAX);
+});
+
 test('registro: anota fuentes y videos usados; canal propio solo si el nombre coincide', () => {
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tomas-')), 'fuentes.json');
   T.anotar('Paolita Suárez', x => { x.usados.push('youtube:abc'); x.youtube = { canal: 'Paolita Suarez Oficial', url: 'u' }; }, f);

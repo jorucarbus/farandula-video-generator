@@ -97,4 +97,9 @@ async function juzgar(nombre, refB64, cuadrosB64, { llamar }) {
 // Letras encima de la cara o en el centro no tienen arreglo: se bota.
 const sirve = j => j.es && j.despejada !== false && j.vertical !== false && (j.letras || 'ninguna') !== 'encima' && j.limpia && j.nitida;
 
-module.exports = { secDe, F_REG, COOKIES_TT, leerReg, anotar, deReg, esSuyo, listar, deYouTube, deTikTok, elegirVideos, tramos, cortesDe, juzgar, sirve, correr, norm, PROMPT_JUEZ, PROMPT_ELEGIR };
+// Cuánto hay que ampliar el video para llenar la tarjeta del motor (665x1183, 9:16) recortado "cover": misma cuenta que edl/calidadClip.js.
+// Más de 1,6× se ve pastoso y calidadClip lo descarta: no vale la pena guardarlo ni subirlo.
+const AMPLIACION_MAX = 1.6;
+const ampliacion = (ancho, alto) => { const w = Math.min(ancho, alto * 9 / 16), h = w * 16 / 9; return +Math.max(1, 665 / w, 1183 / h).toFixed(2); };
+
+module.exports = { AMPLIACION_MAX, ampliacion, secDe, F_REG, COOKIES_TT, leerReg, anotar, deReg, esSuyo, listar, deYouTube, deTikTok, elegirVideos, tramos, cortesDe, juzgar, sirve, correr, norm, PROMPT_JUEZ, PROMPT_ELEGIR };
