@@ -585,9 +585,20 @@ app.post('/api/aprobar-carpetas', async (req, res) => {
       const p = propuestaDe(t, n, [...todas]).propuesta, nombresDe = k => [p.protagonista, ...p.otras].filter(Boolean).filter(o => o.carpeta === k).flatMap(o => o.nombres || []);
       escribir.push([path.join(dirNoticia(n), 'carpetas.json'), { protagonista: { carpeta: c.protagonista, nombres: nombresDe(c.protagonista) }, otras: otras.map(k => ({ carpeta: k, nombres: nombresDe(k) })), aprobado: new Date().toISOString() }]);
     }
+    // Link del evento en YouTube (la noticia vino de un texto pero el evento está grabado): antes del reparto se sacan tomas de ahí
+    // para cada carpeta aprobada (scripts/tomas-de-evento.js). Paso opcional: si falla, el video sigue con las tomas de siempre.
+    const evento = String(req.body.evento || '').trim(), idEv = evento && require('../scripts/tomas-de-evento').idYT(evento);
+    if (evento && !idEv) throw new Error('el link del evento tiene que ser un video de YouTube');
+    const fEv = t.fases[t.fase]; // la fase que sigue (Distribución): sus pasos corren antes de su pausa
+    if (fEv) fEv.pasos = fEv.pasos.filter(p => !/tomas-de-evento/.test(p.titulo || ''));
+    if (idEv && fEv) {
+      const cs = [...new Set(escribir.flatMap(([, d]) => [d.protagonista, ...d.otras]).map(x => x.carpeta))], ns = cs.map(c => { const d = escribir.map(([, x]) => [x.protagonista, ...x.otras].find(o => o.carpeta === c)).find(Boolean); return (d && d.nombres && d.nombres[0]) || ''; });
+      fEv.pasos.push({ ...node('tomas-de-evento.js', '--url', 'https://www.youtube.com/watch?v=' + idEv, '--carpetas', cs.join(','), '--nombres', ns.join('|')), opcional: true, titulo: `tomas-de-evento: ${cs.join(', ')} desde ${idEv}` });
+      t.evento = 'https://www.youtube.com/watch?v=' + idEv;
+    }
     for (const [f, d] of escribir) fs.writeFileSync(f, JSON.stringify(d, null, 1));
     t.propuestaDistribucion = null; // si cambiaron las carpetas, la propuesta de reparto se vuelve a calcular
-    t.log += `\n✔ Carpetas aprobadas: ${escribir.map(([, d]) => d.protagonista.carpeta + (d.otras.length ? ' + ' + d.otras.map(o => o.carpeta).join(', ') : '')).join(' | ')}\n`; seguir(t);
+    t.log += `\n✔ Carpetas aprobadas: ${escribir.map(([, d]) => d.protagonista.carpeta + (d.otras.length ? ' + ' + d.otras.map(o => o.carpeta).join(', ') : '')).join(' | ')}${idEv ? ` · tomas del evento ${t.evento}` : ''}\n`; seguir(t);
     ok(res, { id: t.id });
   } catch (e) { mal(res, e); }
 });

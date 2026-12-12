@@ -59,7 +59,7 @@ function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, cana
   const opciones = () => { const l = canales(), de = k => l.find(c => c.clave === k); return [...l.filter(c => c.monetiza && c.hermano && de(c.hermano)).map(c => ({ canal: c.nombre, gemelo: true, texto: `${c.nombre} + ${de(c.hermano).nombre}` })), ...l.map(c => ({ canal: c.nombre, gemelo: false, texto: `Solo ${c.nombre}` }))]; };
 
   // ---------------------------------------------------------------- carpetas y reparto
-  const textoCarpetas = (t, vs) => `📁 Carpetas · #${t.id}\n${corto(t.titulo, 150)}\n\n${vs.map(v => `${v.canal || v.nombre}: ${v.protagonista ? v.protagonista + (v.otras.length ? ' + ' + v.otras.join(', ') : '') + (v.segura ? '' : ' ⚠️ revísala, puede no ser') : '❓ no encontré carpeta'}`).join('\n')}\n\nPara cambiarlas, RESPONDE a este mensaje con la principal y, si quieres, otras separadas por coma.`;
+  const textoCarpetas = (t, vs) => `📁 Carpetas · #${t.id}\n${corto(t.titulo, 150)}\n\n${vs.map(v => `${v.canal || v.nombre}: ${v.protagonista ? v.protagonista + (v.otras.length ? ' + ' + v.otras.join(', ') : '') + (v.segura ? '' : ' ⚠️ revísala, puede no ser') : '❓ no encontré carpeta'}`).join('\n')}\n\nPara cambiarlas, RESPONDE a este mensaje con la principal y, si quieres, otras separadas por coma.${t.tgc && t.tgc.evento ? `\n\n🎥 Evento: ${t.tgc.evento} (saco tomas de ahí antes del video)` : '\nSi el evento está en YouTube, responde con su link y saco tomas de ahí.'}`;
   const tecladoCarpetas = (t, vs) => teclado([[...(vs.every(v => v.protagonista) ? [{ text: '✅ Hacer el video', callback_data: `p:${t.id}:${t.tgc.clave}` }] : []), { text: '✖ Cancelar', callback_data: `z:${t.id}` }]]);
   async function pedirCarpetas(t) {
     const r = await leer(`/api/carpetas-pendiente?id=${t.id}`);
@@ -137,7 +137,7 @@ function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, cana
       const c = t.tgc; if (!c || c.clave !== dato || t.estado !== 'por aprobar' || t.pausa !== c.pausa || c.enviando) { await responder('Ya no está pendiente'); return true; }
       c.enviando = true; c.resultado = '✔ Aprobado desde Telegram. Te mando el video cuando esté.'; // antes de llamar: si la revisión cierra el mensaje mientras tanto, dice lo correcto
       try {
-        if (c.pausa === 'carpetas') { t.tgReparto = true; await accion('/api/aprobar-carpetas', { id: t.id, carpetas: Object.fromEntries(c.videos.map(v => [v.nombre, { protagonista: v.protagonista, otras: v.otras }])) }); } else await accion('/api/aprobar-distribucion', { id: t.id });
+        if (c.pausa === 'carpetas') { t.tgReparto = true; await accion('/api/aprobar-carpetas', { id: t.id, carpetas: Object.fromEntries(c.videos.map(v => [v.nombre, { protagonista: v.protagonista, otras: v.otras }])), ...(c.evento ? { evento: c.evento } : {}) }); } else await accion('/api/aprobar-distribucion', { id: t.id });
       } catch (e) { delete c.enviando; delete c.resultado; delete t.tgReparto; throw e; }
       await responder('Haciendo el video'); if (t.tgc === c) await cerrarPregunta(t, c.resultado); return true;
     }
@@ -185,11 +185,17 @@ function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, cana
   async function alMensaje(m) {
     const texto = textoDe(m), r = m.reply_to_message, contestar = { reply_to_message_id: m.message_id };
     const t = r && trabajos.find(x => x.tgc && x.tgc.pausa === 'carpetas' && x.tgc.msg === r.message_id);
+    const ytEv = t && /https?:\/\/(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\/\S+/i.exec(texto);
+    if (ytEv) { // link del evento: se guarda y la pregunta se vuelve a mandar con él (las carpetas no cambian)
+      t.tgc = { ...t.tgc, evento: ytEv[0], clave: crypto.randomBytes(3).toString('hex') }; const vieja = t.tgc.msg, n = await decir(textoCarpetas(t, t.tgc.videos), tecladoCarpetas(t, t.tgc.videos)); t.tgc.msg = n.message_id; guardar();
+      await enviar('editMessageReplyMarkup', { message_id: vieja, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+      return true;
+    }
     if (t) {
       try {
         const { todas } = await leer(`/api/carpetas-pendiente?id=${t.id}`), [principal, ...otras] = buscarCarpetas(texto, todas.map(c => c.nombre)); if (!principal) throw new Error('escribe el nombre de la carpeta');
         const vs = t.tgc.videos.map(v => ({ ...v, protagonista: principal, segura: true, otras: [...new Set(otras)].filter(x => x !== principal) })), vieja = t.tgc.msg;
-        t.tgc = { pausa: 'carpetas', clave: crypto.randomBytes(3).toString('hex'), videos: vs }; const n = await decir(textoCarpetas(t, vs), tecladoCarpetas(t, vs)); t.tgc.msg = n.message_id; guardar();
+        t.tgc = { pausa: 'carpetas', clave: crypto.randomBytes(3).toString('hex'), videos: vs, ...(t.tgc.evento ? { evento: t.tgc.evento } : {}) }; const n = await decir(textoCarpetas(t, vs), tecladoCarpetas(t, vs)); t.tgc.msg = n.message_id; guardar();
         await enviar('editMessageReplyMarkup', { message_id: vieja, reply_markup: { inline_keyboard: [] } }).catch(() => {});
       } catch (e) { await decir('No se cambió: ' + corto(e.message, 400), contestar); }
       return true;
