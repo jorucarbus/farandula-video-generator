@@ -10,6 +10,20 @@ const { escenario } = require('./escenarios');
 const { LUGARES, PAISES, nombreDePieza, tokens, resolverPunto } = require('../edl/director');
 const { rostroEnVentana, USO_MAX_S } = require('../edl/biblioteca');
 const { encuadreParaTarjeta, pistaDeRostro } = require('../edl/rostrosLocales');
+const MARCAS_AUTO_MAX = 3; // resaltes automáticos por video
+// La voz escribe el nombre a su manera («Cukis» por La_Cukiss): una letra de diferencia vale en nombres de 5 letras o más.
+function esNombre(w, a) {
+  if (!w || !a) return false; if (w === a) return true; if (Math.min(w.length, a.length) < 5 || Math.abs(w.length - a.length) > 1) return false;
+  const d = Array.from({ length: w.length + 1 }, (_, i) => [i]); for (let j = 1; j <= a.length; j++) d[0][j] = j;
+  for (let i = 1; i <= w.length; i++) for (let j = 1; j <= a.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (w[i - 1] === a[j - 1] ? 0 : 1));
+  return d[w.length][a.length] <= 1;
+}
+// ¿El trazo queda dentro de la ventana del video en todo el tramo? (mismas medidas que trazarMarca en lienzo/elementos.js)
+function cabeMarca(m) {
+  if (m.tipo === 'flecha') return true; // la flecha se acomoda sola al lado libre
+  const k = m.tipo === 'cuadro' ? 0.8 * 1.08 : 0.8, ps = m.pista && m.pista.length ? m.pista.map(p => ({ cx: p.cx, cy: p.cy, rx: p.w * k, ry: p.h * k })) : [{ cx: m.cx, cy: m.cy, rx: m.rx * (m.tipo === 'cuadro' ? 1.08 : 1), ry: m.ry * (m.tipo === 'cuadro' ? 1.08 : 1) }];
+  return ps.every(p => p.cx - p.rx >= 0.01 && p.cx + p.rx <= 0.99 && p.cy - p.ry >= 0.01 && p.cy + p.ry <= 0.99);
+}
 const FORMAS_MARCA = ['circulo', 'cuadro', 'flecha']; // se alternan para que no sea siempre el mismo trazo
 // cfg.serieDe(ruta, ss, dur) (opcional) da la detección densa del tramo; sin ella se usan las muestras de la biblioteca
 const marcaDeRostro = (info, cara, ss, dur, t, k, forma, serieDe) => ({ tipo: forma === 'flecha' && cara.r > 0.24 ? 'circulo' : forma, /* una cara que ya llena el cuadro no necesita flecha */ cx: cara.cx, cy: cara.cy, rx: cara.r * 1.7, ry: cara.r * 1.7 * (9 / 16), pista: pistaDeRostro((serieDe && serieDe(info.ruta, ss, dur + 0.5)) || info.caras, info.ancho, info.alto, ss, dur, cara), lado: cara.cx < 0.5 ? 'der' : 'izq', t, semilla: 11 + k });
@@ -43,7 +57,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
   const idxEn = (k, ancla) => { const n = tokens(String(ancla))[0]; for (let i = V[k].desde; i < V[k].hasta; i++) if (tokens(palabras[i].palabra)[0] === n) return i; return V[k].desde; };
   const tPal = (k, ancla) => (ancla ? palabras[idxEn(k, ancla)].t0 : V[k].t0);
   const elementos = [], claves = new Set(), avisos = [], uso = new Map(), finClip = new Map(); // finClip: beat → segundo en que termina su clip real
-  let nMarca = 0; const rutasUsadas = new Set(); // archivos de clip que de verdad salieron en el montaje (para la rotación entre videos)
+  let nMarca = 0, marcasAuto = 0, ultMarca = -99; const rutasUsadas = new Set(); // archivos de clip que de verdad salieron en el montaje (para la rotación entre videos)
   const marca = (k, ancla) => { if (ancla) claves.add(idxEn(k, ancla)); };
   const cubre = [], tarjetas = [], pedidos = [], zoomsT = []; // zoomsT: segundos de las palabras clave (anclas de insignias, mapas y gráficos): ahí se da un golpe de zoom a la toma; // cubre: intervalos con una pieza PRINCIPAL en pantalla; tarjetas: solo las que van sobre el montaje; pedidos: clips que el director pidió para una frase
   const card = iv => { cubre.push(iv); tarjetas.push(iv); };
@@ -206,6 +220,14 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
           const cara = info.rostro && info.ancho ? rostroEnVentana(info.rostro, info.ancho, info.alto) : null;
           if (cara) { const tm = Math.min(cur + dur - 0.6, Math.max(cur + 0.3, tPal(pedido.k, pedido.marca.ancla))); marcas.push(marcaDeRostro(info, cara, ss, dur, tm, pedido.k, FORMAS_MARCA[nMarca++ % FORMAS_MARCA.length], cfg.serieDe)); marca(pedido.k, pedido.marca.ancla); }
           else avisos.push('frase ' + (pedido.k + 1) + ': sin coordenadas del rostro; la toma va sin círculo');
+        } else if (!cerca && !pedido && cfg.alias && cfg.alias.length && claveBeat(beatEn(cur)) === 'protagonista' && info.rostro && info.rostro.r >= 0.17 && info.ancho && marcasAuto < MARCAS_AUTO_MAX && cur - ultMarca >= 8) {
+          // RESALTE AUTOMÁTICO (pedido 2026-11-25): la toma es suya, su cara se ve grande y la voz la NOMBRA mientras sale: se marca su cara
+          // en esa palabra (círculo, cuadro o flecha, que siguen la cara). Pocas por video y separadas, para que no sea plantilla.
+          const kb = beatEn(cur); let ia = -1;
+          for (let i = V[kb].desde; i < V[kb].hasta; i++) { const p = palabras[i]; if (p.t0 >= cur + 0.3 && p.t0 <= cur + dur - 0.6 && cfg.alias.some(a => esNombre(tokens(p.palabra)[0], a))) { ia = i; break; } }
+          const cara = ia >= 0 ? rostroEnVentana(info.rostro, info.ancho, info.alto) : null;
+          const mk = cara ? [FORMAS_MARCA[nMarca % FORMAS_MARCA.length], 'circulo'].map(f => marcaDeRostro(info, cara, ssF, dur, palabras[ia].t0, kb, f, cfg.serieDe)).find(cabeMarca) : null; // una cara grande pegada al borde: el trazo se salía del video (#74); si no cabe, sin marca
+          if (mk) { nMarca++; marcas.push(mk); claves.add(ia); marcasAuto++; ultMarca = cur; avisos.push(`resalte de su cara en «${palabras[ia].palabra}» (${palabras[ia].t0.toFixed(1)} s)`); }
         }
         // Reencuadre: si una tarjeta tapa la parte baja del video mientras sale este tramo y la cara queda debajo, la toma se sube dentro de su tarjeta (sin círculo de por medio: las marcas van en coordenadas fijas)
         let enc = null; if (!marcas.length && (cerca ? pr.donde : info.caras) && tarjetas.some(([a, b]) => a < cur + dur + E.TRANS && b > cur)) { enc = cerca ? encuadreParaTarjeta([{ t: 0, caras: [{ cx: pr.donde[0], cy: pr.donde[1], w: pr.donde[2] * 2, h: pr.donde[2] * 2 * 9 / 16, p: 1 }] }], 720, 1280, 0, 1) : encuadreParaTarjeta(info.caras, info.ancho, info.alto, ssF, dur + E.TRANS); if (enc) avisos.push('reencuadre de la toma a los ' + cur.toFixed(1) + ' s (una tarjeta tapaba la cara)'); }

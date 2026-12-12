@@ -80,11 +80,13 @@ function pistaDeRostro(serie, ancho, alto, ss, dur, inicial = null) {
   const dist = (a, b) => Math.hypot(a.cx - b.cx, a.cy - b.cy);
   const muestras = serie.filter(q => q.t >= ss - 0.35 && q.t <= ss + dur + 0.5).map(q => ({ t: q.t, cajas: (q.caras || []).filter(c => c.p >= 0.6).map(c => cajaEnVentana(c, ancho, alto)) })).filter(m => m.cajas.length);
   if (!muestras.length) return null;
-  let ref = inicial ? { cx: inicial.cx, cy: inicial.cy } : null; const pista = [];
+  let ref = inicial ? { cx: inicial.cx, cy: inicial.cy } : null, tRef = null; const pista = [];
   for (const m of muestras) {
     const c = m.cajas.reduce((b, x) => (!ref ? (x.w * x.h > b.w * b.h ? x : b) : (dist(x, ref) < dist(b, ref) ? x : b)), m.cajas[0]);
-    if (ref && dist(c, ref) > 0.35) continue;
-    pista.push({ t: m.t, cx: c.cx, cy: c.cy, w: c.w, h: c.h }); ref = c;
+    // un salto mayor que lo que una cara se mueve en ese tiempo es OTRA cara (#Carlos Alberto 2026-12-12: perdió la suya bajo el sombrero y
+    // a los 0,9 s saltó a la cabeza de la vaca, 0,23 más a la derecha): se ignora y la marca se queda donde la vio por última vez
+    if (ref && dist(c, ref) > Math.min(0.35, 0.12 + 0.08 * (tRef == null ? 0 : m.t - tRef))) continue;
+    pista.push({ t: m.t, cx: c.cx, cy: c.cy, w: c.w, h: c.h }); ref = c; tRef = m.t;
   }
   return pista.length ? pista : null;
 }

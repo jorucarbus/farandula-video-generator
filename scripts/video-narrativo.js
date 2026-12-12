@@ -50,6 +50,15 @@ function sinNegro(ruta, ss) {
   let carpetasDePersonas = []; // [{carpeta, alias}] de las otras personas: su círculo sale de su propia carpeta (edl/rostroDeCarpeta.js)
   const rEtiq = path.join(RAIZ, `${carpeta}.etiquetas.json`), rClips = path.join(RAIZ, `${carpeta}.clips.json`);
   const protagonista = arg('--protagonista', carpeta.replace(/_/g, ' '));
+  // Palabras que nombran a la protagonista de ESTE video (para marcar su cara cuando se la nombra): su NOMBRE DE PILA y sus alias
+  // aprendidos de una palabra («Cookies» → La_Cukiss). Nunca el apellido suelto: «Cintia Cossio» es la hermana de Yeferson Cossio (#74).
+  // Antes iban los alias de la plantilla del muñeco (Leidy), que no servían para ningún otro video.
+  function aliasProtagonista(nombre, carp, otros = []) {
+    const n = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9ñ]+/).filter(w => w.length >= 4 && !['oficial', 'real'].includes(w));
+    let extra = []; try { const reg = require('../edl/aliasPersonas').cargar(); extra = Object.entries(reg.alias || reg).filter(([k, v]) => (v && (v.carpeta || v)) === carp && n(k).length === 1).map(([k]) => k); } catch { /* sin alias aprendidos */ }
+    const deOtros = new Set(otros.flatMap(n)), apellidos = new Set([...n(nombre).slice(1), ...n(String(carp).replace(/_/g, ' ')).slice(1)]);
+    return [...new Set([n(nombre)[0], n(String(carp).replace(/_/g, ' '))[0], ...extra.flatMap(n)])].filter(w => w && !apellidos.has(w) && !deOtros.has(w));
+  }
   // Los videos viven en Drive: solo se bajan los que este video va a usar (y se borran solos a las 48 h, salvo las carpetas recurrentes).
   const hidratar = async ids => {
     const faltan = [...new Set(ids)].filter(id => rutaDe[id] && !fs.existsSync(rutaDe[id])); if (!faltan.length) return;
@@ -216,7 +225,7 @@ function sinNegro(ruta, ss) {
   console.log(citas.length ? `CITAS (la protagonista habla): ${citas.map(c => c.t0.toFixed(1) + '-' + c.t1.toFixed(1) + 's').join(', ')}` : 'Sin citas: la protagonista solo reacciona (no hay sincronía labial).');
   const letras = process.argv.includes('--sin-revisar-letras') ? proteccion : LET.crearSesion({ proteccion, log: m => console.log(m) }); // tomas con letras encima: otro momento, otro encuadre o fuera (edl/letrasEnToma.js)
   const proteger = letras ? (info, ss, tarjeta) => { const c = rutaAClip.get(info.ruta) || { carpeta: path.basename(path.dirname(info.ruta)), id: path.basename(info.ruta, '.mp4').replace(/^src_/, '') }, q = (info.caras || []).filter(x => x.t >= ss - 0.3 && x.t <= ss + 3 && x.caras && x.caras.length).map(x => x.caras[0].cx).sort((a, b) => a - b); return letras.toma({ ...c, ruta: info.ruta, ss, tarjeta, centro: info.ancho > info.alto * 0.6 && q.length ? q[q.length >> 1] : 0.5 }); } : null;
-  const { elementos, claves, avisos, rutasUsadas } = ensamblar(escenas, g.beats.slice(0, escenas.length), V, palabras, { ...cab, proteger, serieDe: process.argv.includes('--sin-rostros-locales') ? null : require('../edl/rostrosLocales').serieDensa, cola: hasta > V[V.length - 1].t1 + 0.9 ? { t0: V[V.length - 1].t1 + 0.4, t1: hasta } : null, proporcion: 0.30, clips: cfgClips, relleno, montaje, voz, ajustarSs: sinNegro, alias: require('../edl/storyboard').REACCIONES.protagonista.alias });
+  const { elementos, claves, avisos, rutasUsadas } = ensamblar(escenas, g.beats.slice(0, escenas.length), V, palabras, { ...cab, proteger, serieDe: process.argv.includes('--sin-rostros-locales') ? null : require('../edl/rostrosLocales').serieDensa, cola: hasta > V[V.length - 1].t1 + 0.9 ? { t0: V[V.length - 1].t1 + 0.4, t1: hasta } : null, proporcion: 0.30, clips: cfgClips, relleno, montaje, voz, ajustarSs: sinNegro, alias: aliasProtagonista(protagonista, carpeta, [...(g.personas || []).map(p => p.nombre), ...carpetasDePersonas.flatMap(p => [p.carpeta.replace(/_/g, ' '), ...(p.alias || [])])].filter(x => x && !String(x).toLowerCase().includes(protagonista.toLowerCase()))) });
   if (proteccion) { try { fs.writeFileSync(path.join(dirGuion, 'proteccion.json'), JSON.stringify(proteccion.hechas, null, 1)); } catch { /* opcional */ } const n = e => proteccion.hechas.filter(h => h.estado === e).length; console.log(`PROTECCIÓN: ${n('normal')} normal(es), ${n('cerca')} más cerca, ${n('sticker')} con sticker, ${n('blur')} difuminada(s), ${n('descartada')} descartada(s)`); }
   if (letras && letras !== proteccion) { try { fs.writeFileSync(path.join(dirGuion, 'letras.json'), JSON.stringify(letras.hechas, null, 1)); } catch { /* opcional */ } const n = e => letras.hechas.filter(h => h.estado === e).length; console.log(`LETRAS: ${n('normal')} toma(s) sin letras, ${n('tramo')} en otro momento, ${n('recorte')} reencuadrada(s), ${n('descartada')} descartada(s)${n('sin medir') ? `, ${n('sin medir')} SIN MEDIR` : ''}`); }
   if (avisos.length) console.log('AVISOS:', avisos.join(' | '));
