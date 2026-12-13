@@ -152,6 +152,16 @@ app.post('/api/artista', (req, res) => {
     ok(res, { ficha: fichaArtista(TP.norm(nombre), TP.deReg(nombre)), trabajo });
   } catch (e) { mal(res, e); }
 });
+// Cara que el motor no conoce: ella pega links donde sale la persona y se triangula (scripts/cara-referencias.js), luego sus tomas de paso
+app.post('/api/referencias', (req, res) => {
+  try {
+    const persona = String(req.body.persona || '').replace(/\s+/g, ' ').trim(); if (!/^[\p{L}][\p{L} .'-]{2,58}$/u.test(persona)) throw new Error('nombre inválido');
+    const links = require('../scripts/cara-referencias').limpiarLinks(req.body.links); if (links.length < 2) throw new Error('pega al menos 2 links distintos donde salga ' + persona);
+    const t = req.body.id ? trabajos.find(x => String(x.id) === String(req.body.id)) : null, noticia = t && t.nombres ? ['--noticia', dirNoticia(t.nombres[0])] : [];
+    const j = encolar(`Cara por referencias: ${persona}`, [{ ...node('cara-referencias.js', '--persona', persona, '--links', links.join('|'), ...noticia), titulo: `Triangular la cara de ${persona} (${links.length} links) y buscar sus tomas` }]);
+    ok(res, { id: j.id, links: links.length });
+  } catch (e) { mal(res, e); }
+});
 app.post('/api/tomas-de-paso', (req, res) => { try { ok(res, pedirTomas(req.body.persona)); } catch (e) { mal(res, e); } });
 // Automático: personas de los TikToks vigilados de las últimas 24 h sin carpeta o con menos de 5 clips. Cada persona como mucho
 // una vez por semana (registro data-motor/fuentes-personas.json) y 2 por día en total.
