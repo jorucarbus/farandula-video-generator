@@ -6,7 +6,7 @@ const RAIZ = path.join(__dirname, '..'), PL = require('../lienzo/plantillas'), L
 const { createCanvas, loadImage } = require('@napi-rs/canvas');
 const FFMPEG = process.env.FFMPEG_BIN || require('ffmpeg-static');
 const SALIDA = path.join(RAIZ, 'data-motor', 'plantillas-muestras');
-const W = 540, H = 960, FPS = 30, DUR = 3.2, T0 = 0.3;
+const W = 540, H = 960, FPS = 30, T0 = 0.3; let DUR = 3.2;
 
 function fondoDeMuestra() { // un cuadro de una toma real cualquiera (solo para ver la plantilla en contexto)
   const f = path.join(SALIDA, '_fondo.jpg'); if (fs.existsSync(f)) return f;
@@ -24,6 +24,7 @@ function lugar(f) {
   if (f.tipo === 'cifra') return { cx: 0.5, cy: 0.86 };
   if (f.tipo === 'cita' || f.tipo === 'vs') return { cx: 0.5, cy: 0.80 };
   if (f.tipo === 'lista') return { cx: 0.5, cy: 0.83 };
+  if (f.tipo === 'mapa') return { cx: 0.5, cy: 0.83 };
   if (f.tipo === 'retrato') { const R = 0.13 * 1080 * 1.09; return { cx: LAT.cxLateral('izq', R, 1 / 3), cy: LAT.cyLateral(R) }; }
   if (f.tipo === 'marco') return { cx: 0.5, cy: 0.64 };
   if (f.tipo === 'sello') return { cx: 0.5, cy: 0.78 };
@@ -32,7 +33,9 @@ function lugar(f) {
 
 async function muestra(f, fondo) {
   const sal = path.join(SALIDA, `${f.id}.mp4`), datos = { ...(f.ejemplo || {}) };
+  if (f.tipo === 'mapa') datos.caja = ({ w, h, escala }) => ({ ancho: Math.round(w * 0.86 / escala) + 60, alto: Math.round(h * 0.30 / escala) + 60 });
   if (f.tipo === 'marco') { const m = f.margen || 30; datos.caja = ({ w, escala }) => { const WW = Math.round(w * 0.616), HH = Math.round(WW * 16 / 9); return { ancho: Math.round(WW / escala) + 2 * m, alto: Math.round(HH / escala) + 2 * m }; }; }
+  DUR = f.tipo === 'mapa' ? 4.2 : 3.2;
   const p = PL.pieza({ id: f.id, datos, ...lugar(f), t0: T0, t1: DUR }); await p.preparar({ w: W, h: H, fps: FPS });
   const img = fondo ? await loadImage(fs.readFileSync(fondo)) : null, c = createCanvas(W, H), ctx = c.getContext('2d'), u = Math.min(W, H);
   const ff = spawn(FFMPEG, ['-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', String(FPS), '-i', '-', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '24', '-movflags', '+faststart', sal]);

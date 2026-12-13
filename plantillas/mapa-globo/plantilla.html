@@ -1,0 +1,112 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<script src="../../node_modules/d3-array/dist/d3-array.min.js"></script><script src="../../node_modules/d3-geo/dist/d3-geo.min.js"></script>
+<script src="../../assets/mapas/mundo.js"></script>
+<style>
+.marco { position: absolute; left: 30px; top: 30px; right: 30px; bottom: 30px; border-radius: 40px; background: #fff; padding: 8px; box-shadow: 0 14px 26px rgba(40,30,20,.34); }
+canvas { display: block; border-radius: 33px; }
+</style></head><body><div class="raiz"><div class="marco"><canvas></canvas></div></div>
+<script>
+const cargar = src => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error('no carga ' + src)); i.src = src; });
+const pixeles = (img, w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(img, 0, 0, w, h); return x.getImageData(0, 0, w, h).data; };
+window.armar = async d => {
+  await document.fonts.load('20px Outfit'); // el canvas no espera la fuente por sí solo
+  const dpr = window.devicePixelRatio || 1, W = d.ancho - 76, H = d.alto - 76, cv = $('canvas');
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  const ctx = cv.getContext('2d'), CW = cv.width, CH = cv.height;
+  // texturas: el mundo (4096x2048) y América Latina en detalle (lon -125..-25, lat 35..-60, 60 px por grado)
+  const [im1, im2] = await Promise.all([cargar('../../assets/mapas/tierra-8k.jpg'), cargar('../../assets/mapas/tierra-latam.jpg')]);
+  const T1 = { w: 4096, h: 2048, p: pixeles(im1, 4096, 2048) }, T2 = { w: im2.width, h: im2.height, p: pixeles(im2, im2.width, im2.height) };
+  const paisDe = n => MUNDO.paises.find(p => p.n === n || p.es === n);
+  const feat = p => p && ({ type: 'Feature', geometry: p.g });
+  const continente = p => { if (!p || p.g.type !== 'MultiPolygon') return feat(p); const m = p.g.coordinates.map(c => ({ c, a: d3.geoArea({ type: 'Polygon', coordinates: c }) })).sort((a, b) => b.a - a.a)[0].c; return { type: 'Feature', geometry: { type: 'Polygon', coordinates: m } }; }; // Galápagos no debe mover el encuadre
+  const punto = p => { if (!p) return null; if (p.lon != null) return p; const f = paisDe(p.pais); if (!f) return null; const c = d3.geoCentroid(continente(f)); return { lon: c[0], lat: c[1], nombre: p.nombre || f.es, pais: f }; };
+  const desde = punto(d.desde), hasta = punto(d.hasta) || (d.lugar ? d.lugar : null);
+  const paisF = d.pais ? paisDe(d.pais) : hasta && hasta.pais ? hasta.pais : null;
+  const destino = hasta || (paisF ? (() => { const c = d3.geoCentroid(continente(paisF)); return { lon: c[0], lat: c[1], nombre: d.nombrePais || paisF.es }; })() : { lon: -78.5, lat: -1.5, nombre: '' });
+  const viaje = Boolean(desde && hasta), tSale = .45;
+  let tPin = Number.isFinite(d.tPin) ? d.tPin : 1.0; if (viaje) tPin = Math.max(tSale + 1.7, tPin + .4);
+  // cámara final: el país (o la ruta) llena el cuadro
+  const centro = viaje ? d3.geoInterpolate([desde.lon, desde.lat], [hasta.lon, hasta.lat])(.5) : paisF ? d3.geoCentroid(continente(paisF)) : [destino.lon, destino.lat];
+  const objetivo = viaje ? { type: 'MultiPoint', coordinates: [[desde.lon, desde.lat], [hasta.lon, hasta.lat]] } : paisF ? continente(paisF) : { type: 'Point', coordinates: [destino.lon, destino.lat] };
+  const pad = viaje ? CW * .16 : CW * .14, pf = d3.geoOrthographic().rotate([-centro[0], -centro[1]]).fitExtent([[pad, pad * 1.5], [CW - pad, CH - pad * .6]], objetivo); // arriba queda lugar para el pin y su nombre
+  const S0 = CH * .40, S1 = Math.max(S0 * 1.05, Math.min(pf.scale(), CH * 40)), T1x = pf.translate();
+  const cam = { lon: centro[0] - (viaje ? 40 : 75), lat: centro[1] * .3 + 8, s: S0, tx: CW / 2, ty: CH / 2, pin: 0, avion: 0, luz: 0 };
+  const tc = Math.max(1.1, Math.min(viaje ? tSale + 1.0 : tPin - .1, 2.2)); // la cámara llega antes de que se nombre el lugar
+  const vecinos = MUNDO.paises.filter(p => paisF ? p !== paisF : true), provs = paisF ? MUNDO.provincias.filter(p => p.a3 === paisF.a3) : [];
+  const muestra = (T, u, v) => { // bilineal
+    const x = u * (T.w - 1), y = v * (T.h - 1), x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, x1 = Math.min(T.w - 1, x0 + 1), y1 = Math.min(T.h - 1, y0 + 1), p = T.p;
+    const a = (y0 * T.w + x0) * 4, b = (y0 * T.w + x1) * 4, c = (y1 * T.w + x0) * 4, e = (y1 * T.w + x1) * 4, o = [0, 0, 0];
+    for (let k = 0; k < 3; k++) o[k] = (p[a + k] * (1 - fx) + p[b + k] * fx) * (1 - fy) + (p[c + k] * (1 - fx) + p[e + k] * fx) * fy; return o; };
+  const img = ctx.createImageData(CW, CH);
+  function dibujar() {
+    const pr = d3.geoOrthographic().rotate([-cam.lon, -cam.lat]).scale(cam.s).translate([cam.tx, cam.ty]).clipAngle(90).precision(.3);
+    const D = img.data, fino = cam.s > CH * 1.5, paso = 1;
+    for (let y = 0; y < CH; y += paso) for (let x = 0; x < CW; x += paso) {
+      const i = (y * CW + x) * 4, ll = pr.invert([x + .5, y + .5]), dx = x - cam.tx, dy = y - cam.ty, dentro = dx * dx + dy * dy <= cam.s * cam.s;
+      if (!ll || !dentro) { const g = 1 - Math.min(1, Math.hypot(x - CW / 2, y - CH / 2) / CW); D[i] = 9 + 14 * g; D[i + 1] = 16 + 22 * g; D[i + 2] = 38 + 34 * g; D[i + 3] = 255; continue; }
+      const [lon, lat] = ll; let c;
+      if (fino && lon > -125 && lon < -25 && lat < 35 && lat > -60) c = muestra(T2, (lon + 125) / 100, (35 - lat) / 95); else c = muestra(T1, (lon + 180) / 360, (90 - lat) / 180);
+      const borde = Math.sqrt(Math.max(0, 1 - (dx * dx + dy * dy) / (cam.s * cam.s))), sombra = cam.s < CH * 1.2 ? .55 + .45 * borde : 1; // el globo se ve redondo
+      D[i] = c[0] * sombra; D[i + 1] = c[1] * sombra; D[i + 2] = c[2] * sombra; D[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    if (cam.s < CH * 1.4) { const g = ctx.createRadialGradient(cam.tx, cam.ty, cam.s * .98, cam.tx, cam.ty, cam.s * 1.12); g.addColorStop(0, 'rgba(120,180,255,.45)'); g.addColorStop(1, 'rgba(120,180,255,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cam.tx, cam.ty, cam.s * 1.12, 0, 7); ctx.moveTo(cam.tx + cam.s * .985, cam.ty); ctx.arc(cam.tx, cam.ty, cam.s * .985, 0, 7, true); ctx.fill('evenodd'); } // halo solo por fuera del globo
+    const ruta = d3.geoPath(pr, ctx);
+    ctx.lineJoin = 'round'; ctx.lineWidth = 1.2 * dpr; ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); vecinos.forEach(p => ruta(feat(p))); ctx.stroke();
+    if (paisF) {
+      ctx.save(); ctx.beginPath(); ruta(feat(paisF)); ctx.fillStyle = `rgba(229,23,63,${.30 * cam.luz})`; ctx.fill();
+      ctx.shadowColor = 'rgba(229,23,63,.9)'; ctx.shadowBlur = 14 * dpr * cam.luz; ctx.lineWidth = 3.2 * dpr; ctx.strokeStyle = `rgba(255,255,255,${.4 + .6 * cam.luz})`; ctx.stroke(); ctx.restore();
+      if (cam.luz > .3) { ctx.lineWidth = 1 * dpr; ctx.strokeStyle = `rgba(255,255,255,${.4 * cam.luz})`; ctx.setLineDash([4 * dpr, 4 * dpr]); ctx.beginPath(); provs.forEach(p => ruta(feat(p))); ctx.stroke(); ctx.setLineDash([]); }
+    }
+    if (cam.luz > .5 && !viaje) { // nombres de los vecinos que se ven (en una ruta estorban)
+      ctx.font = `${Math.round(18 * dpr)}px Outfit`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const m = 60 * dpr, vistos = vecinos.filter(p => d3.geoArea(feat(p)) > 2e-4 && d3.geoDistance(d3.geoCentroid(continente(p)), [cam.lon, cam.lat]) < 0.6).map(p => { // el nombre va en el centro de la parte del vecino que se ve
+        const g = continente(p).geometry.coordinates[0], xs = [], ys = []; for (let k = 0; k < g.length; k += 2) { const q = pr(g[k]); if (q && q[0] > m && q[0] < CW - m && q[1] > m * .6 && q[1] < CH - m * .6) { xs.push(q[0]); ys.push(q[1]); } }
+        if (xs.length < 8) return null; const bx = [Math.min(...xs), Math.max(...xs)], by = [Math.min(...ys), Math.max(...ys)]; return { p, xy: [(bx[0] + bx[1]) / 2, (by[0] + by[1]) / 2], area: (bx[1] - bx[0]) * (by[1] - by[0]) };
+      }).filter(v => v && v.area > (90 * dpr) ** 2).slice(0, 5);
+      ctx.globalAlpha = Math.min(1, (cam.luz - .5) * 2);
+      for (const v of vistos) { ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillText(v.p.es.toUpperCase(), v.xy[0] + 1.5 * dpr, v.xy[1] + 1.5 * dpr); ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillText(v.p.es.toUpperCase(), v.xy[0], v.xy[1]); }
+      ctx.globalAlpha = 1;
+    }
+    if (viaje && cam.avion > 0) { // ruta punteada y avión
+      const ip = d3.geoInterpolate([desde.lon, desde.lat], [hasta.lon, hasta.lat]), n = 60, pts = [];
+      for (let k = 0; k <= n * cam.avion; k++) pts.push(pr(ip(k / n)));
+      ctx.save(); ctx.setLineDash([10 * dpr, 8 * dpr]); ctx.lineCap = 'round'; ctx.lineWidth = 4 * dpr; ctx.strokeStyle = d.colores.rojo; ctx.shadowColor = 'rgba(0,0,0,.4)'; ctx.shadowBlur = 4 * dpr;
+      ctx.beginPath(); pts.forEach((q, k) => q && (k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.stroke(); ctx.restore();
+      const o = pr([desde.lon, desde.lat]); if (o) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(o[0], o[1], 7 * dpr, 0, 7); ctx.fill(); ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(o[0], o[1], 4 * dpr, 0, 7); ctx.fill(); if (desde.nombre) pastilla(desde.nombre, o[0], o[1] + 26 * dpr, '#111'); }
+      if (cam.avion < 1 && pts.length > 1) { const a = pts[pts.length - 1], b = pts[Math.max(0, pts.length - 3)]; if (a && b) avion(a[0], a[1], Math.atan2(a[1] - b[1], a[0] - b[0])); }
+    }
+    if (cam.pin > 0) { // pin que cae y rebota
+      const p = pr([destino.lon, destino.lat]); if (p) {
+        const q = cam.pin, caida = Math.min(1, q / .45), reb = caida < 1 ? -(1 - caida) * (1 - caida) * CH * .35 : -Math.abs(Math.sin((q - .45) * 9)) * Math.exp(-(q - .45) * 5) * CH * .04, r = 22 * dpr, y = p[1] + reb;
+        if (q > .45) { const k = Math.min(1, (q - .45) / .9); ctx.strokeStyle = `rgba(255,255,255,${.7 * (1 - k)})`; ctx.lineWidth = 3 * dpr; ctx.beginPath(); ctx.arc(p[0], p[1], r * (1 + k * 2.6), 0, 7); ctx.stroke(); }
+        ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 8 * dpr; ctx.shadowOffsetY = 4 * dpr; ctx.fillStyle = d.colores.rojo; ctx.beginPath(); ctx.arc(p[0], y - r * 1.7, r, Math.PI * .82, Math.PI * .18); ctx.lineTo(p[0], y); ctx.closePath(); ctx.fill(); ctx.restore();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p[0], y - r * 1.7, r * .4, 0, 7); ctx.fill();
+        if (destino.nombre && q > .35) { ctx.globalAlpha = Math.min(1, (q - .35) / .2); pastilla(destino.nombre, p[0], y - r * 4.1, '#111', true); ctx.globalAlpha = 1; }
+      }
+    }
+  }
+  function pastilla(t, x, y, fondo, grande) {
+    const tam = Math.round((grande ? 26 : 19) * dpr); ctx.font = `${tam}px Outfit`; const tw = ctx.measureText(t).width, pw = tw + tam * 1.4, ph = tam * 1.75;
+    const X = Math.max(6 * dpr, Math.min(CW - pw - 6 * dpr, x - pw / 2));
+    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.4)'; ctx.shadowBlur = 8 * dpr; ctx.shadowOffsetY = 3 * dpr; ctx.fillStyle = fondo; ctx.beginPath(); ctx.roundRect(X, y - ph / 2, pw, ph, ph / 2); ctx.fill(); ctx.restore();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, X + pw / 2, y + tam * .05);
+  }
+  function avion(x, y, ang) {
+    const s = 16 * dpr, m = [[1, 0], [.25, -.13], [-.05, -.8], [-.3, -.8], [-.25, -.14], [-.8, -.1], [-.95, -.38], [-1.1, -.38], [-1, 0]];
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 6 * dpr; ctx.fillStyle = '#fff'; ctx.beginPath();
+    m.forEach(([a, b], i) => (i ? ctx.lineTo(a * s, b * s) : ctx.moveTo(a * s, b * s))); m.slice(0, -1).reverse().forEach(([a, b]) => ctx.lineTo(a * s, -b * s)); ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+  const tl = gsap.timeline({ paused: true, onUpdate: dibujar });
+  tl.fromTo('.marco', { scale: .9, opacity: 0 }, { scale: 1, opacity: 1, duration: .3, ease: 'back.out(1.6)' }, 0)
+    .to(cam, { lon: centro[0], lat: centro[1], duration: tc * .62, ease: 'power2.inOut' }, .05)
+    .to(cam, { s: S1, tx: T1x[0], ty: T1x[1], duration: tc * .55, ease: 'power3.inOut' }, tc * .45)
+    .to(cam, { luz: 1, duration: .45, ease: 'power1.out' }, tc * .85);
+  if (viaje) tl.to(cam, { avion: 1, duration: tPin - tSale, ease: 'power1.inOut' }, tSale);
+  tl.to(cam, { pin: 1.6, duration: 1.6, ease: 'none' }, viaje ? tPin : Math.max(tPin, tc - .1)); // el pin no cae mientras el globo todavía gira
+  tl.to(cam, { s: S1 * 1.04, duration: 1.0, ease: 'none' }, Math.max(tc, tPin) + .4); // deriva leve al final
+  dibujar();
+  return { tl };
+};
+</script></body></html>

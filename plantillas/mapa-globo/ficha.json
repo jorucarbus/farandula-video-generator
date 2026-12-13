@@ -1,0 +1,25 @@
+{
+ "tipo": "mapa",
+ "nombre": "Mapa con globo y relieve",
+ "descripcion": "La Tierra real (NASA) gira hasta el lugar y acerca; el país se ilumina con sus provincias, los vecinos llevan su nombre y cae el pin. También hace rutas de avión.",
+ "ancho": 990,
+ "alto": 636,
+ "ancla": {
+  "x": 0.5,
+  "y": 0.5
+ },
+ "flota": false,
+ "ejemplo": {
+  "pais": "Ecuador",
+  "lugar": {
+   "lon": -79.89,
+   "lat": -2.19,
+   "nombre": "Guayaquil"
+  },
+  "tPin": 1.9,
+  "caja": {
+   "ancho": 990,
+   "alto": 636
+  }
+ }
+}

@@ -666,7 +666,7 @@ function pintarArtistas() {
   const t = $('#arBuscar').value.trim().toLowerCase(), filas = artistas.filter(a => !t || a.nombre.toLowerCase().includes(t));
   $('#listaArtistas').replaceChildren(...(filas.length ? filas.map(tarjetaArtista) : [el('div', { className: 'vacio' }, 'Todavía no hay artistas registrados.')]));
 }
-const TIPOS_PL = { insignia: 'Íconos con etiqueta', sello: 'Sello de rumor', cifra: 'Cifras', marco: 'Marco del clip', cita: 'Citas', lista: 'Listas', retrato: 'Fotos en círculo', vs: 'Versus' };
+const TIPOS_PL = { insignia: 'Íconos con etiqueta', sello: 'Sello de rumor', cifra: 'Cifras', marco: 'Marco del clip', cita: 'Citas', lista: 'Listas', retrato: 'Fotos en círculo', vs: 'Versus', mapa: 'Mapas' };
 async function cargarPlantillas() {
   const caja = $('#gridPlantillas'); let d; try { d = await api('/api/plantillas'); } catch (e) { caja.textContent = '⚠ ' + e.message; return; }
   caja.innerHTML = '';

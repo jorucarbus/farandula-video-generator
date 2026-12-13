@@ -41,7 +41,7 @@ let nav = null;
 function navegador() {
   if (!nav) {
     const { chromium } = require('playwright-core');
-    nav = chromium.launch({ channel: process.env.PLANTILLAS_NAVEGADOR || 'msedge', headless: true }).catch(e => { nav = null; throw new Error('no pude abrir Edge para grabar plantillas: ' + e.message.split('\n')[0]); });
+    nav = chromium.launch({ channel: process.env.PLANTILLAS_NAVEGADOR || 'msedge', headless: true, args: ['--allow-file-access-from-files'] /* texturas de los mapas */ }).catch(e => { nav = null; throw new Error('no pude abrir Edge para grabar plantillas: ' + e.message.split('\n')[0]); });
   }
   return nav;
 }

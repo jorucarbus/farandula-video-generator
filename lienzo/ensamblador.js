@@ -74,6 +74,8 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
   const lista = o => { const id = piel('lista'), viejo = E.listaNumerada(o); return id ? PL.pieza({ id, datos: { titulo: o.titulo || '', items: o.items.map(i => ({ texto: i.texto, t: rel(i.t, o.t0) })) }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
   const retrato = o => { const id = piel('retrato'), viejo = E.retrato(o); return id ? PL.pieza({ id, datos: { foto: o.foto, nombre: o.nombre || '', radio: Math.round(o.r * 1080), espejo: Boolean(o.espejo) }, cx: o.cx, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
   const vs = o => { const id = o.tarjeta ? piel('vs') : null, viejo = E.vs(o); return id ? PL.pieza({ id, datos: { fotoA: o.a.foto, nombreA: o.a.nombre || '', fotoB: o.b.foto, nombreB: o.b.nombre || '' }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
+  const mapa = o => { const id = piel('mapa'), viejo = E.mapa(o); if (!id) return viejo; const pt = p => p && (p.lon != null ? { lon: p.lon, lat: p.lat, nombre: p.nombre || '' } : { pais: p.pais, nombre: p.nombre || '' });
+    return PL.pieza({ id, datos: { pais: o.pais || null, nombrePais: o.nombrePais || '', lugar: o.lugar || null, desde: pt(o.desde), hasta: pt(o.hasta), tPin: rel(o.tPin, o.t0), caja: ({ w, h, escala }) => ({ ancho: Math.round(w * 0.86 / escala) + 60, alto: Math.round(h * o.alto / escala) + 60 }) }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }); };
   const marco = (cy, t0, t1) => { const id = piel('marco'); if (!id) return; const f = PL.ficha(id), m = f.margen || 30; // misma geometría que ventanaClip: ancho 0,616 de la pantalla, 9:16
     elementos.push(PL.pieza({ id, datos: { caja: ({ w, escala }) => { const WW = Math.round(w * 0.616), HH = Math.round(WW * 16 / 9); return { ancho: Math.round(WW / escala) + 2 * m, alto: Math.round(HH / escala) + 2 * m }; } }, cx: 0.5, cy, t0, t1 })); };
 
@@ -105,7 +107,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
       const l = e.mapa.lugar ? LUGARES[e.mapa.lugar] : null; if (!rt && (e.mapa.lugar ? !l : !PAISES[e.mapa.pais])) throw new Error(`mapa: lugar o país fuera del catálogo (${e.mapa.lugar || e.mapa.pais})`);
       const tA = tPal(k, e.mapa.ancla), t0m = Math.max(t0, tA - 1.2), t1m = Math.max(t0m + 3, Math.min(t1, tA + 4.5)); // el mapa aparece ~1 s antes de nombrar el lugar y no se queda hasta el final de una frase larga
       const base = { cy: e.muneco ? 0.375 : M ? 0.83 : 0.56, alto: e.muneco ? 0.32 : M ? 0.30 : 0.40, tPin: tA, t0: t0m, t1: t1m };
-      elementos.push(rt ? E.mapa({ pais: null, ...rt, ...base }) : l ? E.mapa({ pais: 'Ecuador', lugar: { lon: l.lon, lat: l.lat, nombre: e.mapa.lugar }, ...base }) : E.mapa({ pais: PAISES[e.mapa.pais], nombrePais: e.mapa.pais, ...base })); card([t0m, t1m]); marca(k, e.mapa.ancla); zoomsT.push(tPal(k, e.mapa.ancla)); }
+      elementos.push(rt ? mapa({ pais: null, ...rt, ...base }) : l ? mapa({ pais: 'Ecuador', lugar: { lon: l.lon, lat: l.lat, nombre: e.mapa.lugar }, ...base }) : mapa({ pais: PAISES[e.mapa.pais], nombrePais: e.mapa.pais, ...base })); card([t0m, t1m]); marca(k, e.mapa.ancla); zoomsT.push(tPal(k, e.mapa.ancla)); }
     if (e.principal === 'cifra') { const ta = Math.max(0, tPal(k, e.cifra.ancla) - 0.1); elementos.push(cifra({ valor: e.cifra.valor, sufijo: e.cifra.sufijo, prefijo: e.cifra.prefijo, conteo: e.cifra.conteo, agrupar: e.cifra.agrupar, cy: e.muneco ? 0.34 : M ? 0.86 : 0.42, t0: ta, t1: Math.min(t1, ta + 4) })); card([ta, Math.min(t1, ta + 4)]); marca(k, e.cifra.ancla); }
     if (e.principal === 'grafico') { // barras que crecen, abajo sobre la tarjeta del video (o arriba con muñeco)
       const its = e.grafico.items.map(b => ({ etiqueta: b.etiqueta, valor: b.valor, t: tPal(k, b.ancla) })), ta = Math.max(0, Math.min(...its.map(b => b.t)) - 0.3);
@@ -178,8 +180,9 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
       const ta = Math.max(0, tPal(k, pr.ancla) - 0.15), t1p = Math.min(fin(k) + 0.6, ta + 3.4);
       if (M && !e.muneco) { const lado = 'izq'; // siempre a la izquierda: a la derecha la tapan los botones de TikTok; si la foto estaba pensada para la derecha, se voltea // con el video de fondo: círculo grande al costado, solo 1/3 encima de la tarjeta, en su último tercio
         const r = 0.13, R = r * 1080 * 1.09; // 1.09: el aro blanco
-        const el = retrato({ foto: pr.foto, nombre: pr.nombre, cx: LAT.cxLateral(lado, R, 1 / 3), cy: LAT.cyLateral(R), r, espejo: pr.lado === 'der', t0: ta, t1: t1p });
-        elementos.push(el); laterales.push({ el, lado, zona: 'abajo', alto: 2 * R + 1080 * 0.1 });
+        const choca = tarjetas.some(([a, b]) => a < t1p && b > ta), zona = choca ? 'arriba' : 'abajo'; // si abajo hay una tarjeta (mapa, lista, cita…), la foto sube a la parte alta para no taparla
+        const el = retrato({ foto: pr.foto, nombre: pr.nombre, cx: LAT.cxLateral(lado, R, 1 / 3), cy: choca ? LAT.cyArriba(R) : LAT.cyLateral(R), r, espejo: pr.lado === 'der', t0: ta, t1: t1p });
+        elementos.push(el); laterales.push({ el, lado, zona, alto: 2 * R + 1080 * 0.1 });
       } else elementos.push(E.retrato({ foto: pr.foto, nombre: pr.nombre, cx: pr.lado === 'der' ? 0.84 : 0.16, cy: 0.33, r: 0.115, t0: ta, t1: t1p }));
     });
   }
