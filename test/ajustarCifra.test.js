@@ -12,3 +12,6 @@ test('cifra normal queda igual', () => {
   assert.deepStrictEqual(ajustarCifra({ valor: 12, sufijo: 'aspirantes' }, 'Compitieron 12 aspirantes.'), { valor: 12, sufijo: 'aspirantes' });
   assert.deepStrictEqual(ajustarCifra({ valor: 500, sufijo: '$' }, 'Pagó 500 dólares.'), { valor: 500, sufijo: '$' });
 });
+test('si el modelo da una palabra que no va pegada al número, se usa la pegada', () => {
+  assert.deepStrictEqual(ajustarCifra({ valor: 10, sufijo: 'clasificando' }, 'Luego arrasó en traje de baño clasificando al top 10.'), { valor: 10, prefijo: 'top ' });
+});

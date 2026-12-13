@@ -259,6 +259,11 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
       }
     }
   }
+  // 5) Lottie: la voz dispara confeti, destello o corazones (assets/lottie/catalogo.json), encima de todo. LOTTIE=0 lo apaga.
+  if (cfg.lottie === true && process.env.LOTTIE !== '0') {
+    const { lottie, lottiesDeVoz } = require('./lottie');
+    for (const x of lottiesDeVoz(palabras)) { elementos.push(lottie(x)); avisos.push(`lottie ${x.archivo} en «${x.palabra}» (${x.t0.toFixed(1)} s)`); }
+  }
   return { elementos, claves, avisos, rutasUsadas };
 }
 

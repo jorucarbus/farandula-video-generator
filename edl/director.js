@@ -314,9 +314,15 @@ function ajustarCifra(c, frase) {
   if (!c || !Number.isFinite(Number(c.valor))) return c; const v = String(c.valor), f = String(frase || ''), out = { ...c };
   const mes = new RegExp(`(?<![\\d.,])${v}\\s+de\\s+(${MESES.join('|')})\\b`, 'i').exec(f);
   if (mes || MESES.includes(normalizar(c.sufijo || '').trim())) { out.conteo = false; out.agrupar = false; if (mes) out.sufijo = 'de ' + mes[1].toLowerCase(); return out; }
-  const suf = String(c.sufijo || '').trim(); if (suf && /^[\p{L}]/u.test(suf)) {
-    const antes = new RegExp(`(^|[^\\p{L}])${suf.replace(/[.*+?^${}()|[\]\\]/g, '\\module.exports = { PROMPT_SIN_MUNECO,')}\\s+${v}(?![\\d]|[.,]\\d)`, 'iu').test(f), despues = new RegExp(`(?<![\\d.,])${v}\\s+${suf.replace(/[.*+?^${}()|[\]\\]/g, '\\module.exports = { PROMPT_SIN_MUNECO,')}`, 'iu').test(f);
-    if (antes && !despues) { out.prefijo = suf + ' '; delete out.sufijo; }
+  // La palabra del cartel es la que va PEGADA al número en la frase: la de después ("12 aspirantes") o, si no hay, la de
+  // antes ("top 10"). Si el modelo dio otra ("10 clasificando" en "clasificando al top 10"), se corrige.
+  const suf = String(c.sufijo || '').trim(); if (suf && /^\p{L}/u.test(suf)) {
+    const ws = f.match(/[\p{L}\p{N}][\p{L}\p{N}.,]*/gu) || [], limpia = x => (x || '').replace(/[.,]+$/, '');
+    const n = ws.findIndex(x => limpia(x).replace(/\./g, '') === v), punto = n >= 0 && /[.,]$/.test(ws[n]);
+    const sig = n >= 0 && !punto ? limpia(ws[n + 1]) : '', ant = n > 0 && !/[.,]$/.test(ws[n - 1]) ? limpia(ws[n - 1]) : '';
+    const pal = x => Boolean(x) && /^\p{L}+$/u.test(x) && x.length <= 11 && !CONECTORES.has(normalizar(x));
+    delete out.sufijo; delete out.prefijo;
+    if (pal(sig)) out.sufijo = sig; else if (pal(ant)) out.prefijo = ant + ' ';
   }
   return out;
 }

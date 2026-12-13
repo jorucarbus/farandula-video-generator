@@ -1,0 +1,5 @@
+[
+ { "archivo": "confeti.json", "raices": ["gan", "corona", "campeon", "triunf", "celebr", "festej", "victori", "finalista", "premi"], "cx": 0.5, "cy": 0.5, "ancho": 1, "dura": 2.4, "nota": "celebración: ganó, coronada, campeona, premio" },
+ { "archivo": "destello.json", "raices": ["brill", "espectacul", "impact", "deslumbr", "elegan", "perfecc", "hermos", "radiant"], "cx": 0.8, "cy": 0.27, "ancho": 0.5, "dura": 1.2, "nota": "impacto o belleza: un golpe de luz" },
+ { "archivo": "corazones.json", "raices": ["amor", "enamor", "novi", "romanc", "beso", "pareja", "cariñ", "corazon", "boda", "compromet"], "cx": 0.5, "cy": 0.55, "ancho": 1, "dura": 2.4, "nota": "amor, romance, pareja" }
+]
