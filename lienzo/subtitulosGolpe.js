@@ -81,6 +81,7 @@ function crearSubtitulosGolpe({ palabras, claves = new Set(), w, h, estilo }) {
         ctx.translate(p.cx, p.cy + 40 * (1 - acotar(k * 1.6)) * (k < 1 ? 1 : 0) - 60 * sal);
         ctx.rotate(giro(p.i) * (1 - acotar(e)));
         ctx.scale(e, e);
+        ctx.shadowColor = 'rgba(40,30,20,0.28)'; ctx.shadowBlur = g.tam * 0.09; ctx.shadowOffsetY = g.tam * 0.045; // sombra pequeña: la letra se despega del fondo
         ctx.fillStyle = rojas.has(p.i) ? rojo : '#141210';
         ctx.fillText(texto(p.i), 0, g.tam * 0.04);
         ctx.restore();

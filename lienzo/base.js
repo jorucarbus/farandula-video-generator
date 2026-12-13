@@ -41,7 +41,7 @@ function sombraDeContacto(ctx, cx, cy, rx, ry, alfa = 0.22) {
 }
 
 // Foto recortada en círculo (cubre el círculo, centrada en `foco` {x,y} 0..1 de la imagen) con aro blanco.
-function retratoCircular(ctx, img, cx, cy, r, { aro = r * 0.09, foco = { x: 0.5, y: 0.4 }, colorAro = '#FFFFFF', u = r * 6 } = {}) {
+function retratoCircular(ctx, img, cx, cy, r, { aro = r * 0.09, foco = { x: 0.5, y: 0.5 }, colorAro = '#FFFFFF', u = r * 6 } = {}) {
   ctx.save();
   sombraDeCapa(ctx, u, 0.55, 0.32);
   ctx.fillStyle = colorAro; ctx.beginPath(); ctx.arc(cx, cy, r + aro, 0, Math.PI * 2); ctx.fill();
@@ -49,7 +49,9 @@ function retratoCircular(ctx, img, cx, cy, r, { aro = r * 0.09, foco = { x: 0.5,
   ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
   const e = Math.max((2 * r) / img.width, (2 * r) / img.height);
   const dw = img.width * e, dh = img.height * e;
-  ctx.drawImage(img, cx - dw * foco.x, cy - dh * foco.y, dw, dh);
+  // la foto siempre cubre el círculo entero (antes, con foco 0.4, quedaba una franja blanca arriba y la cara baja)
+  const ix = Math.min(cx - r, Math.max(cx + r - dw, cx - dw * foco.x)), iy = Math.min(cy - r, Math.max(cy + r - dh, cy - dh * foco.y));
+  ctx.drawImage(img, ix, iy, dw, dh);
   ctx.restore();
 }
 

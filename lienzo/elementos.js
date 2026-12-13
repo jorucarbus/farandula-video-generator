@@ -17,7 +17,7 @@ const imagen = f => (Buffer.isBuffer(f) ? loadImage(f) : loadImage(fs.readFileSy
 const pop = (t, dur = 0.34) => lerp(0.5, 1, easeOutBack(t / dur, 1.7));
 
 // ── Retrato circular con nombre ─────────────────────────────────────────────────────────────────
-function retrato({ foto, nombre, cx = 0.5, cy = 0.5, r = 0.2, foco, t0, t1 }) {
+function retrato({ foto, nombre, cx = 0.5, cy = 0.5, r = 0.2, foco, espejo = false, t0, t1 }) { // espejo: la foto se voltea (para que mire hacia adentro del video)
   let img = null;
   return {
     t0, t1, eventos: [{ t: t0, sonido: 'pop' }],
@@ -26,7 +26,7 @@ function retrato({ foto, nombre, cx = 0.5, cy = 0.5, r = 0.2, foco, t0, t1 }) {
       const R = u * r, X = w * cx, flote = Math.sin(t * 1.7) * u * 0.004, Y = h * cy + flote, e = pop(t);
       B.sombraDeContacto(ctx, X, h * cy + R * 1.18, R * 0.9 * e, R * 0.2 * e, 0.2 * acotar(t / 0.3));
       ctx.save(); ctx.globalAlpha = acotar(t / 0.12); ctx.translate(X, Y); ctx.scale(e, e); ctx.translate(-X, -Y);
-      B.retratoCircular(ctx, img, X, Y, R, { foco, u });
+      if (espejo) { ctx.save(); ctx.translate(X, 0); ctx.scale(-1, 1); ctx.translate(-X, 0); B.retratoCircular(ctx, img, X, Y, R, { foco, u }); ctx.restore(); } else B.retratoCircular(ctx, img, X, Y, R, { foco, u });
       if (nombre && t > 0.2) { // etiqueta negra bajo el círculo
         const tam = Math.round(u * 0.034), p = acotar((t - 0.2) / 0.25);
         ctx.font = `${tam}px ${estilo.tipografia.texto}`;
@@ -330,7 +330,7 @@ function mapa({ pais = 'Ecuador', nombrePais, lugar, tPin, cy = 0.5, alto = 0.40
 function ventanaClip({ clip, ss = 0, marcas = [], cy = 0.63, ancho = 0.616, t0, t1 }) {
   let dir = null, nFrames = 0, WW = 0, HH = 0, fpsClip = 30;
   return {
-    t0, t1, eventos: [{ t: t0, sonido: 'pop' }, ...marcas.map(m => ({ t: m.t, sonido: 'trazo' }))],
+    t0, t1, tarjetaCy: cy, eventos: [{ t: t0, sonido: 'pop' }, ...marcas.map(m => ({ t: m.t, sonido: 'trazo' }))],
     async preparar({ w, h, fps }) {
       fpsClip = fps; WW = Math.round(w * ancho); HH = Math.round(WW * 16 / 9); nFrames = Math.ceil((t1 - t0) * fps);
       dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ventana-'));
@@ -373,7 +373,7 @@ function montaje({ cortes, t0, t1, cy = 0.54, ancho = 0.616, atenuar = [], base 
     return cargarArch(arch);
   };
   return {
-    t0, t1, cortes: cola, eventos: [{ t: t0, sonido: 'pop' }, ...cola.slice(1).map(c => (c.trans === 'fundido' ? { t: c.t0, sonido: 'clic', db: -10 } : { t: c.t0, sonido: 'whoosh', db: -9 })), ...cola.flatMap(c => (c.marcas || []).map(m => ({ t: m.t, sonido: 'trazo' })))],
+    t0, t1, tarjetaCy: cy, cortes: cola, eventos: [{ t: t0, sonido: 'pop' }, ...cola.slice(1).map(c => (c.trans === 'fundido' ? { t: c.t0, sonido: 'clic', db: -10 } : { t: c.t0, sonido: 'whoosh', db: -9 })), ...cola.flatMap(c => (c.marcas || []).map(m => ({ t: m.t, sonido: 'trazo' })))],
     async preparar({ w, h, fps }) {
       fpsM = fps; WW = Math.round(w * ancho); HH = Math.round(WW * 16 / 9); dir = fs.mkdtempSync(path.join(os.tmpdir(), 'montaje-'));
       const ffmpeg = process.env.FFMPEG_BIN || require('ffmpeg-static');

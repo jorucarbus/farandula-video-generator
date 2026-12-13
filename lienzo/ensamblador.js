@@ -10,6 +10,7 @@ const { escenario } = require('./escenarios');
 const { LUGARES, PAISES, nombreDePieza, tokens, resolverPunto } = require('../edl/director');
 const { rostroEnVentana, USO_MAX_S } = require('../edl/biblioteca');
 const { encuadreParaTarjeta, pistaDeRostro } = require('../edl/rostrosLocales');
+const LAT = require('./laterales'); // íconos y fotos al costado de la tarjeta del video: último tercio, por fuera, y se empujan al llegar otra
 const MARCAS_AUTO_MAX = 3; // resaltes automáticos por video
 // La voz escribe el nombre a su manera («Cukis» por La_Cukiss): una letra de diferencia vale en nombres de 5 letras o más.
 function esNombre(w, a) {
@@ -142,18 +143,30 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
   }
 
   // 3) extras (insignias, sello) en sus posiciones
+  const laterales = []; let nLat = 0;
   for (let k = 0; k < beats.length; k++) {
     const e = porBeat.get(k); if (!e) continue;
     const der = Boolean(e.muneco && e.muneco.lado === 'der'), slots = (e.muneco && ['mapa', 'cifra', 'lista'].includes(e.principal) ? SLOTS_COMP : (M && ['cifra', 'lista', 'mapa', 'grafico', 'cita'].includes(e.principal)) || e.principal === 'video' ? SLOTS_VIDEO : (SLOTS[e.principal] || SLOTS.muneco).map(p => espejar(p, der))); let s = 0;
     for (const x of e.extras || []) {
-      if (x.tipo === 'insignia') { zoomsT.push(tPal(k, x.ancla)); const p = slots[Math.min(s++, slots.length - 1)]; elementos.push(P.insignia({ icono: x.icono, color: x.color || 'negro', etiqueta: x.etiqueta, cx: p.cx, cy: p.cy, r: 0.07, t0: tPal(k, x.ancla), t1: fin(k) })); marca(k, x.ancla); }
+      if (x.tipo === 'insignia' && M && !e.muneco) { // al costado de la tarjeta: 2/3 del ícono por fuera, en el último tercio; se alternan los lados
+        zoomsT.push(tPal(k, x.ancla)); const lado = (nLat++ % 2) ? 'der' : 'izq', R = 0.07 * 1080;
+        const el = P.insignia({ icono: x.icono, color: x.color || 'negro', etiqueta: x.etiqueta, cx: LAT.cxLateral(lado, R, 1 / 3), cy: LAT.cyArriba(R), r: 0.07, t0: tPal(k, x.ancla), t1: fin(k) });
+        elementos.push(el); laterales.push({ el, lado, zona: 'arriba', alto: 2 * R + (x.etiqueta ? 1080 * 0.085 : 0) }); marca(k, x.ancla);
+      } else if (x.tipo === 'insignia') { zoomsT.push(tPal(k, x.ancla)); const p = slots[Math.min(s++, slots.length - 1)]; elementos.push(P.insignia({ icono: x.icono, color: x.color || 'negro', etiqueta: x.etiqueta, cx: p.cx, cy: p.cy, r: 0.07, t0: tPal(k, x.ancla), t1: fin(k) })); marca(k, x.ancla); }
       if (x.tipo === 'sello') { elementos.push(P.sello({ cy: 0.5, t0: tPal(k, x.ancla), t1: fin(k) })); marca(k, x.ancla); }
     }
   }
   // 3b) círculos flotantes con la foto de las OTRAS personas cuando se las nombra (el lado ya se eligió para que miren hacia adentro del video)
   for (let k = 0; k < beats.length; k++) {
     const e = porBeat.get(k); if (!e || !e.personas) continue;
-    e.personas.forEach((pr) => { const ta = Math.max(0, tPal(k, pr.ancla) - 0.15); elementos.push(E.retrato({ foto: pr.foto, nombre: pr.nombre, cx: pr.lado === 'der' ? 0.84 : 0.16, cy: 0.33, r: 0.115, t0: ta, t1: Math.min(fin(k) + 0.6, ta + 3.4) })); });
+    e.personas.forEach((pr) => {
+      const ta = Math.max(0, tPal(k, pr.ancla) - 0.15), t1p = Math.min(fin(k) + 0.6, ta + 3.4);
+      if (M && !e.muneco) { const lado = 'izq'; // siempre a la izquierda: a la derecha la tapan los botones de TikTok; si la foto estaba pensada para la derecha, se voltea // con el video de fondo: círculo grande al costado, solo 1/3 encima de la tarjeta, en su último tercio
+        const r = 0.13, R = r * 1080 * 1.09; // 1.09: el aro blanco
+        const el = E.retrato({ foto: pr.foto, nombre: pr.nombre, cx: LAT.cxLateral(lado, R, 1 / 3), cy: LAT.cyLateral(R), r, espejo: pr.lado === 'der', t0: ta, t1: t1p });
+        elementos.push(el); laterales.push({ el, lado, zona: 'abajo', alto: 2 * R + 1080 * 0.1 });
+      } else elementos.push(E.retrato({ foto: pr.foto, nombre: pr.nombre, cx: pr.lado === 'der' ? 0.84 : 0.16, cy: 0.33, r: 0.115, t0: ta, t1: t1p }));
+    });
   }
   // 3c) VS y apoyo (ver edl/graficosSociales.js): esquinas de arriba del recuadro; la escena ya trae `social` solo si la frase lo pide
   for (let k = 0; k < beats.length; k++) {
@@ -260,6 +273,8 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
     }
   }
   // 5) Lottie: la voz dispara confeti, destello o corazones (assets/lottie/catalogo.json), encima de todo. LOTTIE=0 lo apaga.
+  // piezas laterales: se ubican contra la tarjeta que de verdad está en pantalla al entrar (montaje o ventana de clip) y se empujan entre ellas
+  LAT.apilar(laterales, { u: 1080, tarjetas: elementos.filter(x => x.tarjetaCy).map(x => ({ t0: x.t0, t1: x.t1, cy: x.tarjetaCy })) }); if (process.env.LAT_DEBUG) console.log('LATERALES', JSON.stringify(laterales.map(l => ({ lado: l.lado, t0: +l.el.t0.toFixed(2), t1: +l.el.t1.toFixed(2), alto: Math.round(l.alto), empujes: l.empujes })))); // si llega otra pieza al mismo lado, la anterior baja con un golpe (no se montan)
   if (cfg.lottie === true && process.env.LOTTIE !== '0') {
     const { lottie, lottiesDeVoz } = require('./lottie');
     for (const x of lottiesDeVoz(palabras)) { elementos.push(lottie(x)); avisos.push(`lottie ${x.archivo} en «${x.palabra}» (${x.t0.toFixed(1)} s)`); }
