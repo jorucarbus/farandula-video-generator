@@ -277,7 +277,7 @@ function normalizarEscena(e) {
   return x;
 }
 
-async function dirigir(beats, hechos, { llamar = llamarGemini, maxReintentos = 1, clips = null, sinMuneco = false } = {}) {
+async function dirigirBase(beats, hechos, { llamar = llamarGemini, maxReintentos = 1, clips = null, sinMuneco = false } = {}) {
   const avisos = [], mensaje = JSON.stringify(beats.map((b, i) => ({ beat: i + 1, frase: b.frase, ...(clips && clips.get(i) ? { clipCandidato: { id: clips.get(i).id, ss: clips.get(i).ss, motivo: clips.get(i).motivo } } : {}), noConfirmado: (b.hechos || []).some(r => hechos[r - 1] && hechos[r - 1].confirmado === false) })));
   let errores = [], ultimas = null;
   for (let intento = 0; intento <= maxReintentos; intento++) {
@@ -306,4 +306,24 @@ async function dirigir(beats, hechos, { llamar = llamarGemini, maxReintentos = 1
   return { escenas, origen: 'respaldo', avisos };
 }
 
-module.exports = { PROMPT_SIN_MUNECO, resolverPunto, rutaDeFrase, lugaresEnFrase, CIUDADES, PAISES, GESTOS, quitarMuneco, normalizarEscena, dirigir, directorPorReglas, validarDireccion, validarEscena, nombreDePieza, LUGARES, PRINCIPALES, POSES, EMOCIONES, TRAJES, ACCESORIOS, PEGATINAS, ESCENARIOS, MAX_EXTRAS, normalizar, tokens };
+// La píldora de cifra copia el orden y el sentido de la frase (video de Mara Topic, 2026-12-12):
+// - "al top 10" salía "10 top": si la palabra va ANTES del número, es prefijo ("top 10").
+// - "el sábado 12 de diciembre" contaba 0→12 y se veía "7 diciembre", "11 diciembre": una fecha no cuenta y dice "12 de diciembre".
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+function ajustarCifra(c, frase) {
+  if (!c || !Number.isFinite(Number(c.valor))) return c; const v = String(c.valor), f = String(frase || ''), out = { ...c };
+  const mes = new RegExp(`(?<![\\d.,])${v}\\s+de\\s+(${MESES.join('|')})\\b`, 'i').exec(f);
+  if (mes || MESES.includes(normalizar(c.sufijo || '').trim())) { out.conteo = false; out.agrupar = false; if (mes) out.sufijo = 'de ' + mes[1].toLowerCase(); return out; }
+  const suf = String(c.sufijo || '').trim(); if (suf && /^[\p{L}]/u.test(suf)) {
+    const antes = new RegExp(`(^|[^\\p{L}])${suf.replace(/[.*+?^${}()|[\]\\]/g, '\\module.exports = { PROMPT_SIN_MUNECO,')}\\s+${v}(?![\\d]|[.,]\\d)`, 'iu').test(f), despues = new RegExp(`(?<![\\d.,])${v}\\s+${suf.replace(/[.*+?^${}()|[\]\\]/g, '\\module.exports = { PROMPT_SIN_MUNECO,')}`, 'iu').test(f);
+    if (antes && !despues) { out.prefijo = suf + ' '; delete out.sufijo; }
+  }
+  return out;
+}
+async function dirigir(beats, hechos, opciones = {}) {
+  const res = await dirigirBase(beats, hechos, opciones);
+  for (const e of (res && res.escenas) || []) if (e && e.cifra && beats[e.beat - 1]) e.cifra = ajustarCifra(e.cifra, beats[e.beat - 1].frase);
+  return res;
+}
+
+module.exports = { ajustarCifra, PROMPT_SIN_MUNECO, resolverPunto, rutaDeFrase, lugaresEnFrase, CIUDADES, PAISES, GESTOS, quitarMuneco, normalizarEscena, dirigir, directorPorReglas, validarDireccion, validarEscena, nombreDePieza, LUGARES, PRINCIPALES, POSES, EMOCIONES, TRAJES, ACCESORIOS, PEGATINAS, ESCENARIOS, MAX_EXTRAS, normalizar, tokens };
