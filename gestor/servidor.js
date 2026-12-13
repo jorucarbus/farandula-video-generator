@@ -280,7 +280,8 @@ function armarVideo({ nombre, fPedido, canalesDe, carpeta, gemelo, revG, revC })
   const subir = (n, c) => ({ ...node('publicar-en-drive.js', n, '--canal', c.nombre), opcional: true, titulo: `Subir a Drive: para publicar / ${c.nombre}` });
   const pasos = [...nombres.map((n, i) => render(n, canalesDe[i])), ...nombres.map((n, i) => subir(n, canalesDe[i]))], fases = [];
   if (revG || revC) fases.push({ titulo: 'Guion', pasos: nombres.map((n, i) => render(n, canalesDe[i], '--hasta-guion')), pausa: revG ? 'guion' : null });
-  if (revC) fases.push({ titulo: 'Carpetas', pasos: [], pausa: 'carpetas' }, { titulo: 'Distribución', pasos: [], pausa: 'distribucion' });
+  // Material: antes de pedirte las carpetas, se buscan tomas de paso en internet de quien no tiene carpeta o tiene pocas (scripts/material.js)
+  if (revC) fases.push({ titulo: 'Carpetas', pasos: [{ ...node('material.js', '--noticia', dirNoticia(nombre)), opcional: true, titulo: 'Material: tomas de quien no tiene carpeta (PC → internet)' }], pausa: 'carpetas' }, { titulo: 'Distribución', pasos: [], pausa: 'distribucion' });
   fases.push({ titulo: 'Voz y video', pasos });
   return { nombres, fases, canales: canalesDe.map(c => c.nombre) };
 }
@@ -574,7 +575,7 @@ function propuestaDe(t, n, todas) {
 app.get('/api/carpetas-pendiente', async (req, res) => {
   try {
     const t = pendiente(req.query.id, 'carpetas'), todas = await todasLasCarpetas(req.query.refrescar === '1'), locales = new Set(G.carpetasBiblioteca());
-    ok(res, { id: t.id, titulo: t.titulo, todas: [...todas, ...new Set(episodiosDe(t))].map(c => ({ nombre: c, local: locales.has(c) })), videos: t.nombres.map(n => propuestaDe(t, n, todas)) });
+    ok(res, { id: t.id, titulo: t.titulo, todas: [...todas, ...new Set(episodiosDe(t))].map(c => ({ nombre: c, local: locales.has(c) })), videos: t.nombres.map(n => ({ ...propuestaDe(t, n, todas), material: leerJ(path.join(dirNoticia(t.nombres[0]), 'material.json')) })) });
   } catch (e) { mal(res, e); }
 });
 // carpetas: { nombre: { protagonista: 'Carpeta', otras: ['Carpeta', …] } }
