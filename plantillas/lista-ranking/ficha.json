@@ -1,0 +1,4 @@
+{ "tipo": "lista", "nombre": "Lista con números rojos", "descripcion": "Tarjeta con título subrayado; cada punto entra deslizándose cuando se nombra, con su número rojo que salta.",
+  "ancho": 1000, "alto": 900, "ancla": { "x": 0.5, "y": 0.5 }, "flota": false,
+  "sonidos": [],
+  "ejemplo": { "titulo": "Los cómplices", "items": [{ "texto": "Davey", "t": 0.4 }, { "texto": "Jorgeis", "t": 1.1 }, { "texto": "Carlos Alberto y Cukis", "t": 1.8 }] } }

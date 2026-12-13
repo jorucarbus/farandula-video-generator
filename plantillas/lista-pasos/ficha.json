@@ -1,0 +1,3 @@
+{ "tipo": "lista", "nombre": "Lista en pasos", "descripcion": "Una línea baja de punto en punto y cada paso aparece en su propia etiqueta cuando se nombra.",
+  "ancho": 1000, "alto": 900, "ancla": { "x": 0.5, "y": 0.5 }, "flota": false,
+  "ejemplo": { "titulo": "Así lo hicieron", "items": [{ "texto": "Se disfrazaron de guardias", "t": 0.4 }, { "texto": "Pidieron los códigos", "t": 1.2 }, { "texto": "Se los llevaron todos", "t": 2.0 }] } }

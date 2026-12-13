@@ -1,0 +1,3 @@
+{ "tipo": "cita", "nombre": "Cita en burbuja de chat", "descripcion": "Burbuja de mensaje que crece desde su colita; primero los tres puntitos de escribiendo y luego las palabras con la voz.",
+  "ancho": 960, "alto": 760, "ancla": { "x": 0.5, "y": 0.5 }, "flota": false,
+  "ejemplo": { "texto": "Ya no quiero saber nada de él, que se quede con ella", "autor": "Dayane", "tiempos": [0.5, 0.65, 0.8, 0.95, 1.1, 1.3, 1.45, 1.6, 1.8, 1.95, 2.1, 2.3] } }

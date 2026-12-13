@@ -1,0 +1,31 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.tarjeta { position: absolute; left: 50px; right: 50px; top: 40px; bottom: 40px; background: #fff; border-radius: 36px; box-shadow: 0 12px 22px rgba(40,30,20,.3); overflow: hidden; }
+.mitad { position: absolute; top: 0; bottom: 0; width: 50%; } .ma { left: 0; background: linear-gradient(90deg, rgba(229,23,63,.10), rgba(229,23,63,0)); } .mb { right: 0; background: linear-gradient(270deg, rgba(17,17,17,.10), rgba(17,17,17,0)); }
+.lado { position: absolute; top: 70px; width: 300px; display: flex; flex-direction: column; align-items: center; }
+.la { left: 110px; } .lb { right: 110px; }
+.circ { width: 220px; height: 220px; border-radius: 50%; overflow: hidden; position: relative; background: #ddd; box-shadow: 0 0 0 9px #fff, 0 0 0 15px var(--c), 0 10px 18px rgba(40,30,20,.35); }
+.la .circ { --c: var(--rojo); } .lb .circ { --c: #111; }
+.nom { margin-top: 26px; font: 34px Outfit; color: #111; white-space: nowrap; }
+.vs { position: absolute; left: 50%; top: 50%; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%; background: var(--rojo); border: 8px solid #fff; color: #fff; font: 68px/114px 'Big Shoulders'; text-align: center; box-shadow: 0 8px 14px rgba(40,30,20,.4); }
+.chispa { position: absolute; left: 50%; top: 50%; width: 340px; height: 340px; margin: -170px 0 0 -170px; background: radial-gradient(circle, rgba(255,210,31,.9) 0, rgba(255,210,31,0) 60%); border-radius: 50%; }
+</style></head><body><div class="raiz"><div class="tarjeta"><div class="mitad ma"></div><div class="mitad mb"></div></div>
+<div class="chispa"></div><div class="lado la"><div class="circ"><img></div><div class="nom"></div></div><div class="lado lb"><div class="circ"><img></div><div class="nom"></div></div><div class="vs">VS</div></div>
+<script>
+window.armar = async d => {
+  document.body.style.setProperty('--rojo', d.colores.rojo);
+  const [ia, ib] = document.querySelectorAll('img'); ia.src = d.fotoA; ib.src = d.fotoB;
+  await Promise.all([encajarFoto(ia, 220, d.focoA), encajarFoto(ib, 220, d.focoB)]);
+  const [na, nb] = document.querySelectorAll('.nom'); na.textContent = d.nombreA || ''; nb.textContent = d.nombreB || ''; unaLinea(na, 300); unaLinea(nb, 300);
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo('.tarjeta', { scaleY: .2, opacity: 0 }, { scaleY: 1, opacity: 1, duration: .25, ease: 'power3.out' })
+    .fromTo('.la', { x: -420 }, { x: 40, duration: .3, ease: 'power3.in' }, .06).to('.la', { x: 0, duration: .35, ease: 'elastic.out(1, .5)' })
+    .fromTo('.lb', { x: 420 }, { x: -40, duration: .3, ease: 'power3.in' }, .06).to('.lb', { x: 0, duration: .35, ease: 'elastic.out(1, .5)' }, .36)
+    .fromTo('.chispa', { scale: .2, opacity: 0 }, { scale: 1.3, opacity: 1, duration: .14 }, .34).to('.chispa', { opacity: 0, scale: 1.6, duration: .35 }, .48)
+    .fromTo('.vs', { scale: 2.6, rotation: -30, opacity: 0 }, { scale: 1, rotation: -8, opacity: 1, duration: .22, ease: 'power3.in' }, .34)
+    .to('.vs', { rotation: 0, duration: .4, ease: 'elastic.out(1.2, .4)' })
+    .fromTo('.nom', { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: .25, stagger: .06 }, .55);
+  return { tl };
+};
+</script></body></html>

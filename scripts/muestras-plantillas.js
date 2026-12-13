@@ -22,7 +22,11 @@ function fondoDeMuestra() { // un cuadro de una toma real cualquiera (solo para 
 function lugar(f) {
   if (f.tipo === 'insignia') return { cx: LAT.cxLateral('izq', 0.07 * 1080, 1 / 3), cy: LAT.cyArriba(0.07 * 1080) };
   if (f.tipo === 'cifra') return { cx: 0.5, cy: 0.86 };
+  if (f.tipo === 'cita' || f.tipo === 'vs') return { cx: 0.5, cy: 0.80 };
+  if (f.tipo === 'lista') return { cx: 0.5, cy: 0.83 };
+  if (f.tipo === 'retrato') { const R = 0.13 * 1080 * 1.09; return { cx: LAT.cxLateral('izq', R, 1 / 3), cy: LAT.cyLateral(R) }; }
   if (f.tipo === 'marco') return { cx: 0.5, cy: 0.64 };
+  if (f.tipo === 'sello') return { cx: 0.5, cy: 0.78 };
   return { cx: 0.5, cy: 0.5 };
 }
 

@@ -64,7 +64,7 @@ async function grabar(id, datos = {}, { escala = 1, fps = 30 } = {}) {
   const b = await navegador(), pg = await b.newPage({ viewport: { width: caja.ancho, height: caja.alto }, deviceScaleFactor: escala });
   try {
     await pg.goto('file:///' + html.replace(/\\/g, '/'));
-    const dur = await pg.evaluate(async d => { await document.fonts.ready; window.tl = window.armar(d); window.tl.pause(0); return window.tl.duration(); },
+    const dur = await pg.evaluate(async d => { await document.fonts.ready; let r = window.armar(d); if (r instanceof Promise) r = (await r).tl; window.tl = r; /* un timeline de GSAP es "thenable": nunca hacerle await (espera a que termine y cuelga Edge); armar asíncrono devuelve { tl } */ window.tl.pause(0); return window.tl.duration(); },
       { ...datos, ...caja, colores: ESTILO.colores, svg: datos.icono ? iconoSvg(datos.icono) : '' });
     const n = Math.max(1, Math.ceil(dur * fps) + 1);
     fs.mkdirSync(dir, { recursive: true });
@@ -77,6 +77,19 @@ async function grabar(id, datos = {}, { escala = 1, fps = 30 } = {}) {
   } finally { await pg.close().catch(() => {}); }
 }
 
+// Las fotos (ruta o Buffer) entran a la plantilla como file:///; si junto a la foto está su <nombre>.rostro.json, va como foco (cara al centro).
+function fotosComoArchivo(datos) {
+  const d = { ...datos };
+  for (const [k, kf] of [['foto', 'foco'], ['fotoA', 'focoA'], ['fotoB', 'focoB']]) {
+    let v = d[k]; if (!v) continue;
+    if (Buffer.isBuffer(v)) { const dir = path.join(CACHE, '_fotos'), r = path.join(dir, crypto.createHash('sha1').update(v).digest('hex').slice(0, 16) + '.jpg'); fs.mkdirSync(dir, { recursive: true }); if (!fs.existsSync(r)) fs.writeFileSync(r, v); v = r; }
+    v = path.resolve(RAIZ, String(v));
+    if (!d[kf]) { const rj = v.replace(/\.[a-z]+$/i, '.rostro.json'); try { const j = JSON.parse(fs.readFileSync(rj, 'utf8')); if (j.rostro) d[kf] = j.rostro; } catch { /* sin foco: la foto ya viene centrada */ } }
+    d[k] = 'file:///' + v.replace(/\\/g, '/') + '?m=' + Math.round(mtime(v));
+  }
+  return d;
+}
+
 // Pieza del motor (misma forma que las de lienzo/): cx, cy = dónde cae el ANCLA de la ficha, en fracción de la pantalla.
 function pieza({ id, datos = {}, cx = 0.5, cy = 0.5, t0, t1, eventos = null, flota = true }) {
   const f = ficha(id); let cuadros = [], g = null;
@@ -85,7 +98,7 @@ function pieza({ id, datos = {}, cx = 0.5, cy = 0.5, t0, t1, eventos = null, flo
     t0, t1, eventos: sonidos, plantilla: id, flota: false,
     async preparar({ w, h, fps }) {
       const { loadImage } = require('@napi-rs/canvas');
-      const escala = Math.min(w, h) / 1080, d = typeof datos.caja === 'function' ? { ...datos, caja: datos.caja({ w, h, escala }) } : datos;
+      const escala = Math.min(w, h) / 1080, d = fotosComoArchivo(typeof datos.caja === 'function' ? { ...datos, caja: datos.caja({ w, h, escala }) } : datos);
       g = await grabar(id, d, { escala, fps });
       cuadros = await Promise.all(Array.from({ length: g.n }, (_, i) => loadImage(fs.readFileSync(path.join(g.dir, `${String(i).padStart(4, '0')}.png`)))));
     },
@@ -101,4 +114,4 @@ function pieza({ id, datos = {}, cx = 0.5, cy = 0.5, t0, t1, eventos = null, flo
 }
 const acotar = x => Math.max(0, Math.min(1, x));
 
-module.exports = { catalogo, ficha, estados, estadoDe, fijarEstado, aprobadas, elegir, grabar, pieza, cerrarNavegador, DIR, CACHE };
+module.exports = { fotosComoArchivo, catalogo, ficha, estados, estadoDe, fijarEstado, aprobadas, elegir, grabar, pieza, cerrarNavegador, DIR, CACHE };

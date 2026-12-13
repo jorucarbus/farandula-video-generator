@@ -1,0 +1,3 @@
+{ "tipo": "cita", "nombre": "Cita en tarjeta", "descripcion": "Tarjeta con la inicial de quien lo dijo; las palabras se encienden al ritmo de la voz y la que suena va en rojo.",
+  "ancho": 960, "alto": 760, "ancla": { "x": 0.5, "y": 0.5 }, "flota": false,
+  "ejemplo": { "texto": "Yo nunca le fui infiel, eso es mentira y lo voy a demostrar", "autor": "Cintia Cossio", "tiempos": [0.3, 0.45, 0.6, 0.75, 0.95, 1.1, 1.4, 1.55, 1.7, 1.85, 2.0, 2.2, 2.4] } }

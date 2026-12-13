@@ -1,0 +1,4 @@
+{ "tipo": "retrato", "nombre": "Foto con anillo", "descripcion": "Círculo grande con la cara al centro; un anillo rojo lo rodea al aparecer y el nombre sube debajo.",
+  "ancho": 440, "alto": 470, "ancla": { "x": 0.5, "y": 0.4043 },
+  "sonidos": [{ "t": 0, "sonido": "pop" }],
+  "ejemplo": { "foto": "data-motor/personas/cynthia-rodriguez.jpg", "nombre": "Cynthia Rodríguez", "radio": 140 } }

@@ -1,0 +1,31 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.centro { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.caja { width: fit-content; min-width: 420px; max-width: 880px; position: relative; }
+.tit { display: inline-block; background: #111; color: #fff; font: 34px Outfit; padding: 12px 28px; border-radius: 30px; margin-bottom: 20px; box-shadow: 0 6px 10px rgba(40,30,20,.3); }
+.pasos { position: relative; padding-left: 86px; }
+.linea { position: absolute; left: 33px; top: 40px; width: 8px; border-radius: 4px; background: #fff; box-shadow: 0 3px 6px rgba(40,30,20,.3); transform-origin: 50% 0; }
+.paso { position: relative; margin: 0 0 20px; }
+.punto { position: absolute; left: -86px; top: 6px; width: 74px; height: 74px; border-radius: 50%; background: var(--rojo); border: 6px solid #fff; color: #fff; font: 40px/62px 'Big Shoulders'; text-align: center; box-shadow: 0 5px 8px rgba(40,30,20,.32); }
+.et { background: #fff; border-radius: 22px; padding: 18px 28px; font: 42px Outfit; color: #111; box-shadow: 0 8px 14px rgba(40,30,20,.28); display: inline-block; max-width: 790px; }
+</style></head><body><div class="raiz centro"><div class="caja"><div class="tit"></div><div class="pasos"><div class="linea"></div></div></div></div>
+<script>
+window.armar = d => {
+  document.body.style.setProperty('--rojo', d.colores.rojo);
+  if (d.titulo) $('.tit').textContent = d.titulo; else $('.tit').remove();
+  const its = d.items || [];
+  $('.pasos').insertAdjacentHTML('beforeend', its.map((x, i) => `<div class="paso"><div class="punto">${i + 1}</div><div class="et">${esc(x.texto)}</div></div>`).join(''));
+  document.querySelectorAll('.et').forEach(e => unaLinea(e, 790));
+  const ps = [...document.querySelectorAll('.paso')], tope = p => p.offsetTop + 43;
+  $('.linea').style.height = (ps.length > 1 ? tope(ps[ps.length - 1]) - tope(ps[0]) : 0) + 'px'; $('.linea').style.top = (ps.length ? tope(ps[0]) : 0) + 'px';
+  const tl = gsap.timeline({ paused: true });
+  if (d.titulo) tl.fromTo('.tit', { x: -40, opacity: 0 }, { x: 0, opacity: 1, duration: .3, ease: 'back.out(2)' }, 0);
+  const total = ps.length > 1 ? tope(ps[ps.length - 1]) - tope(ps[0]) : 1;
+  ps.forEach((p, i) => { const t = Math.max(.1, its[i].t);
+    if (i) tl.fromTo('.linea', { scaleY: (tope(ps[i - 1]) - tope(ps[0])) / total }, { scaleY: (tope(p) - tope(ps[0])) / total, duration: .3, ease: 'power2.inOut', immediateRender: false }, t - .3);
+    else tl.set('.linea', { scaleY: 0 }, 0);
+    tl.fromTo(p.querySelector('.punto'), { scale: 0 }, { scale: 1, duration: .3, ease: 'back.out(2.6)' }, t).fromTo(p.querySelector('.et'), { x: 50, opacity: 0 }, { x: 0, opacity: 1, duration: .32, ease: 'power3.out' }, t + .05); });
+  return tl;
+};
+</script></body></html>

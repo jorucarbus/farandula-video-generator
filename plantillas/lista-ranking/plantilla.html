@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.centro { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.tarjeta { width: 864px; background: #fff; border-radius: 34px; padding: 34px 44px 26px; box-shadow: 0 12px 22px rgba(40,30,20,.3); }
+.tit { font: 30px Outfit; color: var(--verde); letter-spacing: 4px; text-transform: uppercase; display: inline-block; }
+.raya { height: 8px; width: 90px; border-radius: 4px; background: var(--rojo); margin: 10px 0 14px; transform-origin: 0 50%; }
+.fila { display: flex; align-items: center; gap: 22px; padding: 14px 0; border-top: 2px solid #efebe4; }
+.fila:first-of-type { border-top: none; }
+.n { width: 62px; height: 62px; border-radius: 50%; background: var(--rojo); color: #fff; font: 42px/62px 'Big Shoulders'; text-align: center; flex: none; box-shadow: 0 4px 6px rgba(40,30,20,.3); }
+.t { font: 44px Outfit; color: #111; overflow: hidden; }
+</style></head><body><div class="raiz centro"><div class="tarjeta"><div class="cab"><div class="tit"></div><div class="raya"></div></div><div class="filas"></div></div></div>
+<script>
+window.armar = d => {
+  document.body.style.setProperty('--rojo', d.colores.rojo); document.body.style.setProperty('--verde', d.colores.verde);
+  if (d.titulo) $('.tit').textContent = d.titulo; else $('.cab').remove();
+  const its = d.items || []; $('.filas').innerHTML = its.map((x, i) => `<div class="fila"><div class="n">${i + 1}</div><div class="t">${esc(x.texto)}</div></div>`).join('');
+  document.querySelectorAll('.t').forEach(e => unaLinea(e, 864 - 88 - 84));
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo('.tarjeta', { scale: .88, y: 40, opacity: 0 }, { scale: 1, y: 0, opacity: 1, duration: .34, ease: 'back.out(1.7)' });
+  if (d.titulo) tl.fromTo('.raya', { scaleX: 0 }, { scaleX: 1, duration: .35, ease: 'power3.out' }, .15);
+  document.querySelectorAll('.fila').forEach((f, i) => { const t = Math.max(.1, its[i].t);
+    tl.fromTo(f, { opacity: .0 }, { opacity: 1, duration: .1 }, t).fromTo(f.querySelector('.n'), { scale: 0, rotation: -60 }, { scale: 1, rotation: 0, duration: .32, ease: 'back.out(2.6)' }, t)
+      .fromTo(f.querySelector('.t'), { x: -40, opacity: 0 }, { x: 0, opacity: 1, duration: .3, ease: 'power3.out' }, t + .05); });
+  return tl;
+};
+</script></body></html>

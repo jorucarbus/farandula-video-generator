@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.centro { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 60px; }
+.quien { font: 30px Outfit; color: #fff; background: var(--rojo); align-self: flex-start; padding: 8px 20px; border-radius: 22px; margin: 0 0 12px 26px; box-shadow: 0 5px 8px rgba(40,30,20,.3); }
+.burbuja { position: relative; align-self: flex-start; max-width: 840px; background: #fff; border-radius: 40px 40px 40px 10px; padding: 28px 38px 30px; box-shadow: 0 12px 22px rgba(40,30,20,.3); transform-origin: 0 100%; }
+.txt { font: 46px/1.3 Outfit; color: #111; }
+.txt span { display: inline-block; margin-right: .24em; opacity: 0; }
+.puntos { position: absolute; left: 38px; top: 34px; display: flex; gap: 12px; }
+.puntos i { width: 18px; height: 18px; border-radius: 50%; background: #b9b2a6; display: block; }
+</style></head><body><div class="raiz centro"><div class="quien"></div><div class="burbuja"><div class="puntos"><i></i><i></i><i></i></div><div class="txt"></div></div></div>
+<script>
+window.armar = d => {
+  document.body.style.setProperty('--rojo', d.colores.rojo);
+  if (d.autor) $('.quien').textContent = d.autor; else $('.quien').remove();
+  const ws = String(d.texto).trim().split(/\s+/); $('.txt').innerHTML = ws.map(w => `<span>${esc(w)}</span>`).join('');
+  ajustar($('.txt'), 46 * 1.3 * 5 + 4, 30);
+  const tl = gsap.timeline({ paused: true }), ts = (d.tiempos || []).map((t, i) => (Number.isFinite(t) ? t : .25 + i * .28)), primera = ts.length ? Math.max(.45, ts[0]) : .45;
+  tl.fromTo('.burbuja', { scale: .2, opacity: 0 }, { scale: 1, opacity: 1, duration: .34, ease: 'back.out(1.8)' });
+  if (d.autor) tl.fromTo('.quien', { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: .25, ease: 'back.out(2)' }, .1);
+  tl.fromTo('.puntos i', { y: 0 }, { y: -10, duration: .16, yoyo: true, repeat: 1, stagger: .08, ease: 'sine.inOut' }, .12).to('.puntos', { opacity: 0, duration: .1 }, primera - .08);
+  document.querySelectorAll('.txt span').forEach((s, i) => tl.fromTo(s, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: .16, ease: 'power2.out' }, Math.max(primera, ts[i] ?? primera + i * .28)));
+  return tl;
+};
+</script></body></html>

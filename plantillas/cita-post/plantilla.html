@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.centro { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.post { width: 880px; background: #fff; border-radius: 34px; padding: 30px 42px 36px; box-shadow: 0 12px 22px rgba(40,30,20,.3); }
+.cab { display: flex; align-items: center; gap: 18px; margin-bottom: 18px; }
+.av { width: 74px; height: 74px; border-radius: 50%; background: linear-gradient(140deg, #ff5a76, var(--rojo)); color: #fff; font: 44px/74px 'Big Shoulders'; text-align: center; flex: none; }
+.nom { font: 34px Outfit; color: #111; } .sub { font: 22px Outfit; color: #8F877A; margin-top: 2px; }
+.comillas { font: 150px/0.6 'Big Shoulders'; color: var(--rojo); height: 56px; }
+.txt { font: 48px/1.28 Outfit; color: #111; }
+.txt span { display: inline-block; margin-right: .24em; opacity: .12; }
+</style></head><body><div class="raiz centro"><div class="post"><div class="cab"></div><div class="txt"></div></div></div>
+<script>
+window.armar = d => {
+  document.body.style.setProperty('--rojo', d.colores.rojo);
+  $('.cab').innerHTML = d.autor ? `<div class="av">${esc(d.autor.trim()[0].toUpperCase())}</div><div><div class="nom">${esc(d.autor)}</div><div class="sub">dijo</div></div>` : '<div class="comillas">“</div>';
+  const ws = String(d.texto).trim().split(/\s+/); $('.txt').innerHTML = ws.map(w => `<span>${esc(w)}</span>`).join('');
+  ajustar($('.txt'), 48 * 1.28 * 5 + 4, 30);
+  const tl = gsap.timeline({ paused: true }), ts = d.tiempos || [];
+  tl.fromTo('.post', { scale: .86, y: 50, opacity: 0 }, { scale: 1, y: 0, opacity: 1, duration: .36, ease: 'back.out(1.7)' });
+  if (d.autor) tl.fromTo('.av', { scale: 0, rotation: -40 }, { scale: 1, rotation: 0, duration: .3, ease: 'back.out(2.5)' }, .12);
+  document.querySelectorAll('.txt span').forEach((s, i) => { const t = Number.isFinite(ts[i]) ? ts[i] : .25 + i * .28;
+    tl.fromTo(s, { opacity: .12, y: 8, color: '#111' }, { opacity: 1, y: 0, color: d.colores.rojo, duration: .14, ease: 'power2.out' }, Math.max(0, t))
+      .to(s, { color: '#111', duration: .25 }, Math.max(0, t) + .3); });
+  return tl;
+};
+</script></body></html>

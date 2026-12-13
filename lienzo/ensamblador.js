@@ -69,6 +69,11 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
   const insignia = o => { const id = piel('insignia'); return id ? PL.pieza({ id, datos: { icono: o.icono, etiqueta: o.etiqueta || '', color: o.color }, cx: o.cx, cy: o.cy, t0: o.t0, t1: o.t1 }) : P.insignia(o); };
   const sello = o => { const id = piel('sello'); return id ? PL.pieza({ id, datos: { texto: 'Rumor sin confirmar' }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1 }) : P.sello(o); };
   const cifra = o => { const id = piel('cifra'), viejo = E.cifra(o); return id ? PL.pieza({ id, datos: { valor: o.valor, sufijo: o.sufijo || '', prefijo: o.prefijo || '', agrupar: o.agrupar, conteo: o.conteo }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
+  const rel = (t, t0) => (Number.isFinite(t) ? Math.round((t - t0) * 1000) / 1000 : null);
+  const cita = o => { const id = piel('cita'), viejo = E.cita(o); return id ? PL.pieza({ id, datos: { texto: o.texto, autor: o.autor || '', tiempos: o.texto.split(/\s+/).map((_, i) => rel(o.palabras[i] && o.palabras[i].t, o.t0)) }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
+  const lista = o => { const id = piel('lista'), viejo = E.listaNumerada(o); return id ? PL.pieza({ id, datos: { titulo: o.titulo || '', items: o.items.map(i => ({ texto: i.texto, t: rel(i.t, o.t0) })) }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
+  const retrato = o => { const id = piel('retrato'), viejo = E.retrato(o); return id ? PL.pieza({ id, datos: { foto: o.foto, nombre: o.nombre || '', radio: Math.round(o.r * 1080), espejo: Boolean(o.espejo) }, cx: o.cx, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
+  const vs = o => { const id = o.tarjeta ? piel('vs') : null, viejo = E.vs(o); return id ? PL.pieza({ id, datos: { fotoA: o.a.foto, nombreA: o.a.nombre || '', fotoB: o.b.foto, nombreB: o.b.nombre || '' }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
   const marco = (cy, t0, t1) => { const id = piel('marco'); if (!id) return; const f = PL.ficha(id), m = f.margen || 30; // misma geometría que ventanaClip: ancho 0,616 de la pantalla, 9:16
     elementos.push(PL.pieza({ id, datos: { caja: ({ w, escala }) => { const WW = Math.round(w * 0.616), HH = Math.round(WW * 16 / 9); return { ancho: Math.round(WW / escala) + 2 * m, alto: Math.round(HH / escala) + 2 * m }; } }, cx: 0.5, cy, t0, t1 })); };
 
@@ -109,11 +114,11 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
     if (e.principal === 'cita') { // lo citado, palabra por palabra, en una tarjeta abajo del video
       const c = e.cita, ws = c.texto.trim().split(/\s+/); let j = Math.max(0, idxEn(k, c.ancla)); const tp = [];
       for (let n = 0; n < ws.length; n++) { const tw = tokens(ws[n])[0]; let m = j; while (m < V[k].hasta && tokens(palabras[m].palabra)[0] !== tw) m++; if (m < V[k].hasta) { tp.push({ t: palabras[m].t0 }); j = m + 1; } else tp.push({}); } // el momento en que la voz dice cada palabra
-      const ta = Math.max(0, tPal(k, c.ancla) - 0.3); elementos.push(E.cita({ texto: c.texto.trim(), autor: c.autor || '', palabras: tp, cy: M ? 0.80 : 0.5, t0: ta, t1 })); card([ta, t1]); marca(k, c.ancla); zoomsT.push(tPal(k, c.ancla));
+      const ta = Math.max(0, tPal(k, c.ancla) - 0.3); elementos.push(cita({ texto: c.texto.trim(), autor: c.autor || '', palabras: tp, cy: M ? 0.80 : 0.5, t0: ta, t1 })); card([ta, t1]); marca(k, c.ancla); zoomsT.push(tPal(k, c.ancla));
     }
     if (e.principal === 'lista') { // la tarjeta aparece cuando se dice el primer elemento: una tarjeta vacía no cuenta como pieza
       const items = e.lista.items.map(it => ({ texto: it.texto, t: tPal(k, it.ancla) })), ta = Math.max(t0 + 0.2, items[0].t - 0.3); // aparece justo antes del primer elemento (antes salía hasta 1.2 s tras el inicio de la frase y quedaba vacía varios segundos)
-      elementos.push(E.listaNumerada({ titulo: e.lista.titulo, cy: e.muneco ? 0.36 : M ? 0.83 : 0.40, t0: Math.min(ta, items[0].t - 0.1), t1, items })); card([Math.min(ta, items[0].t - 0.1), t1]);
+      elementos.push(lista({ titulo: e.lista.titulo, cy: e.muneco ? 0.36 : M ? 0.83 : 0.40, t0: Math.min(ta, items[0].t - 0.1), t1, items })); card([Math.min(ta, items[0].t - 0.1), t1]);
       marca(k, e.lista.items[0].ancla);
     }
   }
@@ -161,7 +166,9 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
         const el = insignia({ icono: x.icono, color: x.color || 'negro', etiqueta: x.etiqueta, cx: LAT.cxLateral(lado, R, 1 / 3), cy: LAT.cyArriba(R), r: 0.07, t0: tPal(k, x.ancla), t1: fin(k) });
         elementos.push(el); laterales.push({ el, lado, zona: 'arriba', alto: 2 * R + (x.etiqueta ? 1080 * 0.085 : 0) }); marca(k, x.ancla);
       } else if (x.tipo === 'insignia') { zoomsT.push(tPal(k, x.ancla)); const p = slots[Math.min(s++, slots.length - 1)]; elementos.push(insignia({ icono: x.icono, color: x.color || 'negro', etiqueta: x.etiqueta, cx: p.cx, cy: p.cy, r: 0.07, t0: tPal(k, x.ancla), t1: fin(k) })); marca(k, x.ancla); }
-      if (x.tipo === 'sello') { elementos.push(sello({ cy: 0.5, t0: tPal(k, x.ancla), t1: fin(k) })); marca(k, x.ancla); }
+      if (x.tipo === 'sello') { // pedido de ella: el rumor va en el último tercio de la tarjeta, para no tapar caras; si la frase ya tiene una tarjeta abajo (cifra, lista…), justo encima de ella
+        const cy = e.muneco && !M ? 0.5 : ['cifra', 'lista', 'mapa', 'grafico', 'cita'].includes(e.principal) ? 0.70 : 0.78;
+        elementos.push(sello({ cy, t0: tPal(k, x.ancla), t1: fin(k) })); marca(k, x.ancla); }
     }
   }
   // 3b) círculos flotantes con la foto de las OTRAS personas cuando se las nombra (el lado ya se eligió para que miren hacia adentro del video)
@@ -171,7 +178,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
       const ta = Math.max(0, tPal(k, pr.ancla) - 0.15), t1p = Math.min(fin(k) + 0.6, ta + 3.4);
       if (M && !e.muneco) { const lado = 'izq'; // siempre a la izquierda: a la derecha la tapan los botones de TikTok; si la foto estaba pensada para la derecha, se voltea // con el video de fondo: círculo grande al costado, solo 1/3 encima de la tarjeta, en su último tercio
         const r = 0.13, R = r * 1080 * 1.09; // 1.09: el aro blanco
-        const el = E.retrato({ foto: pr.foto, nombre: pr.nombre, cx: LAT.cxLateral(lado, R, 1 / 3), cy: LAT.cyLateral(R), r, espejo: pr.lado === 'der', t0: ta, t1: t1p });
+        const el = retrato({ foto: pr.foto, nombre: pr.nombre, cx: LAT.cxLateral(lado, R, 1 / 3), cy: LAT.cyLateral(R), r, espejo: pr.lado === 'der', t0: ta, t1: t1p });
         elementos.push(el); laterales.push({ el, lado, zona: 'abajo', alto: 2 * R + 1080 * 0.1 });
       } else elementos.push(E.retrato({ foto: pr.foto, nombre: pr.nombre, cx: pr.lado === 'der' ? 0.84 : 0.16, cy: 0.33, r: 0.115, t0: ta, t1: t1p }));
     });
@@ -180,7 +187,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
   for (let k = 0; k < beats.length; k++) {
     const e = porBeat.get(k); if (!e || !e.social) continue; const so = e.social, ta = Math.max(0, tPal(k, so.ancla) - 0.2), tf = Math.min(fin(k) + 0.4, ta + 3.2);
     const abajo = Boolean(M) && !e.muneco, pos = abajo ? { tarjeta: true, cy: 0.80, r: 0.075 } : {}; // con el video de fondo, VS y apoyo van en una tarjeta blanca abajo (como el mapa); con muñeco, en las esquinas de arriba
-    elementos.push(so.tipo === 'vs' ? E.vs({ a: so.a, b: so.b, ...pos, t0: ta, t1: tf }) : E.apoyo({ fotos: so.fotos, icono: so.icono, ...pos, t0: ta, t1: tf })); if (abajo) card([ta, tf]); marca(k, so.ancla);
+    elementos.push(so.tipo === 'vs' ? vs({ a: so.a, b: so.b, ...pos, t0: ta, t1: tf }) : E.apoyo({ fotos: so.fotos, icono: so.icono, ...pos, t0: ta, t1: tf })); if (abajo) card([ta, tf]); marca(k, so.ancla);
   }
   // 4) sin huecos: todo tramo de más de 0.5 s sin pieza principal se llena con clips reales de la protagonista (cada uno ≤ 3 s en total).
   // cfg.relleno = { ids: [ids de clips candidatos], info: id → { ruta, ancho, alto, rostro, duracion } }
