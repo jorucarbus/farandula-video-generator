@@ -158,3 +158,17 @@ test('distribución por guion: se propone frase por frase, se valida contra las 
     assert.deepStrictEqual(g.frases, { 0: 'La_Cukiss', 1: 'La_Cukiss', 2: 'Bella_Kath' }, 'lo editado manda; lo demás queda como se propuso');
   } finally { srv.close(); CO.elegirCarpetas = original; }
 });
+
+test('propuestaCarpetas: la principal es de quien trata el guion, no la que la lectura nombra de paso', () => {
+  const P = require('../edl/propuestaCarpetas'), carpetas = ['Cintia_Cossio', 'Carlos_Alberto_Fuentes', 'La_Cukiss'];
+  const cotejar = nombre => ({ 'cintia cossio': { carpeta: 'Cintia_Cossio', confianza: 'alta' } })[nombre.toLowerCase()] || { carpeta: null };
+  const lectura = { acta: { personas: ['Cintia Cossio'], hechos: 'Les quitaron sus códigos. A Cintia Cossio también.' } };
+  const guion = { titulo: 'El audaz asalto de códigos', beats: [{ frase: 'Se armó el golpe.' }, { frase: 'Cukis y Carlos Alberto se disfrazaron de guardias.' }, { frase: 'Varios cayeron.' }, { frase: 'Hubo molestia.' }, { frase: 'Se sumó la pérdida de los códigos de Cintia Cossio.' }] };
+  guion.script = guion.beats.map(b => b.frase).join(' ');
+  const r = P.proponer({ guion, lectura, carpetas, alias: { cukis: { carpeta: 'La_Cukiss' } }, cotejar });
+  assert.strictEqual(r.protagonista.carpeta, 'La_Cukiss');
+  assert.ok(r.otras.some(o => o.carpeta === 'Cintia_Cossio'), 'la de paso queda como otra');
+  // con el nombre en el título, la de la lectura se queda
+  const r2 = P.proponer({ guion: { ...guion, titulo: 'Cintia Cossio pierde sus códigos' }, lectura, carpetas, alias: { cukis: { carpeta: 'La_Cukiss' } }, cotejar });
+  assert.strictEqual(r2.protagonista.carpeta, 'Cintia_Cossio');
+});

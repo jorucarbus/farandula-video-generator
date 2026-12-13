@@ -149,6 +149,39 @@ async function auditarContraCronica(guion, cronica) {
     .map(x => ({ frase: x.frase.trim(), motivo: `afirma sin respaldo en la crónica: ${x.motivo || 'intención u opinión no sustentada'}`, tipo: 'respaldo' }));
 }
 
+// ---------- Ideas repetidas ----------
+// Pedido de ella (2026-12-13): el guion dice una idea y la vuelve a decir con otras palabras ("golpe maestro" … "jugada maestra",
+// "asalto de película" … "audaz atraco") y se vuelve cansón. El detector de frases casi iguales no lo ve: hace falta leer el sentido.
+const PROMPT_REPETICIONES = `Rol: Editor de ritmo de guiones cortos de farándula para TikTok.
+
+TAREA: Marca las oraciones del GUION que vuelven a decir, con otras palabras, una idea, un hecho o una
+valoración que el guion YA dijo antes. Ejemplos: "se armó el golpe maestro" y después "la jugada maestra";
+"asalto de película" y después "el audaz atraco"; "está a un paso del Top 20" y después "puede asegurar su pase".
+
+Solo marca una oración si, al quitarla, el video NO pierde ningún dato: ni una cifra, ni un nombre, ni un lugar,
+ni un paso de la historia, ni una consecuencia. Si tienes duda, NO la marques.
+
+NO marques:
+- Dos oraciones con datos distintos aunque hablen de lo mismo ("entró al Top 5" y "está a un paso del Top 20"
+  son dos datos: no es repetición).
+- La pregunta final ni el cierre que pide opinión, salvo que repita casi igual una frase anterior.
+- Una oración que retoma algo para sumar un dato NUEVO (quién, cuándo, cuánto, qué pasó después).
+- La presentación de una cita (lo que va antes de los dos puntos) ni la primera oración del guion.
+
+"frase" es la oración que REPITE (la de más adelante) y "repite" la oración anterior que ya lo dijo. Ambas son
+copias EXACTAS, carácter por carácter, de oraciones del guion.
+Responde ÚNICAMENTE un array JSON: [{"frase": "...", "repite": "..."}]. Si no hay ninguna, responde [].`;
+
+async function auditarRepeticiones(guion) {
+  const lista = await gemini.llamarJSON(PROMPT_REPETICIONES, `=== GUION ===\n${guion}\n=== FIN DEL GUION ===`, gemini.TAREAS.guion); // juicio editorial: el modelo del guion, no el mecánico
+  if (!Array.isArray(lista)) return [];
+  const oraciones = PARTIR(guion), pos = new Map(oraciones.map((o, i) => [o.trim(), i]));
+  return lista
+    .filter(x => x && typeof x.frase === 'string' && typeof x.repite === 'string' && pos.has(x.frase.trim()) && pos.has(x.repite.trim()) && pos.get(x.repite.trim()) < pos.get(x.frase.trim()))
+    .slice(0, 3)
+    .map(x => ({ frase: x.frase.trim(), motivo: `idea repetida: ya lo dijo «${x.repite.trim()}»`, tipo: 'repeticion' }));
+}
+
 // ---------- Reescritura ----------
 
 const PROMPT_REESCRITURA = `Rol: Editor de guiones de farándula para TikTok.
@@ -176,11 +209,11 @@ REGLAS:
 7. Responde ÚNICAMENTE un array JSON: [{"original": "<oración tal cual>", "nueva": "<reescrita>"}]
    en el mismo orden. "original" es una copia exacta de lo que te di.`;
 
-async function reescribir(frases, cronica) {
+async function reescribir(frases, cronica, guion = '') {
   const bloque = frases.map((f, i) => `${i + 1}. PROBLEMA: ${f.motivo}\n   ORACIÓN: ${f.frase}`).join('\n');
   const lista = await gemini.llamarJSON(
     PROMPT_REESCRITURA,
-    `=== CRÓNICA (los hechos permitidos) ===\n${cronica || '(no disponible)'}\n=== FIN ===\n\n=== ORACIONES A REESCRIBIR ===\n${bloque}\n=== FIN ===`,
+    `=== CRÓNICA (los hechos permitidos) ===\n${cronica || '(no disponible)'}\n=== FIN ===\n\n${guion ? `=== GUION COMPLETO (para no repetir lo que ya dice) ===\n${guion}\n=== FIN ===\n\n` : ''}=== ORACIONES A REESCRIBIR ===\n${bloque}\n=== FIN ===`,
     gemini.TAREAS.materiales,
   );
   return Array.isArray(lista) ? lista : [];
@@ -196,10 +229,14 @@ function aplicar(guion, pedidas, respuestas) {
     const original = typeof r?.original === 'string' ? r.original.trim() : '';
     const nueva = typeof r?.nueva === 'string' ? r.nueva.trim() : '';
     const pedida = pedidas.find(p => p.frase === original);
+    if (pedida && pedida.tipo === 'repeticion' && !nueva && texto.includes(original)) { // la idea ya estaba dicha y no hay dato nuevo: la oración se quita
+      texto = texto.replace(original, '').replace(/[ \t]{2,}/g, ' ').replace(/\n[ \t]+/g, '\n').replace(/\n{3,}/g, '\n\n').trim(); aplicadas++; cambios.push({ antes: original, despues: '', motivo: pedida.motivo }); continue;
+    }
     if (!pedida || !nueva || nueva === original || !texto.includes(original)) continue;
     const a = original.split(/\s+/).length;
     const b = nueva.split(/\s+/).length;
-    if (b < a * 0.5 || b > a * 1.6) continue;   // un cambio de largo así de grande ya no es la misma frase
+    if (pedida.tipo !== 'repeticion' && (b < a * 0.5 || b > a * 1.6)) continue;   // un cambio de largo así de grande ya no es la misma frase (la repetida se cambia por otro dato: su largo puede variar)
+    if (b > a * 2.2) continue;
     texto = texto.replace(original, nueva);
     aplicadas++;
     cambios.push({ antes: original, despues: nueva, motivo: pedida.motivo });
@@ -222,16 +259,22 @@ async function revisar(guion, cronica) {
       if (cronica) {
         const yaMarcadas = new Set(problemas.map(p => p.frase));
         for (const a of await auditarContraCronica(texto, cronica)) {
-          if (!yaMarcadas.has(a.frase)) problemas.push(a);
+          if (!yaMarcadas.has(a.frase)) { problemas.push(a); yaMarcadas.add(a.frase); }
         }
       }
+      // Ideas repetidas: la oración se QUITA (reescribirla invitaba a inventar reacciones para rellenar). Máximo 2 y nunca dejando menos de 5 oraciones.
+      try {
+        const reps = (await auditarRepeticiones(texto)).filter(a => !problemas.some(p => p.frase === a.frase)).slice(0, Math.max(0, Math.min(2, PARTIR(texto).length - 5)));
+        if (reps.length) { const q = aplicar(texto, reps, reps.map(p => ({ original: p.frase, nueva: '' }))); texto = q.texto; resultado.cambios.push(...q.cambios); if (q.aplicadas) console.log(`  ✂️ Ideas repetidas: ${q.aplicadas} oración(es) quitada(s)`); }
+      } catch (e) { console.warn(`  ⚠️ No se pudo revisar las ideas repetidas: ${e.message}`); }
+      problemas = problemas.filter(p => texto.includes(p.frase));
     } catch (e) {
       console.warn(`  ⚠️ No se pudo auditar el guion contra la crónica: ${e.message}`);
     }
 
     for (let pasada = 1; pasada <= MAX_PASADAS && problemas.length; pasada++) {
       console.log(`  🔎 Revisión del guion (pasada ${pasada}): ${problemas.length} frase(s) a reescribir`);
-      const respuestas = await reescribir(problemas, cronica);
+      const respuestas = await reescribir(problemas, cronica, texto);
       const { texto: nuevo, aplicadas, cambios } = aplicar(texto, problemas, respuestas);
       texto = nuevo;
       resultado.cambios.push(...cambios);
@@ -254,4 +297,4 @@ async function revisar(guion, cronica) {
   return resultado;
 }
 
-module.exports = { revisar, detectar, nombresDeMenores, aplicar };
+module.exports = { revisar, detectar, nombresDeMenores, aplicar, auditarRepeticiones, PROMPT_REPETICIONES };

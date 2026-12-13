@@ -79,7 +79,12 @@ function tomasColectivo(etiquetas, { integrantes = 0, duraciones = {}, minDuraci
 // REPARTO POR CARPETA (barato): UNA sola llamada a Gemini por video que, viendo las frases y los NOMBRES de las carpetas candidatas, dice de quién (de qué carpeta) habla
 // cada frase. Dentro de la carpeta, la toma la elige el código por calidad (ya filtrada), etiquetas con algo de relación con la frase y rostro visible: sin más Gemini.
 // Si hay una sola persona candidata no se llama a Gemini (basta con que la frase la nombre). Si la llamada falla, se usan las frases que nombran a la persona.
-const PROMPT_CARPETAS = candidatos => `Eres editor de videos de farándula. Te doy las frases de un guion (numeradas) y una lista de personas o grupos que tienen carpeta de videos. Para cada frase, di de CUÁL de ellos habla (por su nombre, apodo o una referencia clara como "ella"/"el grupo" que apunta a uno solo), o null si no trata de ninguno de la lista. No inventes: ante la duda, null. La protagonista del video NO está en la lista.
+const PROMPT_CARPETAS = candidatos => `Eres editor de videos de farándula. Te doy las frases de un guion (numeradas) y una lista de personas o grupos que tienen carpeta de videos. Para cada frase, di de CUÁL de ellos habla. Lee el guion como una historia (pedido de ella: "la IA interpreta hasta qué parte del guion habla de determinado personaje"):
+- Una persona es el tema desde la frase que la nombra (por nombre, apodo o "ella"/"él"/"el grupo") y SIGUE siéndolo en las frases siguientes mientras el guion cuente lo que ella hizo, dijo o le pasó, aunque ya no la nombre ("el plan", "los supuestos ladrones", "su jugada"), hasta que el guion pase a contar de otra persona de la lista.
+- Si la frase NOMBRA a alguien de la lista, va con alguien nombrado en ESA frase (si lo nombra el guion, sale). Si nombra a dos o más, con quien hace la acción.
+- La continuidad de arriba es solo para las frases que no nombran a nadie de la lista.
+- Una cita entre comillas va con quien la DICE (aunque el guion lo diga en la frase siguiente), no con de quien habla.
+- null solo si la frase no trata de ninguna persona de la lista (un comentario general, una pregunta al público) y la anterior tampoco la venía contando.
 Personas/grupos (carpeta → quién es):
 ${candidatos.map(c => `- ${c.carpeta} → ${c.nombre}${c.colectivo ? ' (grupo)' : ''}`).join('\n')}
 Responde SOLO JSON: {"frases":[{"beat":1,"carpeta":"<carpeta>"|null}]}`;
@@ -97,7 +102,8 @@ async function elegirCarpetas(beats, candidatos, { llamar = null } = {}) {
 function puntuarToma(t, fraseToks) {
   const meta = new Set(toks([t.descripcion, t.lugar, t.vestuario, t.tipo, t.dice].filter(Boolean).join(' ')));
   const coincide = fraseToks.filter(x => x.length >= 4 && meta.has(x)).length;
-  return coincide * 2 + (t.tipo && t.tipo !== 'otro' ? 1 : 0) + (t.rostro ? 1 : 0) + ((t.rostro && t.rostro.r) || 0);
+  const historia = (t.tipo === 'historia_instagram' || /^historia IG/i.test(t.name || t.nombre || '')) && fraseToks.some(x => /^(historias?|stories|instagram|posteo|publico|compartio|subio)$/.test(x)) ? 6 : 0; // la frase habla de una historia: sale el video de la historia
+  return coincide * 2 + historia + (t.tipo && t.tipo !== 'otro' ? 1 : 0) + (t.rostro ? 1 : 0) + ((t.rostro && t.rostro.r) || 0);
 }
 
 // tiempos: [{ t0, t1 }] por frase (segundos reales de la voz). Con ellos, cada carpeta recibe un POOL de tomas de calidad suficientes para cubrir el tiempo de las frases que le tocan
