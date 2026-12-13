@@ -17,8 +17,17 @@ const limpiarLinks = txt => [...new Set(String(txt || '').split(/[\s|,]+/).map(s
 
 // cuadros de un video: al 20 %, 50 % y 80 % (se baja en baja resolución: solo hace falta ver caras)
 function cuadrosDeVideo(url, dir, i) {
-  const v = path.join(dir, `v${i}.mp4`), cookies = /tiktok\.com/i.test(url) && fs.existsSync(T.COOKIES_TT) ? ['--cookies', T.COOKIES_TT] : [];
-  execFileSync(YTDLP, ['-f', 'b[height<=720]/bv*[height<=720]/b', '--no-playlist', '--no-warnings', ...cookies, '-o', v, url], { timeout: 300000, stdio: 'ignore' });
+  if (/tiktok\.com\/@[\w.-]+\/?(\?.*)?$/i.test(url)) throw new Error('perfil de TikTok: sin un video no se puede leer; uso los links de videos');
+  // TikTok: primero sin cookies (con las guardadas a veces responde 403) y, si falla, con ellas
+  const v = path.join(dir, `v${i}.mp4`), cookies = [];
+  // un link de perfil es una lista: solo el primer video (bajar todo el perfil hace que TikTok responda 403)
+  const bajar = () => execFileSync(YTDLP, ['-f', 'b[height<=720]/bv*[height<=720]/b', '--no-playlist', '--playlist-items', '1', '--no-warnings', ...cookies, '-o', v, url], { timeout: 300000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const motivo = e => (String(e.stderr || e.message).match(/ERROR:.*$/m) || [String(e.message).slice(0, 120)])[0];
+  try { bajar(); } catch (e) { // un 403 suelto pasa si se piden varios seguidos: se espera y se intenta una vez más (en TikTok, con las cookies guardadas)
+    if (/tiktok\.com/i.test(url) && fs.existsSync(T.COOKIES_TT)) cookies.push('--cookies', T.COOKIES_TT);
+    log(`  ${motivo(e).slice(0, 140)} · reintento en 20 s`); execFileSync(process.execPath, ['-e', 'setTimeout(()=>{},20000)']);
+    try { bajar(); } catch (e2) { throw new Error(motivo(e2)); }
+  }
   const dura = Number(execFileSync(require('ffprobe-static').path, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', v], { encoding: 'utf8' })) || 10;
   return [0.2, 0.5, 0.8].map((p, k) => { const f = path.join(dir, `f${i}_${k}.jpg`); execFileSync(FFMPEG, ['-y', '-v', 'error', '-ss', String(dura * p), '-i', v, '-frames:v', '1', '-q:v', '3', f]); return f; }).filter(f => fs.existsSync(f));
 }
@@ -58,6 +67,7 @@ async function main() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'referencias-')), fotos = [];
   try {
     for (const [i, u] of links.entries()) {
+      if (i) await new Promise(r => setTimeout(r, 5000)); // sin prisa entre links: pedir muchos seguidos a la misma red trae 403
       try { const fs_ = await fotosDeLink(u, dir, i); fs_.forEach(r => fotos.push({ ruta: r, fuente: i })); log(`  link ${i + 1}: ${fs_.length} cuadro(s)`); } catch (e) { log(`  link ${i + 1}: no se pudo (${String(e.message).slice(0, 100)})`); }
     }
     const n = new Set(fotos.map(f => f.fuente)).size; if (n < 2) throw new Error('solo pude abrir ' + n + ' link(s): hacen falta 2 o más');
