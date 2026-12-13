@@ -50,6 +50,7 @@ if (require.main === module) (async () => {
   // ---- 2) voz (ElevenLabs, UN solo cobro por guion; si ya existe se reutiliza aunque se vuelva a renderizar)
   const fVoz = path.join(dir, 'voz.mp3'), fPal = path.join(dir, 'palabras.json');
   if (!(fs.existsSync(fVoz) && fs.existsSync(fPal)) || bandera('--rehacer-voz')) {
+    require('../edl/horas').horasEnGuion(g); // "a las 07:00" → "a las siete de la mañana"
     log(`Voz: ${g.script.length} caracteres (se cobra una vez)…`);
     const el = require('../elevenlabs'), { pago: a, local } = await require('../vozLocal').conRespaldo(() => el.generarAudioConTiempos(g.script, require('../ajustes').obtener().modeloVoz), g.script, fVoz);
     if (local) fs.writeFileSync(fPal, JSON.stringify(local, null, 1));

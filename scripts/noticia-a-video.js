@@ -253,7 +253,7 @@ ${citaPedido.instruccion}
       control: { datosCubiertosPct: Math.round(final.cobertura.pct * 100), faltan: final.cobertura.faltan.map(f => f.texto), posiblesInventos: [...final.inventados.numeros, ...final.inventados.nombres] } };
     if (porTexto) { const a = dirigido.g0; Object.assign(g, { titulo: bienEscrito(dirigido.titulo || a.titulo), descripcion: bienEscrito(dirigido.descripcion || a.descripcion), hashtags: a.hashtags, ...(a.tituloPropio ? { tituloPropio: true } : {}) }); }
     if (final.lista.length) log('  ATENCIÓN tras la revisión:', final.lista.join(' ; '));
-    fs.writeFileSync(path.join(dir, 'lectura.json'), JSON.stringify(lectura, null, 1)); fs.writeFileSync(fGuion, JSON.stringify(g, null, 2)); if (dirigido) DG.listo(dir);
+    fs.writeFileSync(path.join(dir, 'lectura.json'), JSON.stringify(lectura, null, 1)); require('../edl/horas').horasEnGuion(g); fs.writeFileSync(fGuion, JSON.stringify(g, null, 2)); if (dirigido) DG.listo(dir);
     log(`Guion: ${g.palabras} palabras, ${g.beats.length} frases → ${path.relative(RAIZ, fGuion)}`);
     // Puntaje ciego (EXPERIMENTAL, solo se registra): una llamada barata con la rúbrica fija. NO decide nada; sirve para compararlo luego con las vistas reales (scripts/probar-puntaje.js).
     if (!bandera('--sin-puntaje')) {

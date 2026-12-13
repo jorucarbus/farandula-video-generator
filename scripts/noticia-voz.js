@@ -4,6 +4,8 @@ require('dotenv').config();
 const fs = require('fs'), path = require('path');
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] : d; };
 const g = JSON.parse(fs.readFileSync(arg('--guion'), 'utf8')), AUDIO = arg('--audio'), PAL = arg('--palabras');
+// horas dichas como se hablan ("a las 07:00" → "a las siete de la mañana"); se guarda para que frases y subtítulos coincidan con la voz
+if (require('../edl/horas').horasEnGuion(g)) { fs.writeFileSync(arg('--guion'), JSON.stringify(g, null, 2)); console.log('horas pasadas a palabras en el guion'); }
 (async () => {
   const VL = require('../vozLocal');
   if (VL.toca(g, arg('--canal'))) {
