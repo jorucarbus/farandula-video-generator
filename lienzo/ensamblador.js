@@ -4,6 +4,7 @@
 // emoción y accesorio en la palabra ancla; en cada frase nueva vuelve a reposo si no hay nada que actuar.
 const E = require('./elementos');
 const P = require('./piezas');
+const PL = require('./plantillas');
 const { muneco } = require('./recortes');
 const { titereRig } = require('./titere-rig');
 const { escenario } = require('./escenarios');
@@ -63,6 +64,13 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
   const cubre = [], tarjetas = [], pedidos = [], zoomsT = []; // zoomsT: segundos de las palabras clave (anclas de insignias, mapas y gráficos): ahí se da un golpe de zoom a la toma; // cubre: intervalos con una pieza PRINCIPAL en pantalla; tarjetas: solo las que van sobre el montaje; pedidos: clips que el director pidió para una frase
   const card = iv => { cubre.push(iv); tarjetas.push(iv); };
   const M = cfg.montaje && cfg.montaje.ids && cfg.montaje.ids.length ? cfg.montaje : null; // con montaje, el video es el fondo de todo el tiempo
+  // PLANTILLAS aprobadas en la galería (lienzo/plantillas.js): cada pieza toma una piel distinta del catálogo; sin aprobadas, la pieza de siempre
+  const pieles = new Map(), semilla = cfg.semilla || (beats[0] && beats[0].frase) || '', piel = tipo => (cfg.plantillas === false ? null : PL.elegir(tipo, pieles, semilla));
+  const insignia = o => { const id = piel('insignia'); return id ? PL.pieza({ id, datos: { icono: o.icono, etiqueta: o.etiqueta || '', color: o.color }, cx: o.cx, cy: o.cy, t0: o.t0, t1: o.t1 }) : P.insignia(o); };
+  const sello = o => { const id = piel('sello'); return id ? PL.pieza({ id, datos: { texto: 'Rumor sin confirmar' }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1 }) : P.sello(o); };
+  const cifra = o => { const id = piel('cifra'), viejo = E.cifra(o); return id ? PL.pieza({ id, datos: { valor: o.valor, sufijo: o.sufijo || '', prefijo: o.prefijo || '', agrupar: o.agrupar, conteo: o.conteo }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
+  const marco = (cy, t0, t1) => { const id = piel('marco'); if (!id) return; const f = PL.ficha(id), m = f.margen || 30; // misma geometría que ventanaClip: ancho 0,616 de la pantalla, 9:16
+    elementos.push(PL.pieza({ id, datos: { caja: ({ w, escala }) => { const WW = Math.round(w * 0.616), HH = Math.round(WW * 16 / 9); return { ancho: Math.round(WW / escala) + 2 * m, alto: Math.round(HH / escala) + 2 * m }; } }, cx: 0.5, cy, t0, t1 })); };
 
   // 1) piezas principales y extras, frase por frase
   const porBeat = new Map(escenas.map(e => [e.beat - 1, e]));
@@ -82,7 +90,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
         const tm = Math.min(t0 + dur - 0.6, Math.max(t0 + 0.3, tPal(k, m.ancla)));
         marcas.push(marcaDeRostro(info, cara, e.clip.ss, dur, tm, k, FORMAS_MARCA[nMarca++ % FORMAS_MARCA.length], cfg.serieDe)); marca(k, m.ancla);
       } else if (e.clip.marca) avisos.push('frase ' + (k + 1) + (!info.rostro ? ': sin coordenadas del rostro; el clip va sin círculo' : ': el círculo no tiene sentido (rostro pequeño o la palabra no habla de ella); el clip va sin marca'));
-      elementos.push(E.ventanaClip({ clip: listo ? pr.ruta : info.ruta, ss: listo ? 0 : e.clip.ss, cy: 0.64, t0, t1: t0 + dur, marcas })); cubre.push([t0, t0 + dur]);
+      elementos.push(E.ventanaClip({ clip: listo ? pr.ruta : info.ruta, ss: listo ? 0 : e.clip.ss, cy: 0.64, t0, t1: t0 + dur, marcas })); marco(0.64, t0, t0 + dur); cubre.push([t0, t0 + dur]);
     }
     if (e.principal === 'video') { cubre.push([t0, t1]); } // solo montaje de tomas (lo arma el paso 4b): el muñeco no aporta aquí
     if (e.principal === 'escenario') { const ta = Math.max(0, tPal(k, e.escenario.ancla) - 0.2); elementos.push(escenario({ tipo: e.escenario.tipo, texto: e.escenario.texto, cx: e.muneco && e.muneco.lado === 'der' ? 0.30 : 0.70, base: M ? 0.86 : 0.90, ancho: 0.56, t0: ta, t1 })); card([ta, t1]); marca(k, e.escenario.ancla); }
@@ -93,7 +101,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
       const tA = tPal(k, e.mapa.ancla), t0m = Math.max(t0, tA - 1.2), t1m = Math.max(t0m + 3, Math.min(t1, tA + 4.5)); // el mapa aparece ~1 s antes de nombrar el lugar y no se queda hasta el final de una frase larga
       const base = { cy: e.muneco ? 0.375 : M ? 0.83 : 0.56, alto: e.muneco ? 0.32 : M ? 0.30 : 0.40, tPin: tA, t0: t0m, t1: t1m };
       elementos.push(rt ? E.mapa({ pais: null, ...rt, ...base }) : l ? E.mapa({ pais: 'Ecuador', lugar: { lon: l.lon, lat: l.lat, nombre: e.mapa.lugar }, ...base }) : E.mapa({ pais: PAISES[e.mapa.pais], nombrePais: e.mapa.pais, ...base })); card([t0m, t1m]); marca(k, e.mapa.ancla); zoomsT.push(tPal(k, e.mapa.ancla)); }
-    if (e.principal === 'cifra') { const ta = Math.max(0, tPal(k, e.cifra.ancla) - 0.1); elementos.push(E.cifra({ valor: e.cifra.valor, sufijo: e.cifra.sufijo, prefijo: e.cifra.prefijo, conteo: e.cifra.conteo, agrupar: e.cifra.agrupar, cy: e.muneco ? 0.34 : M ? 0.86 : 0.42, t0: ta, t1: Math.min(t1, ta + 4) })); card([ta, Math.min(t1, ta + 4)]); marca(k, e.cifra.ancla); }
+    if (e.principal === 'cifra') { const ta = Math.max(0, tPal(k, e.cifra.ancla) - 0.1); elementos.push(cifra({ valor: e.cifra.valor, sufijo: e.cifra.sufijo, prefijo: e.cifra.prefijo, conteo: e.cifra.conteo, agrupar: e.cifra.agrupar, cy: e.muneco ? 0.34 : M ? 0.86 : 0.42, t0: ta, t1: Math.min(t1, ta + 4) })); card([ta, Math.min(t1, ta + 4)]); marca(k, e.cifra.ancla); }
     if (e.principal === 'grafico') { // barras que crecen, abajo sobre la tarjeta del video (o arriba con muñeco)
       const its = e.grafico.items.map(b => ({ etiqueta: b.etiqueta, valor: b.valor, t: tPal(k, b.ancla) })), ta = Math.max(0, Math.min(...its.map(b => b.t)) - 0.3);
       elementos.push(E.grafico({ titulo: e.grafico.titulo, items: its, cy: e.muneco ? 0.36 : M ? 0.83 : 0.42, alto: 0.30, t0: ta, t1 })); card([ta, t1]); e.grafico.items.forEach(b => { marca(k, b.ancla); zoomsT.push(tPal(k, b.ancla)); });
@@ -150,10 +158,10 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
     for (const x of e.extras || []) {
       if (x.tipo === 'insignia' && M && !e.muneco) { // al costado de la tarjeta: 2/3 del ícono por fuera, en el último tercio; se alternan los lados
         zoomsT.push(tPal(k, x.ancla)); const lado = (nLat++ % 2) ? 'der' : 'izq', R = 0.07 * 1080;
-        const el = P.insignia({ icono: x.icono, color: x.color || 'negro', etiqueta: x.etiqueta, cx: LAT.cxLateral(lado, R, 1 / 3), cy: LAT.cyArriba(R), r: 0.07, t0: tPal(k, x.ancla), t1: fin(k) });
+        const el = insignia({ icono: x.icono, color: x.color || 'negro', etiqueta: x.etiqueta, cx: LAT.cxLateral(lado, R, 1 / 3), cy: LAT.cyArriba(R), r: 0.07, t0: tPal(k, x.ancla), t1: fin(k) });
         elementos.push(el); laterales.push({ el, lado, zona: 'arriba', alto: 2 * R + (x.etiqueta ? 1080 * 0.085 : 0) }); marca(k, x.ancla);
-      } else if (x.tipo === 'insignia') { zoomsT.push(tPal(k, x.ancla)); const p = slots[Math.min(s++, slots.length - 1)]; elementos.push(P.insignia({ icono: x.icono, color: x.color || 'negro', etiqueta: x.etiqueta, cx: p.cx, cy: p.cy, r: 0.07, t0: tPal(k, x.ancla), t1: fin(k) })); marca(k, x.ancla); }
-      if (x.tipo === 'sello') { elementos.push(P.sello({ cy: 0.5, t0: tPal(k, x.ancla), t1: fin(k) })); marca(k, x.ancla); }
+      } else if (x.tipo === 'insignia') { zoomsT.push(tPal(k, x.ancla)); const p = slots[Math.min(s++, slots.length - 1)]; elementos.push(insignia({ icono: x.icono, color: x.color || 'negro', etiqueta: x.etiqueta, cx: p.cx, cy: p.cy, r: 0.07, t0: tPal(k, x.ancla), t1: fin(k) })); marca(k, x.ancla); }
+      if (x.tipo === 'sello') { elementos.push(sello({ cy: 0.5, t0: tPal(k, x.ancla), t1: fin(k) })); marca(k, x.ancla); }
     }
   }
   // 3b) círculos flotantes con la foto de las OTRAS personas cuando se las nombra (el lado ya se eligió para que miren hacia adentro del video)
@@ -267,7 +275,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
         const ss = Math.max(0, Math.min((info.rostro && info.rostro.t) || 0, Math.max(0, (info.duracion || USO_MAX_S) - dur)));
         const pr = cfg.proteger ? cfg.proteger(info, ss) : undefined, listo = pr && pr.estado !== 'normal'; if (pr === null || (pr && pr.estado === 'otra')) { uso.set(id, USO_MAX_S); continue; }
         uso.set(id, (uso.get(id) || 0) + dur);
-        elementos.push(E.ventanaClip({ clip: listo ? pr.ruta : info.ruta, ss: listo ? 0 : ss, cy: 0.64, t0: a, t1: a + dur, marcas: [] }));
+        elementos.push(E.ventanaClip({ clip: listo ? pr.ruta : info.ruta, ss: listo ? 0 : ss, cy: 0.64, t0: a, t1: a + dur, marcas: [] })); marco(0.64, a, a + dur);
         a += dur;
       }
     }

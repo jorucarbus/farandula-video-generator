@@ -1,0 +1,8 @@
+/* Base de todas las plantillas: fondo transparente, fuentes del motor, sombra pequeña común (pedido de ella: sombra a todo). */
+@font-face { font-family: 'Big Shoulders'; src: url('../../assets/fuentes/BigShoulders-Bold.ttf'); }
+@font-face { font-family: 'Outfit'; src: url('../../assets/fuentes/Outfit-Bold.ttf'); }
+html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; width: 100%; height: 100%; }
+* { box-sizing: border-box; }
+.raiz { position: absolute; inset: 0; }
+.sombra { filter: drop-shadow(0 6px 8px rgba(40, 30, 20, 0.32)); }
+.ic svg { width: 100%; height: 100%; display: block; color: #fff; stroke: #fff; stroke-width: 1.9; }

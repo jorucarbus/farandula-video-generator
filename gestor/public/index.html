@@ -88,6 +88,7 @@
     <div id="gridVideos"></div>
   </section>
   <section id="t-papelera" class="oculto"><div class="msg">Nada se borra de verdad: aquí puedes restaurar lo que mandaste a la papelera (<code>data-motor/papelera</code>).</div><div class="grid" id="gridPapelera"></div></section>
+  <section id="t-plantillas" class="oculto"><div class="msg">Plantillas animadas de los videos (íconos, sello de rumor, cifras, marco del clip). Mira cada muestra y <b>apruébala</b>: solo las aprobadas salen en los videos, y el motor las va turnando para que no se repita siempre la misma. Si no hay ninguna aprobada de un tipo, sale la pieza de siempre.</div><div class="fila" style="gap:8px;margin:8px 0"><button class="b" id="btnMuestras">Grabar muestras nuevas</button><span id="msgPl" style="font-size:13px"></span></div><div id="gridPlantillas"></div></section>
   <section id="t-trabajos" class="oculto"><div id="listaTrabajos"></div></section>
   <section id="t-caras" class="oculto"><div class="msg">La cara de cada persona se aprueba UNA vez: se usa en los círculos, la protagonista, las portadas y las miniaturas de YouTube. Sin cara aprobada no sale su foto de la carpeta (las carpetas mezclan a otras personas). «Ninguna es» = esa persona va sin foto.</div><div class="fila" style="margin:8px 0"><input id="carasBuscar" type="text" placeholder="Buscar carpeta…" autocomplete="off"><label style="flex-direction:row;align-items:center;gap:6px"><input id="carasPend" type="checkbox" checked> solo pendientes</label></div><div id="listaCaras"></div></section>
   <section id="t-artistas" class="oculto">
@@ -186,7 +187,7 @@ const api = async (url, cuerpo) => {
 const q = ruta => encodeURIComponent(ruta);
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch {} }, leerLS = k => { try { return localStorage.getItem(k); } catch { return null; } };
 
-const PESTANAS = [['biblioteca', 'Biblioteca'], ['descargar', 'Descargar (Selector)'], ['crear', 'Crear video'], ['videos', 'Videos listos'], ['redes', 'Redes (sesiones)'], ['papelera', 'Papelera'], ['trabajos', 'Trabajos'], ['caras', 'Caras'], ['artistas', 'Artistas'], ['envivos', 'En vivos y podcasts'], ['cronologia', 'Cronología'], ['archivo', 'Archivo (Telegram)'], ['costos', 'Costos']];
+const PESTANAS = [['biblioteca', 'Biblioteca'], ['descargar', 'Descargar (Selector)'], ['crear', 'Crear video'], ['videos', 'Videos listos'], ['redes', 'Redes (sesiones)'], ['papelera', 'Papelera'], ['trabajos', 'Trabajos'], ['caras', 'Caras'], ['artistas', 'Artistas'], ['plantillas', 'Plantillas'], ['envivos', 'En vivos y podcasts'], ['cronologia', 'Cronología'], ['archivo', 'Archivo (Telegram)'], ['costos', 'Costos']];
 let estado = { resumen: null, actual: null, clips: [], sel: new Set(), filtro: 'todos', texto: '' };
 
 function pestana(id) {
@@ -195,7 +196,7 @@ function pestana(id) {
   guardar('pestana', id);
   if (id === 'descargar' && $('#iframeSel') && !$('#iframeSel').src) $('#iframeSel').src = 'http://127.0.0.1:8765';
   if (id === 'redes') pintarRedes();
-  if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras(); if (id === 'artistas') cargarArtistas(); if (id === 'archivo') cargarArchivo(); if (id === 'envivos') { cargarEnVivos(), cargarRealitys(); cargarAgenda(); } if (id === 'costos') cargarCostos(); if (id === 'cronologia') cargarCronologia();
+  if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras(); if (id === 'artistas') cargarArtistas(); if (id === 'plantillas') cargarPlantillas(); if (id === 'archivo') cargarArchivo(); if (id === 'envivos') { cargarEnVivos(), cargarRealitys(); cargarAgenda(); } if (id === 'costos') cargarCostos(); if (id === 'cronologia') cargarCronologia();
 }
 PESTANAS.forEach(([k, n]) => $('#nav').append(el('button', { textContent: n, onclick: () => pestana(k) })));
 
@@ -664,6 +665,29 @@ function tarjetaArtista(a) {
 function pintarArtistas() {
   const t = $('#arBuscar').value.trim().toLowerCase(), filas = artistas.filter(a => !t || a.nombre.toLowerCase().includes(t));
   $('#listaArtistas').replaceChildren(...(filas.length ? filas.map(tarjetaArtista) : [el('div', { className: 'vacio' }, 'Todavía no hay artistas registrados.')]));
+}
+const TIPOS_PL = { insignia: 'Íconos con etiqueta', sello: 'Sello de rumor', cifra: 'Cifras', marco: 'Marco del clip' };
+async function cargarPlantillas() {
+  const caja = $('#gridPlantillas'); let d; try { d = await api('/api/plantillas'); } catch (e) { caja.textContent = '⚠ ' + e.message; return; }
+  caja.innerHTML = '';
+  $('#btnMuestras').onclick = async () => { $('#msgPl').textContent = 'Enviando…'; try { const r = await api('/api/plantillas/muestras', {}); $('#msgPl').textContent = `✔ trabajo #${r.id}: al terminar, vuelve a abrir esta pestaña`; } catch (e) { $('#msgPl').textContent = '⚠ ' + e.message; } };
+  const tipos = [...new Set(d.plantillas.map(p => p.tipo))];
+  for (const tipo of tipos) {
+    const fila = el('div', { style: 'display:flex;flex-wrap:wrap;gap:12px;margin:6px 0 18px' });
+    for (const p of d.plantillas.filter(x => x.tipo === tipo)) {
+      const color = p.estado === 'aprobada' ? '#16A37A' : p.estado === 'rechazada' ? '#E5173F' : '#8F877A';
+      const fijar = async est => { try { await api('/api/plantillas/estado', { id: p.id, estado: est }); cargarPlantillas(); } catch (e) { alert(e.message); } };
+      fila.append(el('div', { className: 'panel', style: `width:230px;padding:8px;border:2px solid ${color}` },
+        p.muestra ? el('video', { src: `/api/plantillas/muestra/${p.id}?v=${p.muestra}`, autoplay: true, loop: true, muted: true, playsInline: true, style: 'width:100%;border-radius:8px;background:#ddd' }) : el('div', { style: 'height:120px;display:flex;align-items:center;justify-content:center;font-size:12px' }, 'Sin muestra: pulsa "Grabar muestras nuevas"'),
+        el('div', { style: 'font-weight:bold;margin-top:6px' }, p.nombre || p.id),
+        el('div', { style: 'font-size:12px;margin:4px 0' }, p.descripcion || ''),
+        el('div', { style: `font-size:12px;color:${color};margin-bottom:6px` }, p.estado === 'aprobada' ? '✔ aprobada: sale en los videos' : p.estado === 'rechazada' ? '✖ rechazada' : 'por aprobar'),
+        el('div', { className: 'fila', style: 'gap:6px' },
+          el('button', { className: 'b', textContent: '✔ Aprobar', disabled: p.estado === 'aprobada', onclick: () => fijar('aprobada') }),
+          el('button', { className: 'b', textContent: '✖ Rechazar', disabled: p.estado === 'rechazada', onclick: () => fijar('rechazada') }))));
+    }
+    caja.append(el('h3', { style: 'margin:4px 0' }, TIPOS_PL[tipo] || tipo), fila);
+  }
 }
 async function cargarArtistas() {
   try { artistas = (await api('/api/artistas')).artistas; pintarArtistas(); } catch (e) { $('#listaArtistas').replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)); return; }

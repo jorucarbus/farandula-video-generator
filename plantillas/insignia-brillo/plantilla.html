@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.pulso { position: absolute; left: 224px; top: 24px; width: 152px; height: 152px; border-radius: 50%; border: 6px solid var(--base); opacity: 0; }
+.disco { position: absolute; left: 224px; top: 24px; width: 152px; height: 152px; border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, var(--claro) 0%, var(--base) 62%, var(--oscuro) 100%);
+  box-shadow: 0 10px 16px rgba(40,30,20,.34), inset 0 0 0 5px rgba(255,255,255,.32), inset 0 -8px 14px rgba(0,0,0,.22); }
+.brillo { position: absolute; left: 26px; top: 12px; width: 100px; height: 46px; border-radius: 50%; background: linear-gradient(rgba(255,255,255,.55), rgba(255,255,255,0)); }
+.ic { position: absolute; left: 34px; top: 34px; width: 84px; height: 84px; }
+.etq { position: absolute; left: 0; right: 0; top: 196px; display: flex; justify-content: center; }
+.etq div { background: #141414; color: #fff; font: 30px Outfit; padding: 12px 26px 13px; border-radius: 30px; white-space: nowrap; overflow: hidden; }
+.etq span { display: inline-block; }
+</style></head><body><div class="raiz">
+<div class="pulso"></div><div class="disco sombra"><div class="brillo"></div><div class="ic"></div></div>
+<div class="etq sombra"><div><span></span></div></div></div>
+<script>
+window.armar = d => {
+  const base = colorDe(d); document.body.style.setProperty('--base', base); document.body.style.setProperty('--claro', aclarar(base, .35)); document.body.style.setProperty('--oscuro', base);
+  $('.ic').innerHTML = d.svg; if (d.etiqueta) $('.etq span').textContent = d.etiqueta; else $('.etq').remove();
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo('.disco', { scale: 0, rotation: -35 }, { scale: 1.12, rotation: 4, duration: .22, ease: 'back.out(2)' })
+    .to('.disco', { scale: 1, rotation: 0, duration: .14, ease: 'power2.out' })
+    .fromTo('.ic', { scale: .3, rotation: 25 }, { scale: 1, rotation: 0, duration: .3, ease: 'back.out(3)' }, .06)
+    .fromTo('.brillo', { x: -30, opacity: 0 }, { x: 0, opacity: 1, duration: .3, ease: 'power2.out' }, .12)
+    .fromTo('.pulso', { scale: .9, opacity: .7 }, { scale: 1.65, opacity: 0, duration: .55, ease: 'power2.out' }, .16);
+  if (d.etiqueta) tl.fromTo('.etq div', { clipPath: 'inset(0 50% 0 50% round 30px)' }, { clipPath: 'inset(0 0% 0 0% round 30px)', duration: .3, ease: 'power3.out' }, .2)
+    .fromTo('.etq span', { y: 26, opacity: 0 }, { y: 0, opacity: 1, duration: .26, ease: 'back.out(2)' }, .28);
+  return tl;
+};
+</script></body></html>

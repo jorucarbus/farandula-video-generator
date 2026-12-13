@@ -15,6 +15,7 @@ async function renderizar({ musica = null, w = 1080, h = 1920, fps = 30, duracio
   registrarFuentes(estilo);
   const u = Math.min(w, h), n = Math.ceil(duracion * fps);
   for (const el of elementos) if (el.preparar) await el.preparar({ w, h, fps });
+  await require('./plantillas').cerrarNavegador(); // las plantillas ya quedaron grabadas en caché
   const canvas = createCanvas(w, h), ctx = canvas.getContext('2d');
   const imgPortada = portada ? await require('@napi-rs/canvas').loadImage(Buffer.isBuffer(portada) ? portada : fs.readFileSync(portada)) : null; // PNG 9:16 que se incrusta en el primer cuadro
   // Efectos de sonido: cada elemento declara sus eventos; se sintetiza una pista y se mezcla bajo la voz.

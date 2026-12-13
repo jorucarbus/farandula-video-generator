@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.centro { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.tarjeta { background: #fff; border-radius: 34px; padding: 26px 56px 34px; box-shadow: 0 12px 22px rgba(40,30,20,.3); position: relative; overflow: hidden; text-align: center; }
+.barra { position: absolute; left: 0; right: 0; top: 0; height: 16px; background: var(--rojo); transform-origin: 0 50%; }
+.fila { display: flex; align-items: baseline; justify-content: center; gap: 14px; margin-top: 8px; }
+.num { display: grid; font: 210px/0.9 'Big Shoulders'; color: #111; }
+.num span { grid-area: 1 / 1; text-align: center; } .num .fin { visibility: hidden; }
+.pre, .suf { font: 62px Outfit; color: #111; }
+.raya { height: 12px; border-radius: 6px; background: var(--rojo); margin: 6px auto 0; width: 70%; transform-origin: 0 50%; }
+</style></head><body><div class="raiz centro"><div class="tarjeta"><div class="barra"></div>
+<div class="fila"><span class="pre"></span><div class="num"><span class="fin"></span><span class="vivo"></span></div><span class="suf"></span></div><div class="raya"></div></div></div>
+<script>
+window.armar = d => {
+  document.body.style.setProperty('--rojo', d.colores.rojo);
+  const v = Number(d.valor) || 0, txt = x => numero(x, d.agrupar);
+  $('.fin').textContent = txt(v); $('.vivo').textContent = d.conteo === false ? txt(v) : '0';
+  if (d.prefijo) $('.pre').textContent = d.prefijo; else $('.pre').remove();
+  if (d.sufijo) $('.suf').textContent = d.sufijo; else $('.suf').remove();
+  const tl = gsap.timeline({ paused: true }), c = { x: 0 };
+  tl.fromTo('.tarjeta', { scale: .5, opacity: 0, y: 40 }, { scale: 1, opacity: 1, y: 0, duration: .34, ease: 'back.out(1.9)' })
+    .fromTo('.barra', { scaleX: 0 }, { scaleX: 1, duration: .4, ease: 'power3.out' }, .1);
+  if (d.conteo !== false) tl.to(c, { x: v, duration: .95, ease: 'power3.out', onUpdate: () => { $('.vivo').textContent = txt(c.x); } }, 0);
+  if (d.sufijo) tl.fromTo('.suf', { x: 40, opacity: 0 }, { x: 0, opacity: 1, duration: .3, ease: 'back.out(2)' }, .75);
+  tl.fromTo('.raya', { scaleX: 0 }, { scaleX: 1, duration: .3, ease: 'power2.out' }, .9);
+  return tl;
+};
+</script></body></html>

@@ -1,0 +1,4 @@
+{ "tipo": "insignia", "nombre": "Insignia sticker", "descripcion": "Sticker con borde blanco que se pega de golpe; la etiqueta es otra calcomanía.",
+  "ancho": 600, "alto": 300, "ancla": { "x": 0.5, "y": 0.3333 }, "radio": 76,
+  "sonidos": [{ "t": 0.12, "sonido": "golpe", "db": -8 }],
+  "ejemplo": { "icono": "flame", "etiqueta": "polémica", "color": "negro" } }

@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.ficha { position: absolute; left: 228px; top: 28px; width: 144px; height: 144px; border-radius: 36px;
+  background: linear-gradient(150deg, var(--claro), var(--base) 70%); box-shadow: 0 10px 16px rgba(40,30,20,.34), inset 0 -6px 0 rgba(0,0,0,.18), inset 0 3px 0 rgba(255,255,255,.3); }
+.ic { position: absolute; left: 30px; top: 28px; width: 84px; height: 84px; }
+.etq { position: absolute; left: 0; right: 0; top: 196px; display: flex; justify-content: center; transform-origin: 50% 0; }
+.etq div { background: #fff; color: #141414; font: 31px Outfit; padding: 11px 24px 12px 30px; border-radius: 12px; white-space: nowrap; border-left: 10px solid var(--base); }
+.hilo { position: absolute; left: 299px; top: 168px; width: 3px; height: 30px; background: #fff; opacity: .9; }
+</style></head><body><div class="raiz">
+<div class="hilo"></div><div class="ficha sombra"><div class="ic"></div></div><div class="etq sombra"><div></div></div></div>
+<script>
+window.armar = d => {
+  const base = colorDe(d); document.body.style.setProperty('--base', base); document.body.style.setProperty('--claro', aclarar(base, .3));
+  $('.ic').innerHTML = d.svg; if (d.etiqueta) $('.etq div').textContent = d.etiqueta; else { $('.etq').remove(); $('.hilo').remove(); }
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo('.ficha', { y: -70, rotation: -40, scale: .5, opacity: 0 }, { y: 0, rotation: 8, scale: 1, opacity: 1, duration: .3, ease: 'back.out(1.8)' })
+    .to('.ficha', { rotation: -6, duration: .2, ease: 'sine.inOut' }).to('.ficha', { rotation: -3, duration: .25, ease: 'sine.out' })
+    .fromTo('.ic', { scale: 0 }, { scale: 1, duration: .28, ease: 'back.out(3)' }, .12);
+  if (d.etiqueta) tl.fromTo('.hilo', { scaleY: 0, transformOrigin: '50% 0' }, { scaleY: 1, duration: .12 }, .24)
+    .fromTo('.etq', { y: -24, rotation: 10, opacity: 0 }, { y: 0, rotation: 0, opacity: 1, duration: .5, ease: 'elastic.out(1, .45)' }, .3);
+  return tl;
+};
+</script></body></html>

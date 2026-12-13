@@ -1,0 +1,4 @@
+{ "tipo": "sello", "nombre": "Sello de goma", "descripcion": "Sello de tinta roja que cae de golpe sobre el video, con textura de tinta.",
+  "ancho": 1080, "alto": 640, "ancla": { "x": 0.5, "y": 0.5 }, "flota": false,
+  "sonidos": [{ "t": 0.16, "sonido": "golpe" }],
+  "ejemplo": { "texto": "Rumor sin confirmar" } }

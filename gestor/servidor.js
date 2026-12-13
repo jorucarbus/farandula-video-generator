@@ -153,6 +153,19 @@ app.post('/api/artista', (req, res) => {
   } catch (e) { mal(res, e); }
 });
 // Cara que el motor no conoce: ella pega links donde sale la persona y se triangula (scripts/cara-referencias.js), luego sus tomas de paso
+// Galería de PLANTILLAS animadas (lienzo/plantillas.js): ella ve la muestra de cada una y la aprueba o la rechaza; solo las aprobadas salen en los videos
+app.get('/api/plantillas', (req, res) => {
+  try {
+    const PL = require('../lienzo/plantillas'), dirM = path.join(RAIZ, 'data-motor', 'plantillas-muestras');
+    ok(res, { plantillas: PL.catalogo().map(f => { const m = path.join(dirM, f.id + '.mp4'); return { id: f.id, tipo: f.tipo, nombre: f.nombre, descripcion: f.descripcion, estado: PL.estadoDe(f.id), muestra: fs.existsSync(m) ? Math.round(fs.statSync(m).mtimeMs) : null }; }) });
+  } catch (e) { mal(res, e); }
+});
+app.get('/api/plantillas/muestra/:id', (req, res) => {
+  if (!/^[a-z0-9-]+$/.test(req.params.id)) return res.status(400).end();
+  const f = path.join(RAIZ, 'data-motor', 'plantillas-muestras', req.params.id + '.mp4'); if (!fs.existsSync(f)) return res.status(404).end(); res.sendFile(f);
+});
+app.post('/api/plantillas/estado', (req, res) => { try { ok(res, require('../lienzo/plantillas').fijarEstado(String(req.body.id || ''), String(req.body.estado || ''))); } catch (e) { mal(res, e); } });
+app.post('/api/plantillas/muestras', (req, res) => { try { const j = encolar('Muestras de plantillas', [{ ...node('muestras-plantillas.js', ...(req.body.todas ? ['--todas'] : [])), titulo: 'Grabar las muestras de las plantillas nuevas o cambiadas' }]); ok(res, { id: j.id }); } catch (e) { mal(res, e); } });
 app.post('/api/referencias', (req, res) => {
   try {
     const persona = String(req.body.persona || '').replace(/\s+/g, ' ').trim(); if (!/^[\p{L}][\p{L} .'-]{2,58}$/u.test(persona)) throw new Error('nombre inválido');

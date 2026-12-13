@@ -1,0 +1,4 @@
+{ "tipo": "insignia", "nombre": "Insignia ficha", "descripcion": "Ficha cuadrada que gira y cae; la etiqueta cuelga como un cartel.",
+  "ancho": 600, "alto": 300, "ancla": { "x": 0.5, "y": 0.3333 }, "radio": 76,
+  "sonidos": [{ "t": 0, "sonido": "pop" }, { "t": 0.3, "sonido": "clic", "db": -4 }],
+  "ejemplo": { "icono": "heart", "etiqueta": "su novio", "color": "verde" } }

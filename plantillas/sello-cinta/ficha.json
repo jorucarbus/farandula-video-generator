@@ -1,0 +1,4 @@
+{ "tipo": "sello", "nombre": "Cinta de precaución", "descripcion": "Dos cintas amarillas cruzan la pantalla con el aviso de rumor.",
+  "ancho": 1080, "alto": 640, "ancla": { "x": 0.5, "y": 0.5 }, "flota": false,
+  "sonidos": [{ "t": 0, "sonido": "whoosh", "db": -6 }, { "t": 0.3, "sonido": "golpe", "db": -8 }],
+  "ejemplo": { "texto": "Rumor sin confirmar" } }

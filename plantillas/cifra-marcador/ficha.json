@@ -1,0 +1,3 @@
+{ "tipo": "cifra", "nombre": "Marcador", "descripcion": "Tarjeta blanca con barra roja; el número cuenta grande y una raya roja lo subraya.",
+  "ancho": 1000, "alto": 460, "ancla": { "x": 0.5, "y": 0.5 },
+  "ejemplo": { "valor": 25000, "sufijo": "dólares", "prefijo": "", "agrupar": true, "conteo": true } }

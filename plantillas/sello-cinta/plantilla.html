@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.cinta { position: absolute; left: -200px; width: 1480px; height: 104px; background: #FFD21F; overflow: hidden; box-shadow: 0 8px 14px rgba(40,30,20,.35);
+  border-top: 9px solid #111; border-bottom: 9px solid #111; display: flex; align-items: center; }
+.c1 { top: 200px; transform: rotate(-8deg); } .c2 { top: 340px; transform: rotate(6deg); }
+.txt { white-space: nowrap; font: 68px/1 'Big Shoulders'; color: #111; letter-spacing: 3px; text-transform: uppercase; }
+.txt b { color: var(--rojo); margin: 0 22px; }
+</style></head><body><div class="raiz"><div class="cinta c2"><div class="txt"></div></div><div class="cinta c1"><div class="txt"></div></div></div>
+<script>
+window.armar = d => {
+  document.body.style.setProperty('--rojo', d.colores.rojo);
+  const t = String(d.texto || 'Rumor sin confirmar'); document.querySelectorAll('.txt').forEach(e => { e.innerHTML = Array(6).fill(t).map(x => `<span>${x.replace(/</g, '')}</span>`).join('<b>✕</b>'); });
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo('.c1', { xPercent: -110 }, { xPercent: 0, duration: .32, ease: 'power3.out' })
+    .fromTo('.c2', { xPercent: 110 }, { xPercent: 0, duration: .32, ease: 'power3.out' }, .1)
+    .fromTo('.c1 .txt', { x: 0 }, { x: -180, duration: .9, ease: 'power1.out' }, 0)
+    .fromTo('.c2 .txt', { x: -360 }, { x: -180, duration: .9, ease: 'power1.out' }, .1);
+  return tl;
+};
+</script></body></html>

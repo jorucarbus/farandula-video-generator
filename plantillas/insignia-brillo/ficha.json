@@ -1,0 +1,4 @@
+{ "tipo": "insignia", "nombre": "Insignia brillante", "descripcion": "Disco con brillo y anillo que se expande; la etiqueta se abre desde el centro.",
+  "ancho": 600, "alto": 300, "ancla": { "x": 0.5, "y": 0.3333 }, "radio": 76,
+  "sonidos": [{ "t": 0, "sonido": "pop" }],
+  "ejemplo": { "icono": "crown", "etiqueta": "la reina", "color": "rojo" } }

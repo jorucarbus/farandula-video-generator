@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.sombraP { position: absolute; left: 230px; top: 150px; width: 140px; height: 26px; border-radius: 50%; background: radial-gradient(rgba(30,20,10,.35), rgba(30,20,10,0) 70%); }
+.st { position: absolute; left: 220px; top: 20px; width: 160px; height: 160px; border-radius: 50%; background: #fff; padding: 10px; box-shadow: 0 6px 10px rgba(40,30,20,.3); }
+.st > div { width: 100%; height: 100%; border-radius: 50%; background: radial-gradient(circle at 40% 30%, var(--claro), var(--base) 70%); position: relative; }
+.ic { position: absolute; left: 28px; top: 28px; width: 84px; height: 84px; }
+.etq { position: absolute; left: 0; right: 0; top: 198px; display: flex; justify-content: center; }
+.etq div { background: #fff; color: #111; font: 40px 'Big Shoulders'; text-transform: uppercase; letter-spacing: .5px; padding: 4px 22px 6px; border-radius: 10px; white-space: nowrap; box-shadow: 0 5px 8px rgba(40,30,20,.3); }
+</style></head><body><div class="raiz">
+<div class="sombraP"></div><div class="st"><div><div class="ic"></div></div></div><div class="etq"><div></div></div></div>
+<script>
+window.armar = d => {
+  const base = colorDe(d); document.body.style.setProperty('--base', base); document.body.style.setProperty('--claro', aclarar(base, .3));
+  $('.ic').innerHTML = d.svg; if (d.etiqueta) $('.etq div').textContent = d.etiqueta; else $('.etq').remove();
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo('.st', { scale: 1.9, rotation: 14, opacity: 0 }, { scale: .94, rotation: -7, opacity: 1, duration: .13, ease: 'power3.in' })
+    .to('.st', { scale: 1, duration: .2, ease: 'back.out(3)' })
+    .fromTo('.sombraP', { scale: 1.8, opacity: 0 }, { scale: 1, opacity: 1, duration: .13, ease: 'power3.in' }, 0);
+  if (d.etiqueta) tl.fromTo('.etq div', { scale: 1.7, rotation: -10, opacity: 0 }, { scale: 1, rotation: 4, opacity: 1, duration: .14, ease: 'power3.in' }, .22)
+    .to('.etq div', { scale: 1.04, duration: .06, yoyo: true, repeat: 1 });
+  return tl;
+};
+</script></body></html>

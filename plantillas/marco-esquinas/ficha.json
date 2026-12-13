@@ -1,0 +1,3 @@
+{ "tipo": "marco", "nombre": "Esquinas rojas", "descripcion": "Esquinas rojas que se trazan alrededor de la tarjeta del clip y un destello que la cruza una vez.",
+  "ancho": 725, "alto": 1243, "ancla": { "x": 0.5, "y": 0.5 }, "flota": false, "margen": 30, "radio": 54,
+  "ejemplo": { "caja": { "ancho": 725, "alto": 1243 } } }

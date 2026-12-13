@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.centro { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.papel { background: rgba(255,255,255,.86); border-radius: 22px; padding: 22px; box-shadow: 0 8px 14px rgba(40,30,20,.3); }
+.sello { color: var(--rojo); border: 10px solid var(--rojo); border-radius: 16px; padding: 10px 34px 16px; text-align: center; filter: url(#tinta);
+  box-shadow: inset 0 0 0 4px rgba(255,255,255,.9), inset 0 0 0 9px var(--rojo); }
+.g { font: 150px/0.95 'Big Shoulders'; letter-spacing: 6px; text-transform: uppercase; }
+.p { font: 54px/1 'Big Shoulders'; letter-spacing: 10px; text-transform: uppercase; margin-top: 4px; }
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><filter id="tinta" x="-5%" y="-5%" width="110%" height="110%">
+  <feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="2" seed="7" result="ruido"/>
+  <feColorMatrix in="ruido" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.5 1.75" result="huecos"/>
+  <feComposite in="SourceGraphic" in2="huecos" operator="in" result="gastado"/>
+  <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="3" result="ondas"/>
+  <feDisplacementMap in="gastado" in2="ondas" scale="5"/></filter></svg>
+<div class="raiz centro"><div class="papel"><div class="sello"><div class="g"></div><div class="p"></div></div></div></div>
+<script>
+window.armar = d => {
+  document.body.style.setProperty('--rojo', d.colores.rojo);
+  const pal = String(d.texto || 'Rumor sin confirmar').split(' '); $('.g').textContent = pal[0]; $('.p').textContent = pal.slice(1).join(' ');
+  if (pal.length < 2) $('.p').remove();
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo('.papel', { scale: 2.5, rotation: -2, opacity: 0 }, { scale: .94, rotation: -7, opacity: 1, duration: .16, ease: 'power3.in' })
+    .to('.papel', { scale: 1, duration: .18, ease: 'back.out(3)' })
+    .fromTo('.raiz', { x: 0 }, { x: 6, duration: .04, yoyo: true, repeat: 3, ease: 'none' }, .16);
+  return tl;
+};
+</script></body></html>
