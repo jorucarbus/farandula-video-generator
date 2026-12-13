@@ -2,6 +2,8 @@
 // Se baja entero en 1080p, se corta en planos y, para CADA carpeta aprobada (protagonista y otras), el juez confirma su cara contra
 // su foto; los planos que sirven van a data-motor/tomas/<Carpeta>/, a su carpeta de Drive y al índice, antes del render.
 // Con --guion, primero escucha el audio y busca los MOMENTOS que cuentan las frases; --momentos-salida guarda qué toma va en qué frase.
+// --local <carpeta de data-motor/en-vivos/…>: en vez de YouTube, el EN VIVO ya grabado en la PC (su video y su transcripción): no se baja ni
+// se vuelve a transcribir nada; sirve para que lo que se vio en el directo (el robo, la pelea…) entre como tomas de cada frase.
 // Uso: node scripts/tomas-de-evento.js --url <link de YouTube> --carpetas "Carpeta_A,Carpeta_B" [--nombres "Nombre A|Nombre B"] [--guion guion.json] [--momentos-salida f.json] [--sin-subir]
 require('dotenv').config({ quiet: true });
 const fs = require('fs'), path = require('path'), os = require('os');
@@ -16,30 +18,13 @@ const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${pro
 
 // Audio del evento → texto (Whisper en la PC, gratis) → una llamada barata a Gemini marca en qué bloques de 20 s pasa (o se cuenta)
 // lo de cada frase del guion. Devuelve fragmentos [{ a, b, frases: [k], motivo }]; con casi nada de voz (pura música) devuelve [].
-const PROMPT_MOMENTOS = `Te paso las FRASES de un guion de farándula y la transcripción de un video del evento, en BLOQUES numerados de 20 s.
-Para cada frase, di en qué bloques ocurre o se ve lo que cuenta esa frase (el momento exacto: la entrega, la reacción, el anuncio…).
-Reglas: solo bloques donde de verdad pasa eso; máximo 3 bloques por frase; si una frase no tiene momento en el video, no la pongas.
-Frases genéricas (contexto, opinión del canal, cifras de redes) casi nunca tienen momento.
-Responde SOLO JSON: {"momentos":[{"frase":n,"bloques":[i,...],"motivo":"qué se ve/oye ahí, máx 12 palabras"}]}`;
-async function momentosDelGuion(video, guion) {
-  log('Escuchando el audio (Whisper en la PC)…'); const t0 = Date.now();
-  const w = await require('../edl/tiemposPalabras').ejecutarWhisper(video, { modelo: 'small', vad: true, timeout: 3 * 3600e3 });
+// (el prompt y el reparto en bloques viven en envivo/momentos.js: también los usa el en vivo)
+async function momentosDelGuion(video, guion, yaTranscrito = null) {
+  if (!yaTranscrito) log('Escuchando el audio (Whisper en la PC)…');
+  const w = yaTranscrito || await require('../edl/tiemposPalabras').ejecutarWhisper(video, { modelo: 'small', vad: true, timeout: 3 * 3600e3 });
   const pal = (w.palabras || []).filter(p => p.w && Number.isFinite(p.s));
   if (pal.length < 30) { log('  casi no hay voz (música o ruido): planos de todo el video'); return []; }
-  const bs = require('../envivo/citas').bloquesDeTexto(pal, { cada: 20 });
-  log(`  ${pal.length} palabras en ${Math.round((Date.now() - t0) / 1000)} s; buscando dónde pasa cada frase del guion…`);
-  const frases = guion.beats.map((b, k) => `${k + 1}. ${b.frase}`).join('\n'), texto = bs.map((b, i) => `[${i + 1}] (${Math.floor(b.t0 / 60)}:${String(Math.floor(b.t0 % 60)).padStart(2, '0')}) ${b.texto}`).join('\n');
-  // un evento de horas no cabe en una llamada: ventanas de ~100 mil letras (la numeración de bloques es la misma en todas)
-  const lineas = texto.split('\n'), ventanas = [[]]; let n = 0; for (const l of lineas) { if (n + l.length > 100000) { ventanas.push([]); n = 0; } ventanas[ventanas.length - 1].push(l); n += l.length + 1; }
-  const todos = []; for (const v of ventanas) { const r = await llamar(PROMPT_MOMENTOS + (ventanas.length > 1 ? '\nEsta es SOLO una parte del video: si la frase no pasa en esta parte, no la pongas.' : ''), [{ text: `FRASES:\n${frases}\n\nBLOQUES:\n${v.join('\n')}` }]); todos.push(...((r && r.momentos) || [])); }
-  const out = [];
-  for (const m of todos) {
-    const k = Number(m.frase) - 1, ids = (m.bloques || []).map(Number).filter(i => i >= 1 && i <= bs.length).sort((a, b) => a - b); if (!guion.beats[k] || !ids.length) continue;
-    const a = Math.max(0, bs[ids[0] - 1].t0 - 5), b = bs[ids[ids.length - 1] - 1].t1 + 5, motivo = String(m.motivo || '').slice(0, 100);
-    const ya = out.find(x => a < x.b && x.a < b); if (ya) { ya.a = Math.min(ya.a, a); ya.b = Math.max(ya.b, b); ya.frases.push(k); } else out.push({ a, b, frases: [k], motivo });
-    log(`  frase ${k + 1} → ${Math.round(a)}-${Math.round(b)} s: ${motivo}`);
-  }
-  return out;
+  return require('../envivo/momentos').momentosDeFrases(pal, guion.beats.map(b => b.frase), { log });
 }
 
 // Cortes de cámara solo dentro de los momentos (en un video de horas, analizar todo pasaría de 15 min): ffmpeg con -ss/-t por momento.
@@ -54,8 +39,17 @@ async function cortesEnMomentos(video, momentos, dura) {
 
 const idYT = u => (/(?:v=|youtu\.be\/|\/live\/|\/shorts\/|\/embed\/)([\w-]{11})/.exec(String(u)) || [])[1] || null;
 
+// el en vivo grabado en la PC: { video, transcripcion|null, nombre }
+function enVivoLocal(dir) {
+  const d = fs.existsSync(dir) ? dir : path.join(DM, 'en-vivos', dir); if (!fs.existsSync(d)) throw new Error('no encuentro el en vivo ' + dir);
+  const v = fs.readdirSync(d).find(x => /^video\.(mp4|mkv|webm|mov|ts|flv)$/i.test(x)); if (!v) throw new Error('el en vivo ' + path.basename(d) + ' no tiene video guardado');
+  const ft = path.join(d, 'transcripcion.json'), tr = fs.existsSync(ft) ? JSON.parse(fs.readFileSync(ft, 'utf8')) : null;
+  return { video: path.join(d, v), transcripcion: tr && Array.isArray(tr.palabras) ? tr : null, nombre: path.basename(d) };
+}
+
 async function main() {
-  const url = arg('--url'), id = idYT(url); if (!id) throw new Error('el link del evento tiene que ser un video de YouTube');
+  const local = arg('--local'), vivo = local ? enVivoLocal(local) : null, url = vivo ? null : arg('--url');
+  const id = vivo ? 'vivo-' + vivo.nombre.replace(/[^\w-]+/g, '-').slice(0, 48) : idYT(url); if (!id) throw new Error('el link del evento tiene que ser un video de YouTube');
   const carpetas = String(arg('--carpetas', '')).split(',').map(s => s.trim()).filter(Boolean); if (!carpetas.length) throw new Error('faltan las carpetas (--carpetas)');
   const nombres = String(arg('--nombres', '')).split('|'), nombreDe = (c, i) => (nombres[i] || '').trim() || c.replace(/_/g, ' ');
 
@@ -68,10 +62,11 @@ async function main() {
     personas.push({ nombre: n, carpeta: c, refB64: b64(['-i', ref.ruta], 720) });
   }
   if (!personas.length) throw new Error('ninguna de las carpetas tiene cara de referencia');
-  log(`Evento ${url} · buscar a: ${personas.map(p => p.nombre).join(', ')}`);
+  log(`${vivo ? 'En vivo ' + vivo.nombre : 'Evento ' + url} · buscar a: ${personas.map(p => p.nombre).join(', ')}`);
 
   // 2) bajarlo entero (los tramos sueltos fallan en Windows) en 1080p, sin reducir
-  const info = JSON.parse(await T.correr(YTDLP, ['-J', '--no-warnings', '--no-playlist', url], { timeout: 120000 }));
+  const info = vivo ? { duration: (vivo.transcripcion && vivo.transcripcion.duracion) || Number(require('child_process').execFileSync(require('ffprobe-static').path, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', vivo.video], { encoding: 'utf8' })) || 0, title: vivo.nombre, channel: 'en vivo grabado' }
+    : JSON.parse(await T.correr(YTDLP, ['-J', '--no-warnings', '--no-playlist', url], { timeout: 120000 }));
   if (info.is_live) throw new Error('el evento sigue en directo: pega el link cuando termine');
   if ((info.duration || 0) > DURACION_MAX) throw new Error(`el video dura ${Math.round(info.duration / 60)} min; el máximo es ${DURACION_MAX / 60}`);
   const fGuion = arg('--guion'), guion = fGuion && fs.existsSync(fGuion) ? JSON.parse(fs.readFileSync(fGuion, 'utf8')) : null, conGuion = Boolean(guion && (guion.beats || []).length);
@@ -79,11 +74,16 @@ async function main() {
   log(`«${String(info.title || '').slice(0, 80)}» de ${info.channel || '?'} · ${Math.round((info.duration || 0) / 60)} min`);
   const dirTmp = path.join(DM, 'tmp', 'evento-' + id); fs.mkdirSync(dirTmp, { recursive: true });
   const FMT = ['-f', 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b', '--merge-output-format', 'mp4', '--no-playlist', '--no-warnings'];
-  const video = path.join(dirTmp, id + '.mp4');
+  const video = vivo ? vivo.video : path.join(dirTmp, id + '.mp4');
   try {
     // fuentes: archivos de video con su segundo de inicio en el evento. Corto: el video entero. Largo: audio primero y, si hay momentos, el video entero.
     let fuentes = [], momentos = [];
-    if (!largo) {
+    if (vivo) { // ya está en la PC y ya se transcribió: solo falta marcar dónde pasa cada frase
+      if (largo && !conGuion) throw new Error('para un en vivo tan largo hace falta el guion');
+      momentos = conGuion ? await momentosDelGuion(video, guion, vivo.transcripcion).catch(e => { log('  momentos: ' + e.message); return []; }) : [];
+      if (largo && !momentos.length) throw new Error('el en vivo no tiene ningún momento de las frases del guion');
+      fuentes = [{ ruta: video, desde: 0, entero: true }];
+    } else if (!largo) {
       if (!fs.existsSync(video)) { log('Bajando el video (1080p)…'); await T.correr(YTDLP, [...FMT, '-o', video, url], { timeout: 3 * 3600e3 }); }
       momentos = conGuion ? await momentosDelGuion(video, guion).catch(e => { log('  momentos: ' + e.message + ' (sigo con planos de todo el video)'); return []; }) : [];
       fuentes = [{ ruta: video, desde: 0, entero: true }];
@@ -139,13 +139,13 @@ async function main() {
       }
       // registro: dónde sale cada persona (si su cara se confirmó ahí)
       if (js.some(j => j.es)) T.anotar(p.nombre, x => {
-        x.usados = [...new Set([...(x.usados || []), 'evento:' + id])].slice(-300);
+        x.usados = [...new Set([...(x.usados || []), (vivo ? 'envivo:' : 'evento:') + id])].slice(-300);
         if (info.channel_url) x.dondeSale = [...new Map([...(x.dondeSale || []), { canal: info.channel || '', url: info.channel_url }].map(c => [c.url, c])).values()].slice(-10);
       });
     }
 
     // qué toma muestra el momento de cada frase: el montaje la pone en ESA frase (scripts/video-narrativo.js)
-    if (arg('--momentos-salida') && Object.keys(porFrase).length) fs.writeFileSync(arg('--momentos-salida'), JSON.stringify({ video: url, frases: guion.beats.map(b => b.frase), porFrase }, null, 1));
+    if (arg('--momentos-salida') && Object.keys(porFrase).length) fs.writeFileSync(arg('--momentos-salida'), JSON.stringify({ video: url || video, frases: guion.beats.map(b => b.frase), porFrase }, null, 1));
     const total = Object.values(guardadas).reduce((s, l) => s + l.length, 0);
     log(`\nTomas del evento guardadas: ${total} (${Object.entries(guardadas).map(([c, l]) => `${c}: ${l.length}`).join(', ')})`);
     if (!total || process.argv.includes('--sin-subir')) return;
@@ -158,7 +158,7 @@ async function main() {
       log(`Drive ${r.carpeta}: ${r.subidos.length} subidas, ${r.saltados.length} ya estaban, ${r.fallos.length} fallaron`);
       await T.correr(process.execPath, ['-r', 'dotenv/config', path.join(RAIZ, 'scripts', 'biblioteca-indexar-nuevos.js'), r.carpeta], { timeout: 3600000 }).then(() => log(`Indexado ${r.carpeta}: listas para este video`)).catch(e => log(`Indexar ${r.carpeta}: ${e.message}`));
     }
-  } finally { fs.rmSync(dirTmp, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dirTmp, { recursive: true, force: true }); } // en vivo local: su video vive fuera de dirTmp y no se toca
 }
 
 if (require.main === module) main().catch(e => { console.error('FALLO', e.message); process.exit(1); });

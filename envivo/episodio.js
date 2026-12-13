@@ -80,10 +80,12 @@ function ubicar(frase, palabras, { ignorar = [], largo = 14 } = {}) {
   return (A.n >= 3 && A.puntos >= 1.2 || A.n === 2 && A.puntos >= 1.7) && (!B || A.puntos >= B.puntos * 1.4) ? A : null;
 }
 // Toma de ese momento con alguien a la vista. Marca solo si hay UNA persona, grande y de frente en toda la toma: con varias no se sabe de quién se habla.
-function escenaEn(dir, m, mirar) {
+// flexible: el momento ya lo ubicó Gemini en la transcripción (envivo/momentos.js): basta gente a la vista aunque esté más lejos (cámaras de una casa)
+function escenaEn(dir, m, mirar, { flexible = false } = {}) {
+  const hMin = flexible ? 0.06 : 0.1, estable = flexible ? 0.6 : 0.85;
   const v = ventanas(dir, { t0: m.t0, t1: m.t1 }, { radio: 0, trozo: 1 }).find(x => x.base === 0 || (m.t0 >= x.base && m.t1 <= x.base + x.dura)); if (!v) return null;
   const t0 = Math.max(v.base, m.t0 - 1.5), d = mirar(v.ruta, +(t0 - v.base).toFixed(3), +(m.t1 - t0 + 4).toFixed(2), { cada: 5 }); if (!d) return null;
-  const medio = (m.t0 + m.t1) / 2 - t0, T = ENC.trozos(d, { max: TOMA, min: TOMA, sinRostro: true }).map(t => { const M = d.muestras.filter(x => x.f >= t.desde * d.fps && x.f < (t.desde + t.dura) * d.fps); return { ...t, M, P: ENC.personasDePlano(M) }; }).filter(t => t.P.some(p => p.h >= 0.1 && t.M.filter(x => x.caras.some(c => c.p >= 0.7 && Math.abs(c.cx - p.cx) < 0.08)).length >= t.M.length * 0.85)); // rostro que se ve y que no parpadea: una silla a veces parece una cara
+  const medio = (m.t0 + m.t1) / 2 - t0, T = ENC.trozos(d, { max: TOMA, min: TOMA, sinRostro: true }).map(t => { const M = d.muestras.filter(x => x.f >= t.desde * d.fps && x.f < (t.desde + t.dura) * d.fps); return { ...t, M, P: ENC.personasDePlano(M) }; }).filter(t => t.P.some(p => p.h >= hMin && t.M.filter(x => x.caras.some(c => c.p >= 0.7 && Math.abs(c.cx - p.cx) < 0.08)).length >= t.M.length * estable)); // rostro que se ve y que no parpadea: una silla a veces parece una cara
   const t = T.sort((a, b) => b.P.length - a.P.length && (b.P.some(p => p.h > 0.12) - a.P.some(p => p.h > 0.12)) || Math.abs(a.desde + 1.5 - medio) - Math.abs(b.desde + 1.5 - medio))[0]; if (!t) return null;
   if (t.P.length > 2) t.plano = { ...t.plano, modo: 'ancho', cajas: [] }; // varias personas: se ve el cuadro entero, sin escoger a nadie
   else if (t.modo === 'ancho' && d.ancho > d.alto) { const w = d.alto / d.ancho, x = t.P.reduce((s, p) => s + p.cx * p.h, 0) / t.P.reduce((s, p) => s + p.h, 0); t.plano = { ...t.plano, foco: { x: limitar(x - w / 2, 0, 1 - w), y: 0, w, h: 1 } }; } // plano abierto: se acerca a donde están los rostros
@@ -93,10 +95,11 @@ function escenaEn(dir, m, mirar) {
 
 const medidas = r => { const s = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', r], { encoding: 'utf8', windowsHide: true }); return s.stdout.trim().split(',').slice(0, 2).map(Number); };
 // cita {t0, t1}; partes = trozos que ya suenan como clip (no se repiten bajo el narrador). Devuelve { carpeta, tomas } o null si no hay nada que sirva.
-function preparar(dir, idCita, { cita, palabras, fuente = {}, partes = [], beats = [], personas = [], rehacer = false, log = () => {}, mirar = ENC.mirar } = {}) {
+// momentos: { k: { t0, t1 } } dónde pasa lo de la frase k (envivo/momentos.js, Gemini sobre la transcripción); sin él, solo palabras literales (ubicar)
+function preparar(dir, idCita, { cita, palabras, fuente = {}, partes = [], beats = [], personas = [], momentos = null, rehacer = false, log = () => {}, mirar = ENC.mirar } = {}) {
   const carpeta = carpetaDe(dir, idCita), destino = path.join(BIB, carpeta), ya = leer(path.join(destino, 'episodio.json'), null);
   // en vivo: escena de lo que cuenta cada frase. Se buscan aunque las tomas ya estén (el guion pudo cambiar); en un podcast el suceso es la charla misma.
-  const escenas = {}, nuevas = []; if (fuente.tipo !== 'podcast') for (const b of beats) { const k = claveFrase(b.frase), m = ubicar(b.frase, palabras, { ignorar: personas }); if (ya && !rehacer && (ya.escenas || {})[k]) continue; const e = m && escenaEn(dir, m, mirar); if (e) { nuevas.push({ ...e, k, frase: b.frase }); log(`  escena a los ${Math.round(m.t0)} s (${m.palabras.join(', ')}): «${b.frase.slice(0, 60)}»${e.marca ? ' + marca' : ''}`); } }
+  const escenas = {}, nuevas = []; if (fuente.tipo !== 'podcast') for (const [i, b] of beats.entries()) { const k = claveFrase(b.frase), m = (momentos && momentos[i]) || ubicar(b.frase, palabras, { ignorar: personas }); if (ya && !rehacer && (ya.escenas || {})[k]) continue; const e = m && escenaEn(dir, m, mirar, { flexible: Boolean(momentos && momentos[i]) }); if (e) { nuevas.push({ ...e, k, frase: b.frase }); log(`  escena a los ${Math.round(m.t0)} s (${m.palabras ? m.palabras.join(', ') : m.motivo || ''}): «${b.frase.slice(0, 60)}»${e.marca ? ' + marca' : ''}`); } }
   const ponerEscenas = tomas => { nuevas.forEach(e => { const id = 'e' + require('crypto').createHash('sha1').update(carpeta + e.k).digest('hex').slice(0, 9); try { const t = escribirToma(destino, id, e.v, e.d, e.t, { escena: e.frase.slice(0, 90), descripcion: 'escena: ' + e.frase.slice(0, 90), marca: e.marca }); tomas.push(t); escenas[e.k] = t.id; } catch (x) { log('  escena omitida: ' + x.message.slice(0, 100)); } }); return tomas; };
   if (ya && !rehacer) {
     if (nuevas.length) { const ros = leer(path.join(BIB, `${carpeta}.rostros.json`), {}), clips = leer(path.join(BIB, `${carpeta}.clips.json`), []); guardar(carpeta, ponerEscenas(ya.tomas.map(t => ({ ...t, ruta: (clips.find(c => c.id === t.id) || {}).ruta, cuadros: (ros[t.id] || {}).cuadros || [] }))), { rotulo: ya.rotulo, envivo: ya.envivo, cita: ya.cita, escenas: { ...ya.escenas, ...escenas } }); }

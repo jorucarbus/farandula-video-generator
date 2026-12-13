@@ -280,7 +280,10 @@ ${citaPedido.instruccion}
   if (g.cita) {
     try {
       const dE = path.join(DM, 'en-vivos', path.basename(g.cita.envivo)), { cita, tr, fuente } = require('../envivo/noticiaCita').datosCita(dE, g.cita.id), ps = g.cita.partes ? [g.cita.partes.gancho, g.cita.partes.contexto, g.cita.partes.remate].filter(Boolean) : [cita];
-      log('Tomas del episodio (en la PC, gratis)…'); episodio = require('../envivo/episodio').preparar(dE, g.cita.id, { cita, palabras: tr.palabras, fuente, partes: ps, beats: g.beats, personas: [g.cita.persona, fuente.nombre, ...(lectura.acta.personas || [])].filter(Boolean), log });
+      log('Tomas del episodio (en la PC, gratis)…');
+      // dónde pasa en el directo lo que cuenta cada frase (el guion parafrasea: las palabras literales casi nunca coinciden); una llamada barata
+      const momentos = fuente.tipo === 'podcast' ? null : await require('../envivo/momentos').momentoPorFrase(tr.palabras, g.beats.map(b => b.frase), { log }).catch(e => { log('  momentos del en vivo: ' + String(e.message).slice(0, 100)); return null; });
+      episodio = require('../envivo/episodio').preparar(dE, g.cita.id, { cita, palabras: tr.palabras, fuente, partes: ps, beats: g.beats, momentos, personas: [g.cita.persona, fuente.nombre, ...(lectura.acta.personas || [])].filter(Boolean), log });
       if (episodio) log(`  ${episodio.tomas} toma(s)${episodio.escenas ? ` y ${episodio.escenas} escena(s)` : ''} en «Del episodio»${episodio.reutilizada ? ' (ya estaban)' : ''}`); else log('  sin tomas seguras de quien habla: no se ofrece «Del episodio»');
     } catch (e) { log('  sin tomas del episodio: ' + String(e.message).slice(0, 120)); }
   }
