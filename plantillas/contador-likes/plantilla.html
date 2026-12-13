@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.raiz { display: flex; justify-content: center; } .cap { position: relative; margin-top: 40px; height: 200px; background: #fff; border-radius: 100px; box-shadow: 0 14px 26px rgba(40,30,20,.34); display: flex; align-items: center; padding: 0 56px 0 26px; gap: 28px; white-space: nowrap; }
+.cor { width: 150px; height: 150px; border-radius: 50%; background: var(--rojo); position: relative; flex: none; }
+.ic { position: absolute; inset: 34px; } .lleno .ic svg, .lleno .mini svg { fill: currentColor; }
+.num { font: 128px/1 'Big Shoulders'; color: #111; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
+.suf { font: 44px Outfit; color: #666; margin-left: 4px; align-self: center; padding-top: 30px; }
+.mini { position: absolute; width: 44px; height: 44px; left: 0; top: 0; opacity: 0; } .mini svg { color: var(--rojo); stroke: var(--rojo); }
+</style></head><body><div class="raiz"><div class="cap"><div class="cor"><div class="ic"></div></div><div class="num">0</div><div class="suf"></div></div></div>
+<script>
+window.armar = d => {
+  document.body.style.setProperty('--rojo', d.colores.rojo); $('.ic').innerHTML = d.svg || ''; if (d.icono === 'heart') $('.cap').classList.add('lleno');
+  const v = Number(d.valor) || 0, pre = d.prefijo || '', suf = d.sufijo || '', num = $('.num'), o = { v: 0 };
+  const fmt = x => { if (v >= 1e6 && d.agrupar !== true) { const m = x / 1e6; return pre + (m >= 10 ? Math.round(m) : m.toFixed(1).replace('.0', '').replace('.', ',')) + ' M'; } return pre + numero(x, d.agrupar); };
+  num.textContent = fmt(v); $('.suf').textContent = suf; const cap = $('.cap'); const k = Math.min(1, (d.ancho - 40) / cap.scrollWidth); num.textContent = fmt(0);
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo('.cap', { scale: .6 * k, opacity: 0 }, { scale: k, opacity: 1, duration: .35, ease: 'back.out(1.8)' }, 0)
+    .to(o, { v, duration: 1.3, ease: 'power3.out', onUpdate: () => { num.textContent = fmt(o.v); } }, .15);
+  for (let i = 0; i < 3; i++) tl.fromTo('.cor', { scale: 1 }, { scale: 1.18, duration: .14, yoyo: true, repeat: 1, ease: 'sine.inOut' }, .3 + i * .45);
+  const cor = $('.cor');
+  for (let i = 0; i < 9; i++) { const m = document.createElement('div'); m.className = 'mini'; m.innerHTML = d.svg || ''; cor.appendChild(m); const ang = -Math.PI / 2 + (i - 4) * .3;
+    tl.fromTo(m, { x: 53, y: 53, scale: .3, opacity: 1 }, { x: 53 + Math.cos(ang) * (110 + (i % 3) * 40), y: 53 + Math.sin(ang) * (150 + (i % 2) * 40), scale: .9, opacity: 0, rotation: (i - 4) * 12, duration: .9, ease: 'power2.out' }, .3 + (i % 3) * .45); }
+  return tl;
+};
+</script></body></html>

@@ -1,0 +1,4 @@
+{ "tipo": "lupa", "nombre": "Lupa del detalle", "descripcion": "Una lupa entra girando, se balancea como buscando y cuelga la palabra del detalle.",
+  "ancho": 600, "alto": 320, "ancla": { "x": 0.5, "y": 0.3125 }, "radio": 80,
+  "sonidos": [{ "t": 0, "sonido": "whoosh", "db": -8 }, { "t": 0.3, "sonido": "clic", "db": -4 }],
+  "ejemplo": { "etiqueta": "el anillo" } }

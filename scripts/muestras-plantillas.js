@@ -27,7 +27,9 @@ function lugar(f) {
   if (f.tipo === 'mapa') return { cx: 0.5, cy: 0.83 };
   if (f.tipo === 'retrato') { const R = 0.13 * 1080 * 1.09; return { cx: LAT.cxLateral('izq', R, 1 / 3), cy: LAT.cyLateral(R) }; }
   if (f.tipo === 'marco') return { cx: 0.5, cy: 0.64 };
-  if (f.tipo === 'sello') return { cx: 0.5, cy: 0.78 };
+  if (['sello', 'urgente', 'historia', 'polemica'].includes(f.tipo)) return { cx: 0.5, cy: 0.78 };
+  if (f.tipo === 'lupa') return { cx: LAT.cxLateral('izq', 0.07 * 1080, 1 / 3), cy: LAT.cyArriba(0.07 * 1080) };
+  if (['tiempo', 'antes', 'contador'].includes(f.tipo)) return { cx: 0.5, cy: 0.83 };
   return { cx: 0.5, cy: 0.5 };
 }
 

@@ -1,0 +1,4 @@
+{ "tipo": "tiempo", "nombre": "Línea de tiempo", "descripcion": "Una línea se dibuja de izquierda a derecha; cada fecha salta en su punto cuando la voz la nombra.",
+  "ancho": 1000, "alto": 440, "ancla": { "x": 0.5, "y": 0.5 }, "flota": false,
+  "sonidos": [],
+  "ejemplo": { "titulo": "Fechas", "items": [{ "texto": "2019", "t": 0.3 }, { "texto": "12 de marzo", "t": 0.9 }, { "texto": "2024", "t": 1.6 }] } }

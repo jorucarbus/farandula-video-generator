@@ -1,0 +1,4 @@
+{ "tipo": "contador", "nombre": "Contador de redes", "descripcion": "Cápsula de red social: el corazón late y suelta corazoncitos mientras el número sube.",
+  "ancho": 960, "alto": 300, "ancla": { "x": 0.5, "y": 0.5 }, "flota": true,
+  "sonidos": [{ "t": 0, "sonido": "pop", "db": -4 }],
+  "ejemplo": { "valor": 2500000, "sufijo": "seguidores", "icono": "heart" } }

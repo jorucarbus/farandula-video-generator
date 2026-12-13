@@ -1,0 +1,32 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.caja { position: absolute; left: 30px; right: 30px; top: 30px; bottom: 30px; background: #fff; border-radius: 40px; box-shadow: 0 14px 26px rgba(40,30,20,.34); }
+svg.m { position: absolute; left: 50%; top: 34px; width: 470px; height: 252px; margin-left: -235px; overflow: visible; }
+.tx { position: absolute; left: 0; right: 0; bottom: 34px; text-align: center; font: 68px/1 'Big Shoulders'; color: #111; text-transform: uppercase; letter-spacing: 4px; }
+.tx span { color: var(--rojo); }
+.niv { position: absolute; top: 196px; font: 26px Outfit; color: #9a9a9a; text-transform: uppercase; letter-spacing: 1px; }
+</style></head><body><div class="raiz"><div class="caja">
+<svg class="m" viewBox="0 0 560 300"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#2DBE6C"/><stop offset=".5" stop-color="#FFC21F"/><stop offset="1" stop-color="#E5173F"/></linearGradient></defs>
+<path class="arco" d="M 40 280 A 240 240 0 0 1 520 280" fill="none" stroke="url(#g)" stroke-width="46" stroke-linecap="round"/>
+<g class="marcas"></g>
+<g class="ag"><path d="M 272 280 L 280 70 L 288 280 Z" fill="#111"/><circle cx="280" cy="280" r="30" fill="#111"/><circle cx="280" cy="280" r="11" fill="#fff"/></g></svg>
+<div class="tx"></div></div></div>
+<script>
+window.armar = d => {
+  document.body.style.setProperty('--rojo', d.colores.rojo);
+  const t = String(d.texto || 'Polémica'); $('.tx').innerHTML = 'Nivel de <span></span>'; $('.tx span').textContent = t;
+  const mk = $('.marcas'); for (let i = 0; i <= 10; i++) { const a = Math.PI * (1 - i / 10), r1 = 190, r2 = i % 5 ? 172 : 160; mk.insertAdjacentHTML('beforeend', `<line x1="${280 + Math.cos(a) * r1}" y1="${280 - Math.sin(a) * r1}" x2="${280 + Math.cos(a) * r2}" y2="${280 - Math.sin(a) * r2}" stroke="#bbb" stroke-width="${i % 5 ? 4 : 7}" stroke-linecap="round"/>`); }
+  const L = $('.arco').getTotalLength(); $('.arco').style.strokeDasharray = L;
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo('.caja', { y: 40, opacity: 0, scale: .9 }, { y: 0, opacity: 1, scale: 1, duration: .3, ease: 'back.out(1.6)' }, 0)
+    .fromTo('.arco', { strokeDashoffset: L }, { strokeDashoffset: 0, duration: .5, ease: 'power2.out' }, .1)
+    .fromTo('.ag', { rotation: -88, svgOrigin: '280 280' }, { rotation: 20, svgOrigin: '280 280', duration: .35, ease: 'power2.out' }, .25)
+    .to('.ag', { rotation: -20, svgOrigin: '280 280', duration: .2, ease: 'sine.inOut' })
+    .to('.ag', { rotation: 82, svgOrigin: '280 280', duration: .35, ease: 'back.out(2.5)' })
+    .fromTo('.tx', { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: .25, ease: 'back.out(2)' }, .3)
+    .fromTo('.tx span', { scale: 1 }, { scale: 1.15, duration: .12, yoyo: true, repeat: 3, ease: 'sine.inOut', transformOrigin: '50% 50%', display: 'inline-block' }, 1.0);
+  for (let i = 0; i < 6; i++) tl.to('.ag', { rotation: 82 + (i % 2 ? -4 : 4), svgOrigin: '280 280', duration: .06, ease: 'none' }, 1.12 + i * .06);
+  return tl;
+};
+</script></body></html>

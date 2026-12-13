@@ -48,6 +48,24 @@ const GESTOS = Object.keys(require('../lienzo/titere-rig').GESTOS); // reaccione
 const POSES = ['reposo', 'senalar', 'celebrar'], EMOCIONES = ['normal', 'feliz', 'sorpresa', 'enojo', 'triste', 'duda', 'orgullo', 'asco', 'preocupacion', 'amor'], TRAJES = ['bastonera', 'gala'];
 const ACCESORIOS = ['corona'], PEGATINAS = ['guante-pulgar', 'guante-abierto', 'baston'], ESCENARIOS = ['casa', 'escenario', 'cartel'];
 const MAX_EXTRAS = 2;
+// LOTE 3 de plantillas (piezas nuevas): el director solo las usa si hay una plantilla APROBADA de ese tipo, porque no hay pieza vieja que las dibuje.
+const plantillaAprobada = tipo => { try { return require('../lienzo/plantillas').aprobadas(tipo).length > 0; } catch { return false; } };
+const PIEZAS_NUEVAS = { conPlantilla: plantillaAprobada }; // las pruebas reemplazan conPlantilla
+const RE_URGENTE = /\b(ultima hora|urgente|exclusiva|acaba de|acaban de)\b/; // sobre la frase normalizada
+const TEXTO_URGENTE = ['Última hora', 'Exclusiva', 'Urgente'];
+const textoUrgente = norm => (/exclusiva/.test(norm) ? 'Exclusiva' : /urgente/.test(norm) ? 'Urgente' : 'Última hora');
+const RE_HISTORIA = /(public[oó]|compart[ií]ó?|poste[oó]|subi[oó]|escribi[oó])(?![\p{L}])[^.,;:!?]{0,40}?(historias?|instagram|tiktok|youtube|facebook|redes sociales|redes)(?:\s+de\s+(?:instagram|tiktok|youtube|facebook))?(?![\p{L}])/iu;
+const REDES = ['instagram', 'tiktok', 'youtube', 'facebook'];
+const redDe = t => REDES.find(r => normalizar(t).includes(r)) || null; // sin red nombrada no se inventa una
+const RE_POLEMICA = /\b(polemic\w*|escandal\w*|criticas|criticaron|indign\w*|furor|controversi\w*|abuche\w*|funa|funaron)\b/;
+const RE_LUPA = /(?<![\p{L}])(?:el|un|ese|este|aquel|otro)\s+(?:detalle|pista|señal)(?![\p{L}])/iu;
+const ESTILOS_LISTA = ['tiempo', 'antes'];
+// "antes ... ahora ...": lo de antes y lo de ahora, tal cual los dice la frase
+function antesAhora(frase) {
+  const m = frase.match(/(?<![\p{L}])antes,?\s+(.+?)[,;]?\s+(?:y\s+)?ahora,?\s+(.+?)[.!?]*$/iu); if (!m) return null;
+  const a = m[1].replace(/[,;]$/, '').trim(), b = m[2].trim(), na = tokens(a).length, nb = tokens(b).length;
+  return na >= 1 && na <= 8 && nb >= 1 && nb <= 8 ? [a, b] : null;
+}
 
 const normalizar = t => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const tokens = frase => normalizar(frase).replace(/(\d)[.,](?=\d)/g, '$1').split(/[^a-z0-9ñ]+/).filter(Boolean); // 6.000 y 0,99 son UNA palabra (6000, 099), como en la línea de tiempo de la voz
@@ -109,6 +127,8 @@ function validarEscena(e, beats, hechos, clips = null) {
     if (!Array.isArray(l.items) || l.items.length < 2 || l.items.length > 4) err('la lista necesita de 2 a 4 elementos');
     else for (const it of l.items) { literal(it.texto, 'elemento de lista'); ancla(it.ancla, 'elemento de lista'); }
     if (l.titulo && !/^[\p{L} ]{3,20}$/u.test(l.titulo)) err('título de lista inválido');
+    if (l.estilo !== undefined && !ESTILOS_LISTA.includes(l.estilo)) err(`estilo de lista "${l.estilo}" no válido (${ESTILOS_LISTA.join(', ')})`);
+    if (l.estilo === 'antes' && (!Array.isArray(l.items) || l.items.length !== 2 || !/(?<![\p{L}])antes(?![\p{L}])/iu.test(frase) || !/(?<![\p{L}])ahora(?![\p{L}])/iu.test(frase))) err('antes/ahora necesita 2 elementos y que la frase diga "antes" y "ahora"');
   }
   if (e.principal === 'escenario') {
     const s = e.escenario || {};
@@ -128,7 +148,11 @@ function validarEscena(e, beats, hechos, clips = null) {
     else if (x.tipo === 'sello') {
       const noConf = (beats[n - 1].hechos || []).some(r => hechos[r - 1] && hechos[r - 1].confirmado === false);
       if (!noConf) err('sello de rumor en una frase sin hechos no confirmados'); ancla(x.ancla, 'sello');
-    } else err(`extra "${x.tipo}" desconocido`);
+    } else if (x.tipo === 'urgente') { if (!RE_URGENTE.test(normalizar(frase))) err('franja de última hora en una frase que no dice "última hora", "urgente", "exclusiva" ni "acaba de"'); if (!TEXTO_URGENTE.includes(x.texto)) err(`texto de la franja "${x.texto}" no válido (${TEXTO_URGENTE.join(', ')})`); ancla(x.ancla, 'urgente'); }
+    else if (x.tipo === 'historia') { if (!RE_HISTORIA.test(frase)) err('aviso de historia en una frase que no cuenta que alguien publicó en redes'); literal(x.etiqueta, 'aviso de historia'); if (x.red && (!REDES.includes(x.red) || !normalizar(frase).includes(x.red))) err(`red "${x.red}" no nombrada en la frase`); ancla(x.ancla, 'historia'); }
+    else if (x.tipo === 'polemica') { if (!RE_POLEMICA.test(normalizar(frase))) err('medidor de polémica en una frase sin polémica, escándalo o críticas'); ancla(x.ancla, 'polemica'); }
+    else if (x.tipo === 'lupa') { literal(x.etiqueta, 'lupa'); if (tokens(x.etiqueta || '').length > 5) err('la etiqueta de la lupa es de 1 a 5 palabras'); ancla(x.ancla, 'lupa'); }
+    else err(`extra "${x.tipo}" desconocido`);
   }
   return errores;
 }
@@ -174,12 +198,14 @@ function escenaPorReglas(b, i, hechos, previa, clips = null, sinMuneco = false) 
     if (partes.length >= 2) { e.principal = 'lista'; e.lista = { titulo: 'Títulos', items: partes.slice(0, 4).map(p => { const t = p.replace(RE_VERBO_LISTA, '').replace(/[.]$/, ''); return { texto: t, ancla: tokens(t)[0] }; }) }; }
   }
   const fechasDe = [...new Set((frase.match(RE_FECHAS) || []).map(f => f.trim()))];
-  if (!e.principal && fechasDe.length >= 2 && fechasDe.length <= 4) { e.principal = 'lista'; e.lista = { titulo: 'Fechas', items: fechasDe.map(t => ({ texto: t, ancla: tokens(t)[0] })) }; } // calendario: "el 26 de noviembre..., el 29 de noviembre... y el 12 de diciembre"
+  if (!e.principal && fechasDe.length >= 2 && fechasDe.length <= 4) { e.principal = 'lista'; e.lista = { titulo: 'Fechas', items: fechasDe.map(t => ({ texto: t, ancla: tokens(t)[0] })) }; if (PIEZAS_NUEVAS.conPlantilla('tiempo')) e.lista.estilo = 'tiempo'; } // calendario: "el 26 de noviembre..., el 29 de noviembre... y el 12 de diciembre"
   // viaje: dos lugares cualesquiera del mundo (ciudad o país) con verbo de viaje → ruta de avión (la línea punteada) en vez de un mapa suelto
   const rutaV = !e.principal && RE_VIAJE.test(normalizar(frase)) ? rutaDeFrase(frase) : null;
   if (rutaV && !(previa && previa.principal === 'mapa')) { e.principal = 'mapa'; e.mapa = { ruta: rutaV, ancla: normalizar(rutaV.hasta).split(' ')[0] }; }
   if (!e.principal && lugar && !(previa && previa.principal === 'mapa')) { e.principal = 'mapa'; e.mapa = { lugar, ancla: normalizar(lugar).split(' ')[0] }; }
   if (!e.principal && pais && !(previa && previa.principal === 'mapa')) { e.principal = 'mapa'; e.mapa = { pais, ancla: normalizar(pais).split(' ')[0] }; }
+  const aa = !e.principal && PIEZAS_NUEVAS.conPlantilla('antes') ? antesAhora(frase) : null;
+  if (aa) { e.principal = 'lista'; e.lista = { estilo: 'antes', items: aa.map(t => ({ texto: t, ancla: tokens(t)[0] })) }; }
   if (!e.principal && cifra) { e.principal = 'cifra'; e.cifra = cifra; }
   const celebra = /\b(gan[oó]|corona|reina|campe|titulo|triunf|logr[oó])/i.test(normalizar(frase));
   const muneco = () => {
@@ -199,13 +225,22 @@ function escenaPorReglas(b, i, hechos, previa, clips = null, sinMuneco = false) 
   if (!e.principal) { e.principal = 'muneco'; e.muneco = muneco(); }
   if (sinMuneco) quitarMuneco(e); // modo sin muñeco: lo que iba al muñeco pasa a tomas reales de video
   // extras: fecha, y el primer ícono que calce con una palabra de la frase (sin repetir lo que ya hace el principal)
+  const nf = normalizar(frase), bajas = ['cifra', 'lista', 'mapa', 'grafico', 'cita'].includes(e.principal); // con una tarjeta abajo no caben piezas grandes en el último tercio
+  if (RE_URGENTE.test(nf) && PIEZAS_NUEVAS.conPlantilla('urgente')) { const w = toks.find(t => /^(ultima|urgente|exclusiva|acaba|acaban)$/.test(t)); e.extras.push({ tipo: 'urgente', texto: textoUrgente(nf), ancla: w }); }
+  const hist = frase.match(RE_HISTORIA);
+  if (hist && e.extras.length < MAX_EXTRAS && tokens(hist[0]).length <= 8 && PIEZAS_NUEVAS.conPlantilla('historia')) e.extras.push({ tipo: 'historia', red: redDe(hist[0]), etiqueta: hist[0], ancla: tokens(hist[0])[0] });
+  const pol = nf.match(RE_POLEMICA);
+  if (pol && !bajas && e.extras.length < MAX_EXTRAS && PIEZAS_NUEVAS.conPlantilla('polemica')) e.extras.push({ tipo: 'polemica', ancla: tokens(pol[0])[0] });
+  const lupa = frase.match(RE_LUPA);
+  if (lupa && e.extras.length < MAX_EXTRAS && PIEZAS_NUEVAS.conPlantilla('lupa')) e.extras.push({ tipo: 'lupa', etiqueta: lupa[0], ancla: tokens(lupa[0]).slice(-1)[0] });
   const fecha = frase.match(RE_FECHA);
-  if (fecha) e.extras.push({ tipo: 'insignia', icono: 'calendar-event', color: 'negro', etiqueta: fecha[0], ancla: tokens(fecha[0])[0] });
+  if (fecha && e.extras.length < MAX_EXTRAS) e.extras.push({ tipo: 'insignia', icono: 'calendar-event', color: 'negro', etiqueta: fecha[0], ancla: tokens(fecha[0])[0] });
   for (const t of toks) {
     if (e.extras.length >= MAX_EXTRAS || !ICONO_DE[t] || usa.has(ICONO_DE[t])) continue;
     if (e.muneco && e.muneco.accesorio && ICONO_DE[t] === 'crown') continue;
     if (e.escenario && ICONO_DE[t] === 'school') continue;
-    if (e.principal === 'muneco' && ICONO_DE[t] === 'wand') continue; // el bastón ya es pegatina del muñeco
+    if (e.principal === 'muneco' && ICONO_DE[t] === 'wand') continue;
+    if (/^brand-/.test(ICONO_DE[t]) && e.extras.some(x => x.tipo === 'historia')) continue; // el aviso de historia ya muestra la red // el bastón ya es pegatina del muñeco
     usa.add(ICONO_DE[t]); e.extras.push({ tipo: 'insignia', icono: ICONO_DE[t], color: COLOR_DE[ICONO_DE[t]] || 'negro', etiqueta: palabraOriginal(frase, t), ancla: t });
   }
   if (noConf && e.extras.length < MAX_EXTRAS) { const a = toks.find(t => /^(segun|medios|prensa|asegura|aseguran|rumor)$/.test(t)) || toks[0]; e.extras.push({ tipo: 'sello', ancla: a }); }
@@ -218,11 +253,22 @@ function directorPorReglas(beats, hechos, clips = null, { sinMuneco = false } = 
 }
 
 // ── Director con modelo (catálogo cerrado) + validador + respaldo ─────────────────────────────────────────────
+// Piezas del lote 3 que el modelo puede pedir (solo las que tienen plantilla aprobada)
+function extrasNuevos() {
+  const c = PIEZAS_NUEVAS.conPlantilla, o = [];
+  if (c('urgente')) o.push('{tipo:"urgente", texto: "Última hora"|"Exclusiva"|"Urgente", ancla} (franja de noticiero: solo si la frase dice "última hora", "urgente", "exclusiva" o "acaba de")');
+  if (c('historia')) o.push('{tipo:"historia", red?: instagram|tiktok|youtube|facebook (solo si la frase la nombra), etiqueta (copia de la frase, p. ej. "publicó en sus historias"), ancla} (aviso del celular: alguien publicó, compartió o subió algo a redes)');
+  if (c('polemica')) o.push('{tipo:"polemica", ancla} (medidor que se dispara: la frase habla de polémica, escándalo o críticas; no con principal de tarjeta)');
+  if (c('lupa')) o.push('{tipo:"lupa", etiqueta (1 a 5 palabras de la frase: el detalle), ancla} (alguien notó o descubrió un detalle)');
+  const l = []; if (c('tiempo')) l.push('"tiempo" (línea de tiempo: los elementos son fechas o años)'); if (c('antes')) l.push('"antes" (antes y ahora: 2 elementos, la frase dice "antes" y "ahora")');
+  return (o.length ? ' o ' + o.join(' o ') : '') + (l.length ? '. La lista acepta "estilo": ' + l.join(' o ') : '');
+}
+
 const PROMPT = (errores) => `Eres director de escena de un video corto de farándula, estilo "noticia contada". Para CADA frase del guion decide qué se ve.
 Catálogo cerrado:
 - principal: "muneco" (la protagonista ACTÚA lo que se cuenta; NO habla) | "mapa" (ciudad de Ecuador de esta lista: ${Object.keys(LUGARES).join(', ')}, o un PAÍS de esta lista: ${Object.keys(PAISES).join(', ')}; usa {"lugar":...} o {"pais":...}) | "cifra" (un número que la frase dice) | "lista" (2-4 elementos que la frase enumera) | "grafico" (barras que crecen: 2 a 5 cifras que la frase dice, cada una con su etiqueta y su ancla: {"grafico":{"titulo"?:"...","items":[{"etiqueta":"años","valor":6,"ancla":"seis"}]}}) | "escenario" (casa/escenario/cartel con un letrero) | "clip" (VIDEO REAL de la protagonista: SOLO si la frase trae "clipCandidato"; copia su id y ss tal cual; "marca" opcional {"tipo":"circulo","ancla":palabra} encierra su rostro con un círculo rojo dibujado a mano; el clip dura 3 s y DESPUÉS entra el muñeco: puedes dar "muneco" en esa misma frase) .
 - "muneco": {traje: ${TRAJES.join('|')}, pose: ${POSES.join('|')} (celebrar/senalar solo con traje bastonera), emocion: ${EMOCIONES.join('|')}, accesorio?: "corona", pegatina?: {id: ${PEGATINAS.join('|')}, ancla}, gesto?: {id: ${GESTOS.join('|')}, ancla} (reacción de las manos: mejillas=sorpresa, pecho=ternura/agradecimiento, boca=chisme o rumor, aplauso=premio, cintura=reto/competencia, encoger=duda, saludo), ancla_pose?, ancla_emocion?, ancla_accesorio?}. Solo con principal muneco o escenario.
-- extras (máx. ${MAX_EXTRAS}): {tipo:"insignia", icono: uno de [${disponibles().join(', ')}], etiqueta, ancla, color?: negro|rojo|verde} o {tipo:"sello", ancla} (solo si la frase usa un hecho no confirmado).
+- extras (máx. ${MAX_EXTRAS}): {tipo:"insignia", icono: uno de [${disponibles().join(', ')}], etiqueta, ancla, color?: negro|rojo|verde} o {tipo:"sello", ancla} (solo si la frase usa un hecho no confirmado)${extrasNuevos()}.
 Reglas:
 - Toda frase lleva al menos una pieza. Todo texto en pantalla (etiqueta, letrero, elementos de lista, sufijo) COPIA palabras exactas de la frase; nunca añadas nada que la frase no diga.
 - Cada "ancla" es UNA palabra de la frase: en ella aparece esa pieza.
@@ -243,7 +289,7 @@ Responde SOLO JSON: {"escenas":[ ... una por frase ... ]}${errores.length ? `\nT
 const PROMPT_SIN_MUNECO = (errores) => `Eres director de escena de un video corto de farándula, estilo "noticia contada", SIN personajes ni ilustraciones: la pantalla la llevan tomas de video REAL y piezas de datos. Para CADA frase del guion decide qué se ve.
 Catálogo cerrado:
 - principal: "clip" (VIDEO REAL de la protagonista: SOLO si la frase trae "clipCandidato"; copia su id y ss tal cual; "marca" opcional {"tipo":"circulo","ancla":palabra} encierra su rostro con un círculo rojo dibujado a mano; dura 3 s) | "mapa" (ciudad de Ecuador de esta lista: ${Object.keys(LUGARES).join(', ')}, o un PAÍS de esta lista: ${Object.keys(PAISES).join(', ')}; usa {"lugar":...} o {"pais":...}) | "cifra" (un número que la frase dice) | "lista" (2-4 elementos que la frase enumera) | "escenario" (casa/escenario/cartel con un letrero) | "grafico" (barras que crecen: 2 a 5 cifras que la frase dice, cada una con su etiqueta y su ancla: {"grafico":{"titulo"?:"...","items":[{"etiqueta":"años","valor":6,"ancla":"seis"}]}}) | "cita" (la frase CITA textualmente lo que alguien dijo o escribió: copia esas palabras exactas, de 4 a 22; {"cita":{"texto":"...","autor":"quien lo dijo, solo si la frase lo nombra","ancla":"primera palabra de la cita"}}) | "video" (montaje de tomas reales de fondo, sin dato: úsalo cuando no haya mapa, cifra, lista, escenario ni clipCandidato; el sistema escoge las tomas).
-- extras (máx. ${MAX_EXTRAS}): {tipo:"insignia", icono: uno de [${disponibles().join(', ')}], etiqueta, ancla, color?: negro|rojo|verde} o {tipo:"sello", ancla} (solo si la frase usa un hecho no confirmado).
+- extras (máx. ${MAX_EXTRAS}): {tipo:"insignia", icono: uno de [${disponibles().join(', ')}], etiqueta, ancla, color?: negro|rojo|verde} o {tipo:"sello", ancla} (solo si la frase usa un hecho no confirmado)${extrasNuevos()}.
 Reglas:
 - Toda frase lleva al menos una pieza. Todo texto en pantalla (etiqueta, letrero, elementos de lista, sufijo) COPIA palabras exactas de la frase; nunca añadas nada que la frase no diga.
 - Cada "ancla" es UNA palabra de la frase: en ella aparece esa pieza.
@@ -332,4 +378,4 @@ async function dirigir(beats, hechos, opciones = {}) {
   return res;
 }
 
-module.exports = { ajustarCifra, PROMPT_SIN_MUNECO, resolverPunto, rutaDeFrase, lugaresEnFrase, CIUDADES, PAISES, GESTOS, quitarMuneco, normalizarEscena, dirigir, directorPorReglas, validarDireccion, validarEscena, nombreDePieza, LUGARES, PRINCIPALES, POSES, EMOCIONES, TRAJES, ACCESORIOS, PEGATINAS, ESCENARIOS, MAX_EXTRAS, normalizar, tokens };
+module.exports = { PIEZAS_NUEVAS, antesAhora, ajustarCifra, PROMPT_SIN_MUNECO, resolverPunto, rutaDeFrase, lugaresEnFrase, CIUDADES, PAISES, GESTOS, quitarMuneco, normalizarEscena, dirigir, directorPorReglas, validarDireccion, validarEscena, nombreDePieza, LUGARES, PRINCIPALES, POSES, EMOCIONES, TRAJES, ACCESORIOS, PEGATINAS, ESCENARIOS, MAX_EXTRAS, normalizar, tokens };

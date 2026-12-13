@@ -1,0 +1,4 @@
+{ "tipo": "urgente", "nombre": "Franja de última hora", "descripcion": "Franja roja de noticiero que barre la pantalla con el letrero de última hora y un punto que late.",
+  "ancho": 1080, "alto": 210, "ancla": { "x": 0.5, "y": 0.5 }, "flota": false,
+  "sonidos": [{ "t": 0, "sonido": "whoosh", "db": -4 }, { "t": 0.25, "sonido": "golpe", "db": -8 }],
+  "ejemplo": { "texto": "Última hora" } }

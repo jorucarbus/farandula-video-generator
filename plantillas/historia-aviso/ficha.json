@@ -1,0 +1,4 @@
+{ "tipo": "historia", "nombre": "Aviso de historia", "descripcion": "Notificación del celular que baja con rebote: la red social, «ahora» y lo que la frase dice que publicó.",
+  "ancho": 900, "alto": 250, "ancla": { "x": 0.5, "y": 0.5 }, "flota": true,
+  "sonidos": [{ "t": 0, "sonido": "pop", "db": -4 }],
+  "ejemplo": { "red": "instagram", "etiqueta": "publicó en sus historias", "icono": "brand-instagram" } }

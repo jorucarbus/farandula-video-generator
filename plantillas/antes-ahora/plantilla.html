@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.raiz { display: flex; align-items: center; justify-content: center; gap: 24px; padding: 30px; }
+.t { width: 400px; height: 300px; border-radius: 34px; box-shadow: 0 14px 26px rgba(40,30,20,.34); position: relative; padding: 88px 30px 30px; display: flex; align-items: center; justify-content: center; text-align: center; }
+.a { background: #fff; } .b { background: var(--rojo); }
+.et { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); font: 40px/1 'Big Shoulders'; letter-spacing: 4px; padding: 8px 20px 10px; border-radius: 10px; text-transform: uppercase; }
+.a .et { background: #e8e4de; color: #6b6b6b; } .b .et { background: #fff; color: var(--rojo); }
+.x { font: 52px/1.05 Outfit; } .a .x { color: #4a4a4a; } .b .x { color: #fff; }
+.fl { width: 80px; height: 80px; border-radius: 50%; background: #111; flex: none; position: relative; box-shadow: 0 8px 14px rgba(40,30,20,.3); }
+.fl::after { content: ''; position: absolute; left: 30px; top: 24px; border-left: 30px solid #fff; border-top: 16px solid transparent; border-bottom: 16px solid transparent; }
+</style></head><body><div class="raiz"><div class="t a"><div class="et">Antes</div><div class="x"></div></div><div class="fl"></div><div class="t b"><div class="et">Ahora</div><div class="x"></div></div></div>
+<script>
+window.armar = d => {
+  document.body.style.setProperty('--rojo', d.colores.rojo);
+  const [A, B] = d.items || [], xa = $('.a .x'), xb = $('.b .x'); xa.textContent = (A && A.texto) || ''; xb.textContent = (B && B.texto) || ''; ajustar(xa, 182, 28); ajustar(xb, 182, 28);
+  const ta = A && Number.isFinite(A.t) ? Math.max(0, A.t) : 0, tb = B && Number.isFinite(B.t) ? Math.max(ta + .5, B.t) : ta + .9;
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo('.a', { x: -80, opacity: 0, rotation: -6 }, { x: 0, opacity: 1, rotation: -2, duration: .4, ease: 'back.out(1.8)' }, ta)
+    .fromTo('.fl', { scale: 0 }, { scale: 1, duration: .3, ease: 'back.out(3)' }, tb - .25)
+    .fromTo('.b', { x: 80, opacity: 0, rotation: 6, scale: .9 }, { x: 0, opacity: 1, rotation: 2, scale: 1, duration: .45, ease: 'back.out(1.8)' }, tb)
+    .to('.a', { scale: .96, duration: .3 }, tb + .1);
+  return tl;
+};
+</script></body></html>

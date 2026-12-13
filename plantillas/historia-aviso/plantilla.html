@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.n { position: absolute; left: 30px; right: 30px; top: 30px; height: 190px; border-radius: 42px; background: rgba(255,255,255,.97); box-shadow: 0 14px 26px rgba(40,30,20,.34); display: flex; align-items: center; padding: 0 34px; gap: 28px; }
+.app { width: 116px; height: 116px; border-radius: 30px; flex: none; position: relative; }
+.app.instagram { background: radial-gradient(circle at 30% 107%, #fdf497 0%, #fdf497 5%, #fd5949 45%, #d6249f 60%, #285AEB 90%); }
+.app.tiktok { background: #111; } .app.youtube { background: #FF0033; } .app.facebook { background: #1877F2; } .app.otra { background: var(--rojo); }
+.ic { position: absolute; inset: 20px; }
+.tx { flex: 1; min-width: 0; }
+.cab { font: 27px Outfit; color: #8a8a8a; text-transform: uppercase; letter-spacing: 1.5px; display: flex; justify-content: space-between; }
+.cab b { color: #8a8a8a; font-weight: normal; text-transform: none; letter-spacing: 0; }
+.cuerpo { font: 44px/1.1 Outfit; color: #111; margin-top: 10px; }
+.punto { position: absolute; right: 28px; top: 22px; width: 26px; height: 26px; border-radius: 50%; background: var(--rojo); border: 4px solid #fff; }
+</style></head><body><div class="raiz"><div class="n"><div class="app"><div class="ic"></div></div><div class="tx"><div class="cab"><span class="red"></span><b>ahora</b></div><div class="cuerpo"></div></div><div class="punto"></div></div></div>
+<script>
+const NOMBRES = { instagram: 'Instagram', tiktok: 'TikTok', youtube: 'YouTube', facebook: 'Facebook' };
+window.armar = d => {
+  document.body.style.setProperty('--rojo', d.colores.rojo);
+  const red = NOMBRES[d.red] ? d.red : 'otra'; $('.app').classList.add(red); $('.ic').innerHTML = d.svg || '';
+  $('.red').textContent = NOMBRES[d.red] || 'Redes'; const c = $('.cuerpo'); c.textContent = d.etiqueta || ''; ajustar(c, 110, 28);
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo('.n', { y: -260, opacity: 0, scale: .96 }, { y: 0, opacity: 1, scale: 1, duration: .5, ease: 'back.out(1.5)' })
+    .fromTo('.app', { scale: .4, rotation: -20 }, { scale: 1, rotation: 0, duration: .45, ease: 'back.out(2.5)' }, .15)
+    .fromTo('.cuerpo', { x: 30, opacity: 0 }, { x: 0, opacity: 1, duration: .3, ease: 'power2.out' }, .3)
+    .fromTo('.punto', { scale: 0 }, { scale: 1, duration: .35, ease: 'back.out(4)' }, .5)
+    .to('.punto', { scale: 1.25, duration: .18, yoyo: true, repeat: 1, ease: 'sine.inOut' }, .85);
+  return tl;
+};
+</script></body></html>

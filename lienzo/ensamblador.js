@@ -68,10 +68,15 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
   const pieles = new Map(), semilla = cfg.semilla || (beats[0] && beats[0].frase) || '', piel = tipo => (cfg.plantillas === false ? null : PL.elegir(tipo, pieles, semilla));
   const insignia = o => { const id = piel('insignia'); return id ? PL.pieza({ id, datos: { icono: o.icono, etiqueta: o.etiqueta || '', color: o.color }, cx: o.cx, cy: o.cy, t0: o.t0, t1: o.t1 }) : P.insignia(o); };
   const sello = o => { const id = piel('sello'); return id ? PL.pieza({ id, datos: { texto: 'Rumor sin confirmar' }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1 }) : P.sello(o); };
-  const cifra = o => { const id = piel('cifra'), viejo = E.cifra(o); return id ? PL.pieza({ id, datos: { valor: o.valor, sufijo: o.sufijo || '', prefijo: o.prefijo || '', agrupar: o.agrupar, conteo: o.conteo }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
+  const RED_CIFRA = [[/seguidor|suscriptor|fans/, 'users'], [/like|me gusta|corazon/, 'heart'], [/vista|visualizacion|reproduccion/, 'eye'], [/comentario/, 'message-circle']];
+  const cifra = o => { const suf = String(o.sufijo || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), red = RED_CIFRA.find(([re]) => re.test(suf)), idC = red ? piel('contador') : null, viejo0 = E.cifra(o); // cifra de redes (seguidores, likes, vistas): contador con su ícono
+    if (idC) return PL.pieza({ id: idC, datos: { valor: o.valor, sufijo: o.sufijo || '', prefijo: o.prefijo || '', agrupar: o.agrupar, icono: red[1] }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo0.eventos });
+    const id = piel('cifra'), viejo = viejo0; return id ? PL.pieza({ id, datos: { valor: o.valor, sufijo: o.sufijo || '', prefijo: o.prefijo || '', agrupar: o.agrupar, conteo: o.conteo }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
   const rel = (t, t0) => (Number.isFinite(t) ? Math.round((t - t0) * 1000) / 1000 : null);
   const cita = o => { const id = piel('cita'), viejo = E.cita(o); return id ? PL.pieza({ id, datos: { texto: o.texto, autor: o.autor || '', tiempos: o.texto.split(/\s+/).map((_, i) => rel(o.palabras[i] && o.palabras[i].t, o.t0)) }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
-  const lista = o => { const id = piel('lista'), viejo = E.listaNumerada(o); return id ? PL.pieza({ id, datos: { titulo: o.titulo || '', items: o.items.map(i => ({ texto: i.texto, t: rel(i.t, o.t0) })) }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
+  const lista = o => { const idE = o.estilo ? piel(o.estilo) : null, viejo0 = E.listaNumerada(o); // estilo: línea de tiempo o antes/ahora
+    if (idE) return PL.pieza({ id: idE, datos: { titulo: o.titulo || '', items: o.items.map(i => ({ texto: i.texto, t: rel(i.t, o.t0) })) }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo0.eventos });
+    const id = piel('lista'), viejo = viejo0; return id ? PL.pieza({ id, datos: { titulo: o.titulo || '', items: o.items.map(i => ({ texto: i.texto, t: rel(i.t, o.t0) })) }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
   const retrato = o => { const id = piel('retrato'), viejo = E.retrato(o); return id ? PL.pieza({ id, datos: { foto: o.foto, nombre: o.nombre || '', radio: Math.round(o.r * 1080), espejo: Boolean(o.espejo) }, cx: o.cx, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
   const vs = o => { const id = o.tarjeta ? piel('vs') : null, viejo = E.vs(o); return id ? PL.pieza({ id, datos: { fotoA: o.a.foto, nombreA: o.a.nombre || '', fotoB: o.b.foto, nombreB: o.b.nombre || '' }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
   const mapa = o => { const id = piel('mapa'), viejo = E.mapa(o); if (!id) return viejo; const pt = p => p && (p.lon != null ? { lon: p.lon, lat: p.lat, nombre: p.nombre || '' } : { pais: p.pais, nombre: p.nombre || '' });
@@ -120,7 +125,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
     }
     if (e.principal === 'lista') { // la tarjeta aparece cuando se dice el primer elemento: una tarjeta vacía no cuenta como pieza
       const items = e.lista.items.map(it => ({ texto: it.texto, t: tPal(k, it.ancla) })), ta = Math.max(t0 + 0.2, items[0].t - 0.3); // aparece justo antes del primer elemento (antes salía hasta 1.2 s tras el inicio de la frase y quedaba vacía varios segundos)
-      elementos.push(lista({ titulo: e.lista.titulo, cy: e.muneco ? 0.36 : M ? 0.83 : 0.40, t0: Math.min(ta, items[0].t - 0.1), t1, items })); card([Math.min(ta, items[0].t - 0.1), t1]);
+      elementos.push(lista({ titulo: e.lista.titulo, estilo: e.lista.estilo, cy: e.muneco ? 0.36 : M ? 0.83 : 0.40, t0: Math.min(ta, items[0].t - 0.1), t1, items })); card([Math.min(ta, items[0].t - 0.1), t1]);
       marca(k, e.lista.items[0].ancla);
     }
   }
@@ -162,6 +167,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
   for (let k = 0; k < beats.length; k++) {
     const e = porBeat.get(k); if (!e) continue;
     const der = Boolean(e.muneco && e.muneco.lado === 'der'), slots = (e.muneco && ['mapa', 'cifra', 'lista'].includes(e.principal) ? SLOTS_COMP : (M && ['cifra', 'lista', 'mapa', 'grafico', 'cita'].includes(e.principal)) || e.principal === 'video' ? SLOTS_VIDEO : (SLOTS[e.principal] || SLOTS.muneco).map(p => espejar(p, der))); let s = 0;
+    let nBaja = 0; const cyBaja = () => (e.muneco && !M ? 0.5 : ['cifra', 'lista', 'mapa', 'grafico', 'cita'].includes(e.principal) ? 0.70 : 0.78) - 0.12 * nBaja++; // piezas del último tercio de la frase: la segunda sube un poco
     for (const x of e.extras || []) {
       if (x.tipo === 'insignia' && M && !e.muneco) { // al costado de la tarjeta: 2/3 del ícono por fuera, en el último tercio; se alternan los lados
         zoomsT.push(tPal(k, x.ancla)); const lado = (nLat++ % 2) ? 'der' : 'izq', R = 0.07 * 1080;
@@ -169,8 +175,14 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
         elementos.push(el); laterales.push({ el, lado, zona: 'arriba', alto: 2 * R + (x.etiqueta ? 1080 * 0.085 : 0) }); marca(k, x.ancla);
       } else if (x.tipo === 'insignia') { zoomsT.push(tPal(k, x.ancla)); const p = slots[Math.min(s++, slots.length - 1)]; elementos.push(insignia({ icono: x.icono, color: x.color || 'negro', etiqueta: x.etiqueta, cx: p.cx, cy: p.cy, r: 0.07, t0: tPal(k, x.ancla), t1: fin(k) })); marca(k, x.ancla); }
       if (x.tipo === 'sello') { // pedido de ella: el rumor va en el último tercio de la tarjeta, para no tapar caras; si la frase ya tiene una tarjeta abajo (cifra, lista…), justo encima de ella
-        const cy = e.muneco && !M ? 0.5 : ['cifra', 'lista', 'mapa', 'grafico', 'cita'].includes(e.principal) ? 0.70 : 0.78;
-        elementos.push(sello({ cy, t0: tPal(k, x.ancla), t1: fin(k) })); marca(k, x.ancla); }
+        elementos.push(sello({ cy: cyBaja(), t0: tPal(k, x.ancla), t1: fin(k) })); marca(k, x.ancla); }
+      if (['urgente', 'historia', 'polemica'].includes(x.tipo)) { // LOTE 3: también en el último tercio (nunca sobre las caras); sin plantilla aprobada no salen
+        const id = piel(x.tipo); if (id) { const datos = x.tipo === 'urgente' ? { texto: x.texto } : x.tipo === 'historia' ? { red: x.red || null, etiqueta: x.etiqueta || '', icono: x.red ? 'brand-' + x.red : 'device-mobile' } : { texto: 'Polémica' };
+          if (x.red === 'facebook') datos.icono = 'device-mobile'; elementos.push(PL.pieza({ id, datos, cx: 0.5, cy: cyBaja(), t0: tPal(k, x.ancla), t1: fin(k) })); marca(k, x.ancla); zoomsT.push(tPal(k, x.ancla)); } }
+      if (x.tipo === 'lupa') { const id = piel('lupa'); if (id) { zoomsT.push(tPal(k, x.ancla)); // como una insignia: al costado de la tarjeta, arriba (donde no hay caras)
+        if (M && !e.muneco) { const lado = (nLat++ % 2) ? 'der' : 'izq', R = 0.07 * 1080; const el = PL.pieza({ id, datos: { etiqueta: x.etiqueta }, cx: LAT.cxLateral(lado, R, 1 / 3), cy: LAT.cyArriba(R), t0: tPal(k, x.ancla), t1: fin(k) }); elementos.push(el); laterales.push({ el, lado, zona: 'arriba', alto: 2 * R + 1080 * 0.085 }); }
+        else { const p = slots[Math.min(s++, slots.length - 1)]; elementos.push(PL.pieza({ id, datos: { etiqueta: x.etiqueta }, cx: p.cx, cy: p.cy, t0: tPal(k, x.ancla), t1: fin(k) })); }
+        marca(k, x.ancla); } }
     }
   }
   // 3b) círculos flotantes con la foto de las OTRAS personas cuando se las nombra (el lado ya se eligió para que miren hacia adentro del video)
