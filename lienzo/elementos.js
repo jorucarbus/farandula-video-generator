@@ -359,8 +359,11 @@ function ventanaClip({ clip, ss = 0, marcas = [], cy = 0.63, ancho = 0.616, t0, 
 // el video se oscurece un poco para que el texto se lea. cortes: [{ clip, ss, t0, t1, trans?, marcas? }] (t ABSOLUTO; las marcas como en ventanaClip).
 // Cada toma sigue corriendo TRANS s después de su t1 mientras la siguiente entra: el ensamblador deja eso dentro de los 3 s por clip.
 const TRANS = 0.45, TRANSICIONES = ['empuja', 'zoom', 'abajo', 'fundido'];
-function montaje({ cortes, t0, t1, cy = 0.54, ancho = 0.616, atenuar = [], base = 0.08, fuerte = 0.30, zooms = [] }) {
-  let dir = null, fpsM = 30, WW = 0, HH = 0; const cuadros = [], memo = new Map();
+// fondo: hasta dónde baja la tarjeta (fracción del alto). Pedido de ella: más grande, casi hasta abajo, con el borde de arriba en su sitio.
+// cy/ancho siguen siendo la tarjeta «de referencia» (tarjetaCy): las demás piezas se ubican como si la tarjeta no hubiera crecido.
+const FONDO_MONTAJE = 0.95;
+function montaje({ cortes, t0, t1, cy = 0.54, ancho = 0.616, fondo = FONDO_MONTAJE, atenuar = [], base = 0.08, fuerte = 0.30, zooms = [] }) {
+  let dir = null, fpsM = 30, WW = 0, HH = 0, CY = cy; const cuadros = [], memo = new Map();
   const cola = cortes.map((c, i) => ({ ...c, trans: c.trans || (i === 0 ? 'fundido' : TRANSICIONES[(i - 1) % TRANSICIONES.length]) }));
   // zoom digital: un golpe de acercamiento (≈ 10 %) en cada palabra clave (zooms: [t absolutos]); sube en 0,12 s y se relaja en ≈ 0,7 s
   const zoomEn = tAbs => { let k = 0; for (const z of zooms) { const tt = tAbs - z; if (tt < 0 || tt > 1.2) continue; k = Math.max(k, tt < 0.12 ? easeOutCubic(tt / 0.12) : Math.exp(-(tt - 0.12) * 3.6)); } return 1 + 0.10 * k; };
@@ -375,7 +378,9 @@ function montaje({ cortes, t0, t1, cy = 0.54, ancho = 0.616, atenuar = [], base 
   return {
     t0, t1, tarjetaCy: cy, cortes: cola, eventos: [{ t: t0, sonido: 'pop' }, ...cola.slice(1).map(c => (c.trans === 'fundido' ? { t: c.t0, sonido: 'clic', db: -10 } : { t: c.t0, sonido: 'whoosh', db: -9 })), ...cola.flatMap(c => (c.marcas || []).map(m => ({ t: m.t, sonido: 'trazo' })))],
     async preparar({ w, h, fps }) {
-      fpsM = fps; WW = Math.round(w * ancho); HH = Math.round(WW * 16 / 9); dir = fs.mkdtempSync(path.join(os.tmpdir(), 'montaje-'));
+      fpsM = fps; WW = Math.round(w * ancho); HH = Math.round(WW * 16 / 9);
+      if (h > w && fondo) { const arriba = h * cy - HH / 2, HHg = Math.round(h * fondo - arriba); if (HHg > HH) { HH = HHg; WW = Math.round(HH * 9 / 16); CY = (arriba + HH / 2) / h; } } // crece hacia abajo (y a los lados), el borde de arriba no se mueve
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'montaje-'));
       const ffmpeg = process.env.FFMPEG_BIN || require('ffmpeg-static');
       const hacer = (c, ci) => new Promise((res, rej) => {
         const dur = c.t1 - c.t0 + TRANS + 0.1; cuadros[ci] = Math.ceil((dur - 0.1) * fps);
@@ -385,10 +390,10 @@ function montaje({ cortes, t0, t1, cy = 0.54, ancho = 0.616, atenuar = [], base 
     },
     async dibujar(ctx, { t, tAbs, w, h, u, estilo }) {
       let i = 0; for (let k = 0; k < cola.length; k++) if (cola[k].t0 <= tAbs) i = k;
-      const X = (w - WW) / 2, Y = h * cy - HH / 2, e = pop(t, 0.34), c = cola[i], tt = tAbs - c.t0;
+      const X = (w - WW) / 2, Y = h * CY - HH / 2, e = pop(t, 0.34), c = cola[i], tt = tAbs - c.t0;
       const imgA = await cuadro(i, tAbs);
       const enTrans = i > 0 && tt < TRANS, imgP = enTrans ? await cuadro(i - 1, tAbs) : null, p = enTrans ? (x => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2))(acotar(tt / TRANS)) : 1; // entrada y salida suaves (antes arrancaba de golpe)
-      ctx.save(); ctx.globalAlpha = acotar(t / 0.12) * acotar((t1 - tAbs) / 0.2); ctx.translate(w / 2, h * cy); ctx.scale(e, e); ctx.translate(-w / 2, -h * cy);
+      ctx.save(); ctx.globalAlpha = acotar(t / 0.12) * acotar((t1 - tAbs) / 0.2); ctx.translate(w / 2, h * CY); ctx.scale(e, e); ctx.translate(-w / 2, -h * CY);
       B.sombraDeCapa(ctx, u, 1.0, 0.42); ctx.fillStyle = '#fff'; B.rectRedondo(ctx, X - 10, Y - 10, WW + 20, HH + 20, u * 0.06); ctx.fill(); B.sinSombra(ctx);
       ctx.save(); B.rectRedondo(ctx, X, Y, WW, HH, u * 0.05); ctx.clip();
       const zm = zoomEn(tAbs), pon = (img, dx, dy, s = 1, a = 1, enc = null) => { if (!img) return; ctx.save(); ctx.globalAlpha *= a; ctx.translate(X + WW / 2 + dx, Y + HH / 2 + dy + (enc ? enc.dy * HH : 0)); ctx.scale(s * zm * (enc ? enc.s : 1), s * zm * (enc ? enc.s : 1)); ctx.drawImage(img, -WW / 2, -HH / 2, WW, HH); ctx.restore(); }; // enc: reencuadre de la toma para que una tarjeta encima no tape la cara
@@ -410,4 +415,4 @@ function montaje({ cortes, t0, t1, cy = 0.54, ancho = 0.616, atenuar = [], base 
   };
 }
 
-module.exports = { vs, apoyo, cita, retrato, cifra, grafico, listaNumerada, mapa, ventanaClip, montaje, TRANS };
+module.exports = { vs, apoyo, cita, retrato, cifra, grafico, listaNumerada, mapa, ventanaClip, montaje, TRANS, FONDO_MONTAJE };
