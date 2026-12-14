@@ -39,7 +39,7 @@ const TAREAS = {
   acta:          { nombre: 'acta',          cadena: CADENAS.creativo },
   lectura:       { nombre: 'síntesis',      cadena: CADENAS.creativo },
   guion:         { nombre: 'guion',         cadena: CADENAS.creativo },
-  fragmentacion: { nombre: 'fragmentación', cadena: CADENAS.mecanico },
+  fragmentacion: { nombre: 'fragmentación', cadena: CADENAS.mecanico, local: true },
   marcas:        { nombre: 'marcas',        cadena: CADENAS.mecanico },
   nombreArchivo: { nombre: 'nombre',        cadena: CADENAS.mecanico },
   // Material adicional por fragmento (cita/foto/video de apoyo): tareas pautadas, el modelo no
@@ -62,9 +62,9 @@ const TAREAS = {
   // Juez visual del video terminado: una imagen + el guion, una llamada. Arranca en lite (lo más barato) y solo sube si falla.
   juez:          { nombre: 'juez',          cadena: CADENAS.mecanico },
   // Revisor del plan (antes de renderizar): texto puro; sus cambios pasan por los validadores del director.
-  revisorPlan:   { nombre: 'revisor del plan', cadena: CADENAS.mecanico },
+  revisorPlan:   { nombre: 'revisor del plan', cadena: CADENAS.mecanico }, // probado en local (2026-12-14): 4 de 4 cambios inválidos; sigue en Gemini
   // Puntaje ciego de un guion (rúbrica fija; el total se calcula en código). Otro modelo que el que escribe el guion.
-  puntajeGuion:  { nombre: 'puntaje de guion', cadena: CADENAS.mecanico },
+  puntajeGuion:  { nombre: 'puntaje de guion', cadena: CADENAS.mecanico }, // en local infla la nota (4,9 → 7; 5,9 → 8,5) y rompe la calibración: sigue en Gemini
   // Búsqueda web: tarea de investigación, no de redacción. Va por la cadena creativa porque tiene
   // que decidir QUÉ buscar y qué descartar, no solo rellenar un formato.
   contexto:      { nombre: 'contexto web',  cadena: CADENAS.creativo },
@@ -442,7 +442,29 @@ function parsearJsonRobusto(texto) {
 }
 
 // Llamada a Gemini que espera JSON: parsea con reparación y reintenta si viene malformado
+// Tareas marcadas local:true (rellenar un formato, sin redactar) van primero a la IA LOCAL (Ollama, qwen3:8b, gratis).
+// Si Ollama no está prendido, tarda más de LOCAL_TIMEOUT_S o devuelve algo inválido, se sigue con Gemini como siempre.
+// LOCAL_MECANICO=0 lo apaga. Solo texto: si el mensaje trae partes (imágenes, audio), va directo a Gemini.
+let _localOk = null;
+async function intentarLocal(prompt, userMessage, tarea) {
+  if (!tarea || !tarea.local || process.env.LOCAL_MECANICO === '0' || process.env.NODE_TEST_CONTEXT || typeof userMessage !== 'string') return undefined;
+  const ol = require('./memoria/ollama'), modelo = process.env.OLLAMA_LLM || 'qwen3:8b';
+  if (_localOk === null) _localOk = await ol.disponible(modelo);
+  if (!_localOk) return undefined;
+  const largo = (String(prompt).length + userMessage.length) / 3; // tokens aprox. (español)
+  if (largo > 14000) return undefined; // no entra en la memoria de la tarjeta: Gemini
+  const t0 = Date.now();
+  try {
+    const r = await Promise.race([ol.json(prompt, userMessage, { modelo, tarea: 'local:' + tarea.nombre, contexto: largo > 6000 ? 16384 : 8192 }), new Promise((_, rej) => setTimeout(() => rej(new Error('tardó demasiado')), (Number(process.env.LOCAL_TIMEOUT_S) || 150) * 1000))]);
+    if (r == null || typeof r !== 'object') throw new Error('respuesta vacía');
+    console.log(`  🖥️ ${tarea.nombre} → IA local ${modelo} (${((Date.now() - t0) / 1000).toFixed(0)} s, gratis)`);
+    return r;
+  } catch (e) { console.warn(`  ⚠️ IA local falló en ${tarea.nombre} (${e.message}); sigue con Gemini`); return undefined; }
+}
+
 async function llamarJSON(prompt, userMessage, tarea = TAREAS.guion, config = {}, reintentos = 2) {
+  const local = await intentarLocal(prompt, userMessage, tarea);
+  if (local !== undefined) return local;
   const cadena = tarea.cadena || CADENAS.creativo;
   let ultimoError;
   let desde = 0;

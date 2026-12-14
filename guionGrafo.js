@@ -41,18 +41,27 @@ function cargarCatalogo() {
 // El catálogo se le pasa agrupado por comunidad del grafo ("Apertura y primer acto", "Atención,
 // retención y gancho", …). El agrupado no es cosmético: es lo que permite pedirle una combinación
 // que cubra apertura + tensión + cierre en vez de tres técnicas del mismo rincón del grafo.
-function catalogoFormateado() {
+//
+// Versión COMPACTA (2026-12-14, para gastar menos): el catálogo entero eran ~12 000 tokens por llamada,
+// lo más caro del paso. Se saca lo que no sirve para estructurar una locución de un minuto (de dónde
+// sacar ideas, recomendaciones de libros y del curso), el archivo de origen y la explicación se corta a
+// su primera frase. Los nombres de las técnicas quedan exactos (fuenteGrafo los cita).
+const GRUPOS_FUERA = new Set(['Fuentes de ideas', 'Función del diálogo', 'Teoría clásica y fundamentos']); // teoría = libros, formato de página y conceptos de cine: no estructuran una locución
+const RE_NO_TECNICA = /\b(libro|ensayo|página de guion|página de guión|el curso|curso se divide|recomendad[oa]s? (como|para|leer)|lectura recomendada|bibliograf)/i;
+const primeraFrase = (txt, max = 120) => { const t = String(txt).replace(/\s+/g, ' ').trim(), m = t.match(/^.+?[.;:](\s|$)/), f = (m ? m[0] : t).trim(); return f.length <= max ? f : f.slice(0, max).replace(/\s+\S*$/, '') + '…'; };
+function catalogoFormateado({ completo = false } = {}) {
   const { tecnicas } = cargarCatalogo();
   const porGrupo = new Map();
   for (const t of tecnicas) {
     const g = t.grupo || 'Otras';
+    if (!completo && (GRUPOS_FUERA.has(g) || RE_NO_TECNICA.test(t.tecnica + ' ' + t.explicacion))) continue;
     if (!porGrupo.has(g)) porGrupo.set(g, []);
     porGrupo.get(g).push(t);
   }
   const bloques = [];
   for (const [grupo, lista] of porGrupo) {
     bloques.push(`## ${grupo}`);
-    for (const t of lista) bloques.push(`- [${t.fuente}] ${t.tecnica}: ${t.explicacion}`);
+    for (const t of lista) bloques.push(completo ? `- [${t.fuente}] ${t.tecnica}: ${t.explicacion}` : `- ${t.tecnica}: ${primeraFrase(t.explicacion)}`);
   }
   return bloques.join('\n');
 }
@@ -60,8 +69,7 @@ function catalogoFormateado() {
 const PROMPT_ELEGIR = `Rol: Director de contenido de un canal de farándula en TikTok, con formación en guion.
 
 Te doy una NOTICIA y un CATÁLOGO de técnicas narrativas (extraídas de un curso de guion de cine,
-material de redacción y guías de retención de video corto). Cada técnica trae entre corchetes el
-archivo del que salió.
+material de redacción y guías de retención de video corto), resumido: una línea por técnica.
 
 TAREA: elegí la mejor forma de ESTRUCTURAR esta noticia concreta en un video de poco más de un minuto, y
 armá UNA combinación de 2 a 4 técnicas del catálogo que la sostenga.
