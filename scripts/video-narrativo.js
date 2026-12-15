@@ -268,6 +268,7 @@ function sinNegro(ruta, ss) {
         portadaPng = pr.png; console.log(`PORTADA: "${pr.titular}" (resalte "${pr.resalte}", ${pr.etiqueta}) · foto ${pr.fotoDe} → ${path.relative(RAIZ, pr.jpg)}`); }
     } catch (e) { console.log('sin portada:', String(e.message).slice(0, 140)); }
   }
+  try { const vr = require('../edl/variedad').medir(elementos); require('fs').writeFileSync(salida.replace(/\.mp4$/i, '') + '.variedad.json', JSON.stringify(vr, null, 1)); if (vr.repetida) console.log(`⚠️ POCA VARIEDAD: una toma ocupa el ${Math.round(vr.peso * 100)} % del video (${vr.distintas} tomas distintas en ${vr.cortes} cortes): no se subirá sola a Drive`); } catch (e) { console.log('(no se pudo medir la variedad: ' + e.message + ')'); }
   await renderizar({ portada: portadaPng, duracion: hasta, audio: AUDIO_VIDEO, musica: fondo && fondo.listo, salida, estilo, subtitulos, elementos: elementos.filter(e => e.t0 < hasta), alCuadro: (i, n) => process.stdout.write(`\r${i}/${n}  `) });
   // Rotación entre videos: lo que de verdad salió en pantalla se anota para que el próximo video (y el gemelo) use otras tomas hasta que se agote la carpeta.
   try { const items = [...(rutasUsadas || [])].map(r => rutaAClip.get(r)).filter(Boolean); if (items.length && !process.argv.includes('--sin-historial')) { HT.registrar(items); console.log(`HISTORIAL: ${items.length} toma(s) anotadas para no repetirlas en el próximo video`); } } catch (e) { console.log('(no se pudo anotar el historial de tomas: ' + String(e.message).slice(0, 80) + ')'); }

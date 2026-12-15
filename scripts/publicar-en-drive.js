@@ -20,6 +20,9 @@ async function publicar(nombre, canal, { forzar = false, log = console.log, clie
   const mp4 = path.join(DM, 'renders', `${nombre}.mp4`), marca = path.join(DM, 'renders', `${nombre}.drive.json`);
   if (!fs.existsSync(mp4)) throw new Error('no existe el video: ' + mp4);
   if (fs.existsSync(marca) && !forzar) { log('Ya estaba en Drive:', JSON.parse(fs.readFileSync(marca, 'utf8')).nombreArchivo); return JSON.parse(fs.readFileSync(marca, 'utf8')); }
+  // poca variedad (una toma casi todo el video): no se sube sola; ella lo revisa y lo sube con «Corregir» (que pasa --forzar)
+  const fVar = path.join(DM, 'renders', `${nombre}.variedad.json`);
+  if (!forzar && fs.existsSync(fVar)) { let vr = null; try { vr = JSON.parse(fs.readFileSync(fVar, 'utf8')); } catch { /* ilegible: se sube */ } if (vr && vr.repetida) throw new Error(`no lo subo: una sola toma ocupa el ${Math.round(vr.peso * 100)} % del video (faltan tomas de la persona). Revísalo y súbelo con Corregir`); }
   const drive = require('../drive'); cliente = cliente || drive.getDriveOAuth() || drive.getDrive(); subir = subir || drive.subirVideo;
   const carpeta = await carpetaDelCanal(cliente, canal);
   if (!carpeta) throw new Error(`no encuentro la subcarpeta de "${canal}" dentro de "para publicar"`);

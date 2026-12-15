@@ -3,6 +3,10 @@
 // menos de MIN clips se le buscan tomas de paso (scripts/tomas-de-paso.js: YouTube/TikTok/Instagram con su cara confirmada, crea la
 // carpeta, sube a Drive e indexa). Así la pantalla de Carpetas ya llega con todo y no hace falta escribir carpetas a mano.
 // Deja material.json en la carpeta de la noticia (la pantalla de Carpetas lo muestra). Paso opcional: si falla, el video sigue.
+// Pedido de ella (2026-12-15): NO se busca en internet con cuentas adivinadas. A quien tiene pocas tomas y no tiene sus cuentas
+// originales dadas por ella (pestaña Artistas o la pantalla de Carpetas), se le marca «faltan cuentas» y se le piden. Caso real:
+// la cuenta de Instagram encontrada para «Tony Aguirre» era de otra persona y su video salió con las tomas de un señor de sombrero.
+// --buscar-sin-cuentas: el comportamiento de antes.
 // Uso: node scripts/material.js --noticia data-motor/noticias/<nombre> [--max 3] [--sin-buscar]
 require('dotenv').config({ quiet: true });
 const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
@@ -21,6 +25,20 @@ function plan({ guion, lectura, carpetas, clipsDe, alias = {}, cotejar }) {
   return { todas, buscar };
 }
 
+// tomas que de verdad sirven (etiquetadas, de 3 s o más): una carpeta con 11 archivos y 1 solo apto es una carpeta con 1 toma (caso Tony Aguirre)
+function aptasDe(carpeta, archivos) {
+  const B = path.join(RAIZ, 'data-motor', 'biblioteca'), et = leer(path.join(B, carpeta + '.etiquetas.json'), null); if (!et) return archivos;
+  const cl = leer(path.join(B, carpeta + '.clips.json'), []), dur = Object.fromEntries((Array.isArray(cl) ? cl : cl.clips || []).filter(x => x && x.id).map(x => [x.id, x.duracion || 0]));
+  return require('../edl/clipsDeOtros').tomasPosibles(et.clips || et, { duraciones: dur }).length;
+}
+
+// cuentas que dio ella a mano (Artistas o Carpetas): solo con eso se busca en internet
+function cuentasConfirmadas(T, nombre) {
+  const reg = T.deReg(nombre) || {};
+  let ig = null; try { ig = JSON.parse(fs.readFileSync(path.join(RAIZ, 'data-motor', 'instagram-personas.json'), 'utf8'))[T.norm(nombre)]; } catch { /* sin registro */ }
+  return Boolean(reg.aMano || (ig && ig.aMano));
+}
+
 function correr(args, prefijo) {
   return new Promise(ok => {
     const h = spawn(process.execPath, args, { cwd: RAIZ, windowsHide: true }), lineas = [];
@@ -36,7 +54,7 @@ async function main() {
   const guion = leer(path.join(dir, 'guion.json'), {}), lectura = leer(path.join(dir, 'lectura.json'), {});
   const G = require('../gestor/biblioteca'), local = G.carpetasBiblioteca();
   const drive = await require('../drive').obtenerCarpetasFamosos().then(m => Object.keys(m)).catch(e => { log('Drive no respondió (' + String(e.message).slice(0, 80) + '): solo carpetas de la PC'); return []; });
-  const carpetas = [...new Set([...local, ...drive])], clipsDe = c => (local.includes(c) ? G.clipsDeBiblioteca(c).length : drive.includes(c) ? MIN : 0); // en Drive sin bajar: se da por suficiente
+  const carpetas = [...new Set([...local, ...drive])], clipsDe = c => (local.includes(c) ? aptasDe(c, G.clipsDeBiblioteca(c).length) : drive.includes(c) ? MIN : 0); // en Drive sin bajar: se da por suficiente
   let cotejar; try { cotejar = require('../famosos').cotejar; } catch { /* opcional */ }
   const { todas, buscar } = plan({ guion, lectura, carpetas, clipsDe, alias: require('../edl/aliasPersonas').cargar().alias, cotejar });
   log(`Material de ${todas.length} persona(s): ${todas.map(x => `${x.nombre} (${x.carpeta ? x.clips + ' clips' : 'sin carpeta'})`).join(', ') || 'ninguna'}`);
@@ -44,7 +62,12 @@ async function main() {
   const guardar = () => fs.writeFileSync(path.join(dir, 'material.json'), JSON.stringify(salida, null, 1));
   guardar();
   if (process.argv.includes('--sin-buscar')) return;
+  const T = require('../edl/tomasDePaso'), sinCuentas = process.argv.includes('--buscar-sin-cuentas');
   for (const x of buscar) {
+    if (!sinCuentas && !cuentasConfirmadas(T, x.nombre)) {
+      const o = salida.personas.find(y => y.nombre === x.nombre); o.estado = 'faltan cuentas'; o.nota = 'pásame sus cuentas originales (Instagram, TikTok, YouTube) para sacar tomas de ahí'; guardar();
+      log(`\n✋ ${x.nombre}: ${x.clips} clips y sin cuentas confirmadas por ti: no busco en internet a ciegas (se piden en Carpetas)`); continue;
+    }
     log(`\n▶ Tomas de paso en internet: ${x.nombre}${x.carpeta ? ` (${x.carpeta}: ${x.clips} clips)` : ' (sin carpeta)'}`);
     const r = await correr([path.join(RAIZ, 'scripts', 'tomas-de-paso.js'), '--persona', x.nombre, ...(x.carpeta ? ['--carpeta', x.carpeta] : [])], '  ');
     const o = salida.personas.find(y => y.nombre === x.nombre), n = Number((r.lineas.map(l => /Tomas guardadas: (\d+)/.exec(l)).find(Boolean) || [])[1] || 0);
@@ -58,4 +81,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(e => { console.error('FALLO', e.message); process.exit(1); });
-module.exports = { plan, MIN };
+module.exports = { plan, MIN, cuentasConfirmadas };
