@@ -23,7 +23,7 @@ function argsYtDlp(url, destBase, { enVivo = false, desdeInicio = false, hastaMi
   } else if (hastaMinutos) {
     a.push('--download-sections', `*0-${Math.round(hastaMinutos * 60)}`, '--force-keyframes-at-cuts');
   }
-  a.push(url);
+  a.push(...require('../edl/sesionYoutube').args(url), url);
   return a;
 }
 

@@ -66,14 +66,14 @@ async function main() {
 
   // 2) bajarlo entero (los tramos sueltos fallan en Windows) en 1080p, sin reducir
   const info = vivo ? { duration: (vivo.transcripcion && vivo.transcripcion.duracion) || Number(require('child_process').execFileSync(require('ffprobe-static').path, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', vivo.video], { encoding: 'utf8' })) || 0, title: vivo.nombre, channel: 'en vivo grabado' }
-    : JSON.parse(await T.correr(YTDLP, ['-J', '--no-warnings', '--no-playlist', url], { timeout: 120000 }));
+    : JSON.parse(await T.correr(YTDLP, ['-J', '--no-warnings', '--no-playlist', ...require('../edl/sesionYoutube').args(url), url], { timeout: 120000 }));
   if (info.is_live) throw new Error('el evento sigue en directo: pega el link cuando termine');
   if ((info.duration || 0) > DURACION_MAX) throw new Error(`el video dura ${Math.round(info.duration / 60)} min; el máximo es ${DURACION_MAX / 60}`);
   const fGuion = arg('--guion'), guion = fGuion && fs.existsSync(fGuion) ? JSON.parse(fs.readFileSync(fGuion, 'utf8')) : null, conGuion = Boolean(guion && (guion.beats || []).length);
   const largo = (info.duration || 0) > LARGO; // un evento de horas (galas, finales): primero el AUDIO, luego solo los trozos que hacen falta
   log(`«${String(info.title || '').slice(0, 80)}» de ${info.channel || '?'} · ${Math.round((info.duration || 0) / 60)} min`);
   const dirTmp = path.join(DM, 'tmp', 'evento-' + id); fs.mkdirSync(dirTmp, { recursive: true });
-  const FMT = ['-f', 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b', '--merge-output-format', 'mp4', '--no-playlist', '--no-warnings'];
+  const FMT = ['-f', 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b', '--merge-output-format', 'mp4', '--no-playlist', '--no-warnings', ...require('../edl/sesionYoutube').args(url)];
   const video = vivo ? vivo.video : path.join(dirTmp, id + '.mp4');
   try {
     // fuentes: archivos de video con su segundo de inicio en el evento. Corto: el video entero. Largo: audio primero y, si hay momentos, el video entero.

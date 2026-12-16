@@ -24,7 +24,7 @@ const esSuyo = (canal, nombre) => { const c = norm(canal).replace(/ /g, ''), ws 
 
 // ---------- buscar candidatos: [{ fuente, id, url, titulo, canal, canalUrl }]
 async function listar(url, { cookies = null, fin = 15 } = {}) {
-  const out = await correr(YTDLP, ['--flat-playlist', '-J', '--no-warnings', '--playlist-end', String(fin), '--add-headers', 'Accept-Language:es-419,es;q=0.9', ...(cookies && fs.existsSync(cookies) ? ['--cookies', cookies] : []), url], { timeout: 180000 });
+  const out = await correr(YTDLP, ['--flat-playlist', '-J', '--no-warnings', '--playlist-end', String(fin), '--add-headers', 'Accept-Language:es-419,es;q=0.9', ...(cookies && fs.existsSync(cookies) ? ['--cookies', cookies] : require('./sesionYoutube').args(url)), url], { timeout: 180000 });
   return (JSON.parse(out).entries || []).filter(e => e && e.id);
 }
 async function deYouTube(nombre, reg) {

@@ -346,7 +346,7 @@ async function editarEtiqueta(c) {
     el('div', { className: 'fila', style: 'margin:0' }, el('button', { className: 'b p', textContent: 'Guardar', onclick: async () => { try { await api('/api/etiqueta', { carpeta: estado.actual.nombre, id: c.id, cambios: { tipo: tipo.value, descripcion: desc.value, lugar: lugar.value, vestuario: vest.value, personas: pers.value } }); d.close(); abrirCarpeta('biblioteca', estado.actual.nombre); } catch (e) { msg.replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)); } } }), el('button', { className: 'b', textContent: 'Cancelar', onclick: () => d.close() }))));
   d.showModal();
 }
-const REDES = [['ig', 'Instagram', 'https://www.instagram.com/accounts/login/'], ['tt', 'TikTok', 'https://www.tiktok.com/login'], ['x', 'X', 'https://x.com/i/flow/login'], ['fb', 'Facebook', 'https://www.facebook.com/login']];
+const REDES = [['ig', 'Instagram', 'https://www.instagram.com/accounts/login/'], ['tt', 'TikTok', 'https://www.tiktok.com/login'], ['x', 'X', 'https://x.com/i/flow/login'], ['fb', 'Facebook', 'https://www.facebook.com/login'], ['yt', 'YouTube', 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https://www.youtube.com/']];
 let sesiones = {};
 function pintarRedes() {
   const g = $('#gridRedes'); g.replaceChildren();

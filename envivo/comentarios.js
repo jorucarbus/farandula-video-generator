@@ -19,7 +19,7 @@ function elegir(comments, n = 12) {
 }
 
 function deYouTube(url, { bin = YTDLP, n = 12, timeout = 120000 } = {}) {
-  return new Promise(ok => execFile(bin, argsYouTube(url), { timeout, maxBuffer: 1 << 27, windowsHide: true }, (e, out) => {
+  return new Promise(ok => execFile(bin, [...require('../edl/sesionYoutube').args(url), ...argsYouTube(url)], { timeout, maxBuffer: 1 << 27, windowsHide: true }, (e, out) => {
     if (e) return ok([]);
     try { ok(elegir(JSON.parse(out).comments, n)); } catch { ok([]); }
   }));
@@ -32,7 +32,7 @@ async function de(url, o = {}) { return esYouTube(url) ? deYouTube(url, o) : [];
 // videos del mismo hecho y se leen SUS comentarios. → [{ texto, likes, video }] o [] si no hay nada parecido.
 function buscarYouTube(q, { bin = YTDLP, timeout = 90000 } = {}) {
   const url = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q) + '&sp=CAI%253D&hl=es'; // CAI= : más nuevos primero
-  return new Promise(ok => execFile(bin, ['--flat-playlist', '-J', '--no-warnings', '--add-headers', 'Accept-Language:es-419,es;q=0.9', url], { timeout, maxBuffer: 1 << 26, windowsHide: true }, (e, out) => {
+  return new Promise(ok => execFile(bin, ['--flat-playlist', '-J', '--no-warnings', '--add-headers', 'Accept-Language:es-419,es;q=0.9', ...require('../edl/sesionYoutube').args(url), url], { timeout, maxBuffer: 1 << 26, windowsHide: true }, (e, out) => {
     if (e) return ok([]); try { ok((JSON.parse(out).entries || []).filter(x => x && x.id && x.id.length === 11 && x.title).slice(0, 15).map(x => ({ id: x.id, titulo: x.title, canal: x.channel || '', vistas: x.view_count || 0 }))); } catch { ok([]); }
   }));
 }

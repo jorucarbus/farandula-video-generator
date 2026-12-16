@@ -799,6 +799,8 @@ app.get('/api/sesiones', async (req, res) => {
       const j = await r.json(); out.push({ plat, nombre, ok: Boolean(j.ok), mensaje: String(j.mensaje || '').slice(0, 300) });
     } catch (e) { out.push({ plat, nombre, ok: false, mensaje: 'El Selector no responde (¿está abierto? INICIAR-SUPERAPP.bat lo arranca).' }); }
   }
+  // YouTube: el Selector no la revisa; se mira directo en el perfil (edl/sesionYoutube.js)
+  out.push({ plat: 'yt', nombre: 'YouTube', ...require('../edl/sesionYoutube').estado() });
   ok(res, out);
 });
 

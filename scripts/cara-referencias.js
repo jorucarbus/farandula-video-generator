@@ -21,7 +21,7 @@ function cuadrosDeVideo(url, dir, i) {
   // TikTok: primero sin cookies (con las guardadas a veces responde 403) y, si falla, con ellas
   const v = path.join(dir, `v${i}.mp4`), cookies = [];
   // un link de perfil es una lista: solo el primer video (bajar todo el perfil hace que TikTok responda 403)
-  const bajar = () => execFileSync(YTDLP, ['-f', 'b[height<=720]/bv*[height<=720]/b', '--no-playlist', '--playlist-items', '1', '--no-warnings', ...cookies, '-o', v, url], { timeout: 300000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const bajar = () => execFileSync(YTDLP, ['-f', 'b[height<=720]/bv*[height<=720]/b', '--no-playlist', '--playlist-items', '1', '--no-warnings', ...cookies, ...(cookies.length ? [] : require('../edl/sesionYoutube').args(url)), '-o', v, url], { timeout: 300000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const motivo = e => (String(e.stderr || e.message).match(/ERROR:.*$/m) || [String(e.message).slice(0, 120)])[0];
   try { bajar(); } catch (e) { // un 403 suelto pasa si se piden varios seguidos: se espera y se intenta una vez más (en TikTok, con las cookies guardadas)
     if (/tiktok\.com/i.test(url) && fs.existsSync(T.COOKIES_TT)) cookies.push('--cookies', T.COOKIES_TT);
