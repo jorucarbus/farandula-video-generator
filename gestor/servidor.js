@@ -314,6 +314,13 @@ function armarVideo({ nombre, fPedido, canalesDe, carpeta, gemelo, revG, revC })
 // Agenda de en vivos (etapa 4): vigila canales y programados, graba en procesos aparte y avisa al terminar (Telegram si está activo).
 let botTG = null; // lo crea iniciarServicio si hay TELEGRAM_BOT_TOKEN y TELEGRAM_CHAT_ID
 const pedirPropio = async (ruta, cuerpo) => { const r = await fetch(`http://127.0.0.1:${PUERTO}${ruta}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; };
+// Volver a mandar al bot las tarjetas (audio + botones) de un podcast o en vivo ya analizado: para escucharlas lejos de la PC.
+app.post('/api/envivo-reavisar', async (req, res) => {
+  try { const carpeta = path.basename(String((req.body || {}).carpeta || '')), dir = path.join(G.DM, 'en-vivos', carpeta);
+    if (!carpeta || !fs.existsSync(path.join(dir, 'citas.json'))) throw new Error('no encuentro las citas de ' + carpeta); if (!botTG) throw new Error('bot de Telegram inactivo');
+    const c = JSON.parse(fs.readFileSync(path.join(dir, 'citas.json'), 'utf8')), fu = c.fuente || {};
+    await avisosEV.avisar({ carpeta, nombre: fu.nombre || carpeta, titulo: fu.titulo || '', pais: fu.pais || 'ecuador', tipo: fu.tipo === 'podcast' || fs.existsSync(path.join(dir, 'tramos.json')) ? 'podcast' : 'envivo', estado: 'listo' }); ok(res, { ok: true }); } catch (e) { mal(res, e); }
+});
 // El script de un directo avisa aquí las citas fuertes que encuentra mientras graba (envivo/alPaso.js).
 app.post('/api/envivo-al-paso', async (req, res) => {
   try { const b = req.body || {}, carpeta = path.basename(String(b.carpeta || '')), ids = (Array.isArray(b.ids) ? b.ids : []).filter(x => /^cita-\d{2}$/.test(x));
