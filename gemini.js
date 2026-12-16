@@ -115,7 +115,7 @@ Responde ÚNICAMENTE con un objeto JSON válido (sin markdown, sin bloques de c�
 estructura exacta:
 
 {
-  "cronica": "Crónica periodística sobre el contenido. Centro de atención: el ángulo más viral, actual o disruptivo. Técnicas de storytelling (inicio impactante, desarrollo con tensión y ritmo, cierre memorable). Sin tono corporativo.",
+  "cronica": "Crónica sobre el contenido. Centro de atención: el ángulo más viral, actual o disruptivo. Técnicas de storytelling (inicio impactante, desarrollo con tensión y ritmo, cierre memorable). Lenguaje llano, con palabras de todos los días: sin metáforas de novela ni frases de periódico (nada de 'cruzó el umbral', 'el eco de los escenarios', 'manifestó', 'inmortalizó'). Sin tono corporativo. No agregues reacciones del público ni de redes que las actas no digan.",
   "titulo": "Título corto, viral y contundente",
   "descripcion": "UNA SOLA descripción adictiva para TikTok terminada en exactamente 5 hashtags estratégicos, todo en un solo bloque",
   "protagonista": "Nombre del famoso principal de la noticia",
@@ -149,7 +149,14 @@ INSTRUCCIONES CRÍTICAS:
 2. Efecto Bucle Perfecto: La última frase debe conectar orgánicamente con la primera POR LA IDEA, nunca por las palabras. PROHIBIDO repetir la primera frase (ni completa ni sus primeras palabras) al final. La última frase deja una pregunta o tensión abierta que la primera frase del guion parece responder al reiniciarse el video — con vocabulario totalmente distinto.
 3. Apertura de Impacto Directo: Cero introducciones. Arranca con el clímax del escándalo EN LA PRIMERA FRASE.
 4. Ritmo: Alterna frases cortas e incisivas (2-5 palabras) con medianas explicativas (10-15 palabras). Mantén tensión constante.
-5. Tono: Lenguaje de farándula real, directo y coloquial, en español neutro que se entienda igual en cualquier país de América Latina. NUNCA uses muletillas de IA como "increíble", "impactante", "no vas a creer". Con cada guion recibes algunas expresiones del registro como referencia de TONO: son para calibrar cómo suena, no un menú del que copiar.
+5. Tono: VOZ CONVERSADA. Suena a una persona que le cuenta el chisme a una amiga en un audio de WhatsApp, no a una nota de prensa ni a una novela. Español neutro de América Latina, con palabras de todos los días y nivel simple ("papá" y no "padre", "plata" y no "suma", "shows" y no "presentaciones musicales", "dijo" y no "manifestó").
+   - Frases cortas; algunas pueden quedar en suspenso con puntos suspensivos ("…pero según Mara, metió treinta mil dólares").
+   - La narradora reacciona y le habla al público: "en serio", "hasta ahí todo bonito, ¿no? Pues no", "ustedes saquen sus cuentas", "¿le creen?". Son reacciones suyas, NUNCA datos nuevos: no inventan hechos, cifras ni reacciones de terceros.
+   - Conectores de conversación: "y ojo", "la cosa es que", "o sea", "y es que", "y claro, se armó". Varía: no repitas el mismo dos veces.
+   - PROHIBIDO el lenguaje de periódico o de novela: manifestó, recurrió a, desembolsó, inmortalizó, cabe destacar, posteriormente, no obstante, asimismo, dejó constancia, en el marco de, bajo la lupa, galardón, pronunciamiento, contundente, cruzar el umbral, el ansiado descanso, el eco de los escenarios, sacudir el avispero, encender la mecha, la cruda realidad, salto descomunal. Ninguna metáfora rebuscada: si no lo dirías hablando, no lo escribas.
+   - PROHIBIDA la jerga de otro país que suena a extranjero: wey, güey, neta, chido, padrísimo, órale, chamo, parce, parcero, tío, flipar, vale, che, re + adjetivo.
+   - NUNCA uses muletillas de IA como "increíble", "impactante", "no vas a creer". Con cada guion recibes algunas expresiones del registro como referencia de TONO: son para calibrar cómo suena, no un menú del que copiar.
+   - La ortografía y las comas van bien puestas: la voz lee el texto y una coma mal puesta hace una pausa rara. Lo humano está en cómo se arman las frases, no en errores.
 6. DESARROLLO: El cuerpo debe revelar datos jugosos en el medio y prometer la peor parte al final, pero cumplir la promesa.
 7. FORMATO: UN BLOQUE DE TEXTO CORRIDO. Sin saltos de línea, sin etiquetas, sin negritas. Solo texto limpio con comas, puntos y signos de exclamación.
 8. ATRIBUIR LO QUE NO ESTÁ PROBADO. Todo lo que sea acusación, rumor o versión de una parte va atribuido y matizado: "según ella", "habría", "lo acusan de", "trascendió que". Solo se afirma en seco lo que el MATERIAL BASE da por hecho comprobado.
@@ -159,7 +166,7 @@ INSTRUCCIONES CRÍTICAS:
    Ejemplo: "miles de ojos morbosos acechaban a su pequeña" → "la exposición constante de su hija en las transmisiones llegó a su límite".
 
 PROHIBIDO:
-- Frases incompletas o cortadas.
+- Frases cortadas a la mitad que dejan un dato sin terminar (una pausa con puntos suspensivos que sigue en la frase siguiente sí vale).
 - Palabras inventadas o neologismos.
 - Explicar el contexto antes del clímax (arranca directo en la acción).
 - Párrafos separados (TODO en un solo párrafo).
@@ -845,7 +852,7 @@ REGLAS OBLIGATORIAS PARA LAS CITAS:
 function bloqueDeEvitar(guionEvitar) {
   return !guionEvitar ? '' : `
 
-=== GUION DEL CANAL HERMANO (NO es material: es lo que NO tenés que parecerte) ===
+=== GUION DEL CANAL HERMANO (NO es material: es lo que NO tienes que parecerte) ===
 ${guionEvitar}
 === FIN ===
 

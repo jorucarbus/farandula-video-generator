@@ -68,6 +68,13 @@ const SENSIBLE = [
     'violencia gráfica: decirlo sin el detalle'],
 ];
 
+// Voz conversada (2026-12-15): la dueña siente los guiones "acartonados". Lo que más los delata es el
+// lenguaje de periódico o de novela, y la jerga de otro país que suena a extranjero. Lista CERRADA:
+// solo lo inconfundible. Lo que va entre comillas no cuenta: una cita textual se respeta tal cual.
+const PRENSA = /(?<!\p{L})(manifest(?:ó|aron|ar|ando)|recurri(?:ó|eron)\s+a|desembols\p{L}*|inmortaliz\p{L}*|umbral|ansiad[oa]s?|cabe\s+(?:destacar|mencionar|resaltar)|posteriormente|no\s+obstante|asimismo|dej[óo]\s+constancia|en\s+el\s+marco\s+de|bajo\s+la\s+lupa|galard[oó]n\p{L}*|pronunciamiento|contundente|avispero|encendi[óo]\s+la\s+mecha|cruda\s+realidad|descomunal|vertiginos\p{L}*|el\s+eco\s+de\s+los\s+escenarios|trajín)(?!\p{L})/iu;
+const JERGA_AJENA = /(?<!\p{L})(wey|güey|guey|neta|chido|chida|padrísim[oa]s?|órale|chamo|chama|parce|parcero|parcera)(?!\p{L})/iu;
+const SIN_CITAS = (o) => o.replace(/«[^»]*»|"[^"]*"|“[^”]*”/g, ' ');
+
 const PARTIR = (guion) => (guion || '').trim().split(DIVIDIR_ORACIONES).filter(Boolean);
 
 // Nombres de menores que aparecen en el guion. "hija"/"hijo" solo cuentan si el guion deja claro
@@ -109,6 +116,9 @@ function detectar(guion) {
     for (const [patron, que] of SENSIBLE) {
       if (patron.test(o)) anotar(o, `vocabulario que las redes restringen (${que})`, 'redes');
     }
+    const fuera = SIN_CITAS(o), mp = fuera.match(PRENSA), mj = fuera.match(JERGA_AJENA);
+    if (mp) anotar(o, `lenguaje de periódico o de novela ("${mp[0]}"): dilo como se habla, con palabras de todos los días`, 'voz');
+    if (mj) anotar(o, `jerga de otro país ("${mj[0]}") que suena a extranjero: usa español neutro`, 'voz');
   }
   return [...porFrase.values()].map(p => ({ frase: p.frase, motivo: p.motivos.join('; '), tipo: p.tipo }));
 }
@@ -205,8 +215,11 @@ REGLAS:
    insultos discriminatorios, violencia gráfica): cuenta el MISMO hecho con términos sobrios y sin
    detalles gráficos ("perdió la vida", "agresión", "sustancias", "lo insultó"). No se oculta la
    noticia: se dice sin la palabra que las plataformas castigan.
-6. No agregues hechos nuevos. No cambies nombres de adultos. Conserva la puntuación expresiva.
-7. Responde ÚNICAMENTE un array JSON: [{"original": "<oración tal cual>", "nueva": "<reescrita>"}]
+6. Si el problema es lenguaje de periódico o de novela, o jerga de otro país: di lo MISMO como lo
+   contaría una persona en un audio de WhatsApp, con palabras simples de todos los días ("dijo" y
+   no "manifestó", "pagó" y no "desembolsó", "llegó a su casa" y no "cruzó el umbral"). Sin metáforas.
+7. No agregues hechos nuevos. No cambies nombres de adultos. Conserva la puntuación expresiva.
+8. Responde ÚNICAMENTE un array JSON: [{"original": "<oración tal cual>", "nueva": "<reescrita>"}]
    en el mismo orden. "original" es una copia exacta de lo que te di.`;
 
 async function reescribir(frases, cronica, guion = '') {

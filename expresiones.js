@@ -51,7 +51,7 @@ const CATALOGO = {
     'sus propias palabras lo delataron',
     'se contradijo solo',
     'dijo lo contrario hace nada',
-    'la versión no le cierra',
+    'la versión no convence',
     'los tiempos no le cuadran',
     'olvidó lo que había dicho antes',
   ],
@@ -76,7 +76,7 @@ const CATALOGO = {
     'prefirió no responder',
     'el silencio dijo más',
     'esquivó la pregunta',
-    'cambió de tema al toque',
+    'cambió de tema de una',
     'nadie del entorno quiso hablar',
   ],
   revelacion: [
@@ -211,7 +211,7 @@ function bloqueDeTono() {
   const muestra = sortear();
   return `Lenguaje de farándula real. Algunas expresiones del registro (para que agarres el TONO, `
     + `no para copiarlas — usa como mucho UNA, y si se te ocurre algo mejor en ese mismo registro, `
-    + `preferilo): ${muestra.map(f => `"${f}"`).join(', ')}.`;
+    + `prefiérelo): ${muestra.map(f => `"${f}"`).join(', ')}.`;
 }
 
 module.exports = {

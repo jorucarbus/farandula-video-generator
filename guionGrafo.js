@@ -71,7 +71,7 @@ const PROMPT_ELEGIR = `Rol: Director de contenido de un canal de farándula en T
 Te doy una NOTICIA y un CATÁLOGO de técnicas narrativas (extraídas de un curso de guion de cine,
 material de redacción y guías de retención de video corto), resumido: una línea por técnica.
 
-TAREA: elegí la mejor forma de ESTRUCTURAR esta noticia concreta en un video de poco más de un minuto, y
+TAREA: elige la mejor forma de ESTRUCTURAR esta noticia concreta en un video de poco más de un minuto, y
 armá UNA combinación de 2 a 4 técnicas del catálogo que la sostenga.
 
 REGLAS:
@@ -113,7 +113,7 @@ ${guionEvitar}
 === FIN ===
 
 REGLA EXTRA: no repitas su FORMA. Deducí por dónde abre, en qué orden revela y cómo cierra,
-escribilo en "evitada", y elegí una combinación cuya APERTURA venga de otro grupo del catálogo.
+escríbelo en "evitada", y elige una combinación cuya APERTURA venga de otro grupo del catálogo.
 No mires su contenido para decidir de qué habla este video: eso ya está decidido en la NOTICIA de
 arriba, que es distinta de la suya.`;
 
@@ -163,7 +163,7 @@ async function generarGuionGrafo(cronica, angle, angleContent = null, citas = []
 ${cronica}
 === FIN DEL MATERIAL BASE ===
 
-=== ESTRUCTURA NARRATIVA (esto NO es contenido; es CÓMO tenés que contar los hechos) ===
+=== ESTRUCTURA NARRATIVA (esto NO es contenido; es CÓMO tienes que contar los hechos) ===
 ${estructura.tecnica}
 === FIN DE LA ESTRUCTURA ===${largos.bloqueDeFormatoCorto(objetivo)}${instruccion.bloqueParaGuion(instruccionUsuario)}
 
