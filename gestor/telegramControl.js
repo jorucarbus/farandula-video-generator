@@ -49,7 +49,7 @@ const vivo = t => !['listo', 'descartado'].includes(t.estado);
 const ESPERA = { guion: 'el guion', carpetas: 'las carpetas', distribucion: 'el reparto', compilado: 'el guion del resumen (se aprueba en la PC)' };
 
 // accion(ruta, cuerpo) = POST al gestor; leer(ruta) = GET; canales() = fichas; ficha(nombre) = { titulo, descripcion, hashtags, canal }; renders = carpeta.
-function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, canales, ficha, renders, estadoArchivo, info = async () => null, log = () => {}, ahora = () => Date.now() }) {
+function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, canales, ficha, renders, estadoArchivo, archivar = null, info = async () => null, log = () => {}, ahora = () => Date.now() }) {
   let pedidos = new Map(); const visto = new Map();
   let desde = null, nombres = {}; try { const e = JSON.parse(fs.readFileSync(estadoArchivo, 'utf8')); ({ desde, nombres = {} } = e); pedidos = new Map(e.pedidos || []); } catch { /* primera vez */ } // nombres: canal de YouTube → cómo se llama su podcast
   const guardarEstado = () => { try { fs.writeFileSync(estadoArchivo, JSON.stringify({ desde, nombres, pedidos: [...pedidos] })); } catch { /* sin estado */ } };
@@ -74,13 +74,31 @@ function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, cana
   const cerrarPregunta = async (t, resultado) => { const c = t.tgc; delete t.tgc; guardar(); if (c && c.msg) await enviar('editMessageText', { message_id: c.msg, text: `📁 #${t.id} · ${resultado}` }).catch(() => {}); };
 
   // ---------------------------------------------------------------- video listo / fallo
+  // Con archivar(archivo): el MP4 va al canal de archivo de su marca y aquí solo llega el aviso con el link (este chat es
+  // para armar). Si el canal falla, el video llega aquí como antes.
+  const subiendo = new Set();
+  async function alCanal(n, f, pie, boton, msg) {
+    try {
+      const r = await archivar(n + '.mp4');
+      await enviar('editMessageText', { message_id: msg, text: corto(`${pie}\n📦 En el canal ${r.nombre}${r.link ? ': ' + r.link : ''}`, 4000), disable_web_page_preview: true, ...boton }).catch(() => {});
+    } catch (e) {
+      log('Telegram: no pude archivar ' + n + ' en su canal: ' + e.message);
+      await enviar('editMessageText', { message_id: msg, text: corto(`${pie}\n⚠️ No pude subirlo al canal de archivo (${corto(e.message, 150)}): te lo mando aquí.`, 4000), disable_web_page_preview: true, ...boton }).catch(() => {});
+      if (fs.existsSync(f) && fs.statSync(f).size < MAX_VIDEO) await enviar('sendVideo', { caption: corto(pie, 1024), supports_streaming: true, width: 1080, height: 1920, _archivo: { campo: 'video', ruta: f } }).catch(x => log('Telegram: no pude mandar el video ' + n + ': ' + x.message));
+    }
+  }
   async function entregar(t) {
     for (const n of t.nombres) {
       const f = path.join(renders, n + '.mp4'), x = ficha(n) || {}; let drive = null; try { drive = JSON.parse(fs.readFileSync(path.join(renders, n + '.drive.json'), 'utf8')).link; } catch { /* no se subió */ }
       const pie = `🎬 Listo · #${t.id} · ${x.canal || ''}\n${x.titulo || n}${drive ? '\n' + drive : '\n⚠️ No se subió a Drive'}`, boton = teclado([[{ text: '✔ Ya lo publiqué', callback_data: `v:${t.id}:${t.nombres.indexOf(n)}` }]]);
-      let ok = false;
-      if (fs.existsSync(f) && fs.statSync(f).size < MAX_VIDEO) try { await enviar('sendVideo', { caption: corto(pie, 1024), supports_streaming: true, width: 1080, height: 1920, ...boton, _archivo: { campo: 'video', ruta: f } }); ok = true; } catch (e) { log('Telegram: no pude mandar el video ' + n + ': ' + e.message); }
-      if (!ok) await decir(pie, boton);
+      if (archivar && fs.existsSync(f)) {
+        const m = await decir(pie + '\n📦 Subiendo al canal de archivo…', boton);
+        const p = alCanal(n, f, pie, boton, m.message_id); subiendo.add(p); p.finally(() => subiendo.delete(p));
+      } else {
+        let ok = false;
+        if (fs.existsSync(f) && fs.statSync(f).size < MAX_VIDEO) try { await enviar('sendVideo', { caption: corto(pie, 1024), supports_streaming: true, width: 1080, height: 1920, ...boton, _archivo: { campo: 'video', ruta: f } }); ok = true; } catch (e) { log('Telegram: no pude mandar el video ' + n + ': ' + e.message); }
+        if (!ok) await decir(pie, boton);
+      }
       const pegar = [x.titulo, x.descripcion, (x.hashtags || []).map(h => (/^#/.test(h) ? h : '#' + h)).join(' ')].filter(Boolean).join('\n\n'); if (pegar) await decir(pegar); // solo: se copia manteniendo apretado
     }
   }
@@ -219,7 +237,7 @@ function crearControl({ trabajos, guardar = () => {}, enviar, accion, leer, cana
     const env = await enviar('sendMessage', { ...(y && (y.enVivo || y.duracion >= MIN_PODCAST) ? preguntaTipo(k, p) : preguntaCanal(k, p)), ...contestar }); p.msg = env.message_id; guardarEstado(); return true; // guardado: un reinicio del gestor no inutiliza los botones
   }
   const comandos = () => enviar('setMyCommands', { commands: [{ command: 'estado', description: 'Qué se está haciendo y qué te espera' }, { command: 'cancelar', description: 'Cancelar un trabajo' }, { command: 'ayuda', description: 'Cómo pedir un video' }] }).catch(() => {});
-  return { revisar, alBoton, alMensaje, comandos };
+  return { revisar, alBoton, alMensaje, comandos, esperarArchivo: () => Promise.all([...subiendo]) };
 }
 
 module.exports = { crearControl, textoDe, leerPedido, buscarCarpetas, motivoDeFallo };

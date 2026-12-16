@@ -20,21 +20,26 @@ function candidatosRenders(DM) {
   const dir = path.join(DM, 'renders'), est = leerJ(path.join(dir, 'estado-publicacion.json')) || {}, reg = registro(DM), out = [];
   for (const [archivo, e] of Object.entries(est)) {
     if (!e || !e.publicado || !/\.mp4$/i.test(archivo)) continue;
-    const mp4 = path.join(dir, archivo);
-    if (!fs.existsSync(mp4)) continue;
-    const base = archivo.replace(/\.mp4$/i, ''), clave = 'render:' + archivo;
-    if (reg[clave] && reg[clave].borradoLocal) continue;
-    const g = leerJ(path.join(DM, 'noticias', base, 'guion.json')) || {}, drive = leerJ(path.join(dir, base + '.drive.json'));
-    const carpeta = CARPETAS[slug(g.canal)] ? slug(g.canal) : (drive && CARPETAS[slug(drive.carpeta)] ? slug(drive.carpeta) : null);
-    const extras = ['.portada.jpg', '.portada.png', '.drive.json', '.mp4.cita.json'].map(x => path.join(dir, base + x)).filter(f => fs.existsSync(f));
-    const guion = path.join(DM, 'noticias', base, 'guion.json');
-    out.push({ clave, tipo: 'render', ruta: mp4, carpeta, titulo: g.titulo || (drive && drive.nombreArchivo) || base, tam: fs.statSync(mp4).size,
-      motivoNo: carpeta ? null : 'sin canal en su ficha', publicado: e.fecha || null,
-      adjuntos: [guion, ...extras.filter(f => /\.portada\.jpg$/.test(f))].filter(f => fs.existsSync(f)),
-      borrables: [mp4, ...extras], papelera: drive ? [drive.driveId, drive.portadaId].filter(Boolean) : [],
-      meta: { linkPost: e.linkPost || '', driveLink: drive && drive.link || null, nombreDrive: drive && drive.nombreArchivo || null } });
+    const it = itemRender(DM, archivo, e, reg); if (it) out.push(it);
   }
   return out;
+}
+
+// Un render como pieza para el disco (sin exigir que esté publicado). null si no existe o ya se borró tras archivarlo.
+function itemRender(DM, archivo, e = {}, reg = registro(DM)) {
+  const dir = path.join(DM, 'renders'), mp4 = path.join(dir, archivo);
+  if (!fs.existsSync(mp4)) return null;
+  const base = archivo.replace(/\.mp4$/i, ''), clave = 'render:' + archivo;
+  if (reg[clave] && reg[clave].borradoLocal) return null;
+  const g = leerJ(path.join(DM, 'noticias', base, 'guion.json')) || {}, drive = leerJ(path.join(dir, base + '.drive.json'));
+  const carpeta = CARPETAS[slug(g.canal)] ? slug(g.canal) : (drive && CARPETAS[slug(drive.carpeta)] ? slug(drive.carpeta) : null);
+  const extras = ['.portada.jpg', '.portada.png', '.drive.json', '.mp4.cita.json'].map(x => path.join(dir, base + x)).filter(f => fs.existsSync(f));
+  const guion = path.join(DM, 'noticias', base, 'guion.json');
+  return { clave, tipo: 'render', ruta: mp4, carpeta, titulo: g.titulo || (drive && drive.nombreArchivo) || base, tam: fs.statSync(mp4).size,
+    motivoNo: carpeta ? null : 'sin canal en su ficha', publicado: e.fecha || null,
+    adjuntos: [guion, ...extras.filter(f => /\.portada\.jpg$/.test(f))].filter(f => fs.existsSync(f)),
+    borrables: [mp4, ...extras], papelera: drive ? [drive.driveId, drive.portadaId].filter(Boolean) : [],
+    meta: { linkPost: e.linkPost || '', driveLink: drive && drive.link || null, nombreDrive: drive && drive.nombreArchivo || null } };
 }
 
 // En vivos ya usados: carpeta con usado.json (lo pone el gestor o la etapa de noticias). Se borra el video y el audio; la
@@ -101,4 +106,19 @@ async function archivarUno(item, DM, { disco = pedirDisco, papelera = null, borr
   return r;
 }
 
-module.exports = { candidatos, candidatosRenders, candidatosEnVivos, archivarUno, salud, pedirDisco, registro, CARPETAS, POR_PAIS, DISCO_URL };
+// Al terminar el render: copia al canal de archivo de su marca SIN borrar nada (aún falta publicarlo). Misma clave que
+// el archivado tras publicar: entonces el disco responde «ya estaba» y solo se borra lo local. Devuelve el link al mensaje.
+async function archivarRender(DM, archivo, op = {}) {
+  const item = itemRender(DM, archivo);
+  if (!item) throw new Error('no encuentro el render ' + archivo);
+  if (!item.carpeta) throw new Error(item.motivoNo);
+  const r = await archivarUno(item, DM, { ...op, borrar: false });
+  let link = null;
+  try {
+    const v = ((await (op.disco || pedirDisco)('/api/videos?carpeta=' + item.carpeta)) || []).find(x => x.uid === r.uid), p = v && v.piezas && v.piezas[0];
+    if (p && p.canal && p.msg) link = `https://t.me/c/${String(p.canal).replace(/^-100/, '')}/${p.msg}`;
+  } catch { /* sin link: igual quedó archivado */ }
+  return { uid: r.uid, carpeta: item.carpeta, nombre: CARPETAS[item.carpeta], link };
+}
+
+module.exports = { candidatos, itemRender, archivarRender, candidatosRenders, candidatosEnVivos, archivarUno, salud, pedirDisco, registro, CARPETAS, POR_PAIS, DISCO_URL };

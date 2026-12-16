@@ -70,3 +70,14 @@ test('en vivo: borra video y audio, deja transcripción y citas', async () => {
   const d = path.dirname(item.ruta);
   assert.deepEqual(fs.readdirSync(d).sort(), ['citas.json', 'transcripcion.json', 'usado.json']);
 });
+
+test('archivarRender: al terminar copia al canal sin borrar nada (aunque no esté publicado) y da el link', async () => {
+  const DM = armar(), base = discoFalso(), disco = async (ruta, c) => ruta.startsWith('/api/videos') ? [{ uid: 'u1', piezas: [{ canal: -1001234567, msg: 42 }] }] : base.disco(ruta, c);
+  const R = path.join(DM, 'renders'); fs.writeFileSync(path.join(R, 'estado-publicacion.json'), '{}');
+  const r = await A.archivarRender(DM, 'a.mp4', { disco, dormir: async () => {} });
+  assert.deepEqual(r, { uid: 'u1', carpeta: 'lanaple', nombre: 'La Naple', link: 'https://t.me/c/1234567/42' });
+  assert.ok(fs.existsSync(path.join(R, 'a.mp4'))); assert.equal(A.registro(DM)['render:a.mp4'].borradoLocal, false);
+  await assert.rejects(A.archivarRender(DM, 'b.mp4', { disco }), /sin canal/);
+  fs.writeFileSync(path.join(R, 'estado-publicacion.json'), JSON.stringify({ 'a.mp4': { publicado: true } }));
+  assert.ok(A.candidatos(DM).some(x => x.clave === 'render:a.mp4')); // al publicarlo sigue pendiente de borrar
+});
