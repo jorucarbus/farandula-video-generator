@@ -5,7 +5,7 @@
 // Si el video ya tiene la cita (marca <video>.cita.json con el mismo tamaño) no hace nada.
 const fs = require('fs'), path = require('path'), { execFileSync, spawnSync } = require('child_process');
 const NC = require('../envivo/noticiaCita'), { tramo } = require('../envivo/recortar'), PC = require('../envivo/partesCita'), ENC = require('../envivo/encuadre'), ENF = require('../envivo/enfasis'), { palabrasDeGuion } = require('../edl/tiemposPalabras');
-const RAIZ = path.join(__dirname, '..');
+const RAIZ = path.join(__dirname, '..'), VG = require('../edl/varianteGemelo');
 const arg = n => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] : null; };
 const FFMPEG = process.env.FFMPEG_GRABAR || 'ffmpeg';
 
@@ -65,7 +65,7 @@ const tmp = path.join(RAIZ, 'data-motor', 'tmp', 'cita-' + process.pid); fs.mkdi
     }
     const suena = lufs(['-ss', String(desde), '-t', String(t.dura), '-i', p.grabacion]);
     console.log(`${p.tipo.toUpperCase()} ${cita.id}: ${t.dura.toFixed(1)} s (${(t.dura / PC.VELOCIDAD).toFixed(1)} s a ${PC.VELOCIDAD}×) del ${podcast ? 'podcast' : 'en vivo'}, entra a los ${p.tc.toFixed(2)} s de la narración${p.motivo ? ` (${p.motivo})` : ''}`);
-    clips.push({ tipo: p.tipo, grabacion: path.resolve(p.grabacion), tc: p.tc, desde, dura: t.dura, vel: PC.VELOCIDAD, ass, recorte, planos, acercamientos, subs, dim: dimV, ganancia: suena === null ? 0 : Math.max(-20, Math.min(20, nivel - suena)) });
+    clips.push({ tipo: p.tipo, grabacion: path.resolve(p.grabacion), tc: p.tc, desde, dura: t.dura, vel: VG.activa() ? Math.max(PC.VELOCIDAD, VG.VEL_CITA) : PC.VELOCIDAD, ...(VG.activa() ? { zoom: VG.filtroCita() } : {}), ass, recorte, planos, acercamientos, subs, dim: dimV, ganancia: suena === null ? 0 : Math.max(-20, Math.min(20, nivel - suena)) });
   }
   if (fin === null) fin = Number(ffprobe(video, 'format=duration', null));
   const E = NC.piezasEmpalme({ componer: (x, k) => (x.planos ? ENC.filtros(x, k) : null), narrado: path.resolve(video), clips, fin, fontsdir: path.relative(tmp, path.join(RAIZ, 'assets', 'fuentes')) });

@@ -335,7 +335,7 @@ function ventanaClip({ clip, ss = 0, marcas = [], cy = 0.63, ancho = 0.616, t0, 
       fpsClip = fps; WW = Math.round(w * ancho); HH = Math.round(WW * 16 / 9); nFrames = Math.ceil((t1 - t0) * fps);
       dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ventana-'));
       await new Promise((res, rej) => execFile(process.env.FFMPEG_BIN || require('ffmpeg-static'), ['-y', '-loglevel', 'error', '-ss', String(ss), '-t', String(t1 - t0 + 0.1), '-i', clip, '-an',
-        '-vf', `fps=${fps},scale=${WW}:${HH}:force_original_aspect_ratio=increase,crop=${WW}:${HH}`, '-q:v', '3', path.join(dir, 'f_%04d.jpg')], { timeout: 120000 }, e => (e ? rej(e) : res())));
+        '-vf', `fps=${fps},${require('../edl/varianteGemelo').activa() ? require('../edl/varianteGemelo').filtroToma(WW, HH, ci) : `scale=${WW}:${HH}:force_original_aspect_ratio=increase,crop=${WW}:${HH}`}`, '-q:v', '3', path.join(dir, 'f_%04d.jpg')], { timeout: 120000 }, e => (e ? rej(e) : res())));
     },
     async dibujar(ctx, { t, tAbs, w, h, u, estilo }) {
       const X = (w - WW) / 2, Y = h * cy - HH / 2, e = pop(t, 0.34), idx = Math.min(nFrames, Math.max(1, Math.floor(t * fpsClip) + 1));

@@ -315,6 +315,7 @@ ${citaPedido.instruccion}
   const porNombre = (nombre.match(/^(gestor-.+?)-[a-z0-9]+$/) || [])[1], baseExiste = porNombre && fs.existsSync(path.join(DM, 'noticias', porNombre, 'lectura.json'));
   const desdeEfectivo = desde || (leerJ(path.join(DM, 'noticias', nombre, 'render.json')) || {}).desde || (baseExiste ? porNombre : null);
   const hermanos = (() => { try { return fs.readdirSync(path.join(DM, 'noticias')).filter(d => d !== nombre && ((leerJ(path.join(DM, 'noticias', d, 'render.json')) || {}).desde === (desdeEfectivo || nombre) || d === desdeEfectivo || (!desdeEfectivo && d.startsWith(nombre + '-')))); } catch { return []; } })();
+  if (desdeEfectivo && process.env.GEMELO_VARIANTE !== '0') { process.env.GEMELO_VARIANTE = '1'; log('Gemelo: tomas en espejo y con otro acercamiento; la cita más rápida y más cerca (edl/varianteGemelo.js)'); }
   const excluirPortada = hermanos.map(d => (leerJ(path.join(DM, 'noticias', d, 'portada.json')) || {}).clipId).filter(Boolean);
   if (excluirPortada.length) log(`Portada: se evita la foto del video hermano (${excluirPortada.join(', ')})`);
   try { fs.writeFileSync(path.join(DM, 'noticias', nombre, 'render.json'), JSON.stringify({ carpeta, canal, ...(desdeEfectivo ? { desde: desdeEfectivo } : {}), actualizado: new Date().toISOString() }, null, 1)); } catch { /* opcional: sin esto el re-render detecta la carpeta solo */ }
