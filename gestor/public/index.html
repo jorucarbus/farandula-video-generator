@@ -482,7 +482,29 @@ function pintarFormulario(p) {
       });
     } catch (e) { msg.append(el('div', { className: 'msg' }, '⚠ ' + e.message)); }
   };
+  // Resumen de tema: los videos que ya subieron los creadores vigilados (Eddy, Dayane…) sobre un mismo chisme, como fuentes de UN video.
+  const rq = el('input', { type: 'text', placeholder: 'ej. Itatí López, Jay Lexis', style: 'flex:1;min-width:220px' });
+  const rdias = el('select', {}, ...[[1, 'último día'], [3, 'últimos 3 días'], [7, 'última semana'], [14, '2 semanas'], [30, 'último mes']].map(([v, tx]) => el('option', { value: v, textContent: tx, selected: v === 7 })));
+  const rlista = el('div', { style: 'max-height:340px;overflow:auto;margin-top:8px' }), rmsg = el('div', {});
+  const rbus = el('button', { className: 'b', textContent: '🔎 Buscar' }), rusar = el('button', { className: 'b p', textContent: 'Usar los marcados como fuentes', disabled: true });
+  let rItems = [];
+  rbus.onclick = async () => { rmsg.replaceChildren(); rlista.replaceChildren(); rusar.disabled = true;
+    try { await ocupado(rbus, 'Buscando…', async () => { rItems = await api('/api/vigia-historial?q=' + q(rq.value) + '&dias=' + rdias.value); }); rbus.disabled = false; rbus.classList.remove('activo'); rbus.textContent = '🔎 Buscar';
+      if (!rItems.length) return rmsg.append(el('div', { className: 'msg' }, 'No hay videos del vigía con esos nombres en ese tiempo.'));
+      rlista.append(el('div', { style: 'font-size:12px;color:var(--suave);margin-bottom:4px' }, `${rItems.length} video(s), del más viejo al más nuevo. Desmarca los que no son del tema.`),
+        ...rItems.map(x => el('label', { style: 'display:flex;flex-direction:row;gap:6px;align-items:flex-start;font-size:13px;margin:3px 0' }, el('input', { type: 'checkbox', checked: true, value: x.id }),
+          el('span', {}, el('b', {}, new Date(x.fecha).toLocaleString('es-EC', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · @' + x.cuenta), ' (' + Math.round(x.vistas / 1000) + ' mil vistas) ', x.chisme, ' ', el('a', { href: x.url, target: '_blank', rel: 'noreferrer', textContent: 'ver' })))));
+      rusar.disabled = false;
+    } catch (e) { rmsg.append(el('div', { className: 'msg' }, '⚠ ' + e.message)); } };
+  rusar.onclick = async () => { rmsg.replaceChildren();
+    try { const ids = [...rlista.querySelectorAll('input:checked')].map(i => i.value), r = await api('/api/vigia-fuentes', { q: rq.value, dias: rdias.value, ids });
+      fuentes.value = r.fuentes; if (!instr.value.trim()) instr.value = r.instruccion; rmsg.append(el('div', { className: 'msg' }, `✔ ${r.n} video(s) pasados como fuentes (cronología + transcripción de los más vistos). Revisa las indicaciones y pulsa Crear video.`));
+    } catch (e) { rmsg.append(el('div', { className: 'msg' }, '⚠ ' + e.message)); } };
+  const resumen = el('details', { style: 'margin-bottom:10px' }, el('summary', { style: 'cursor:pointer;font-weight:600' }, '📚 Resumen de tema: juntar lo que ya contaron en TikTok'),
+    el('div', { style: 'font-size:12px;color:var(--suave);margin:6px 0' }, 'Busca en los videos del vigía (Eddy Nieblas, Dayane Chrissel…) los que hablan de las mismas personas y arma UN video con todo, en orden. Sigue el flujo de siempre: comentarios de YouTube, tomas de las cuentas oficiales y aprobación del guion.'),
+    el('div', { className: 'fila' }, rq, rdias, rbus), rlista, el('div', { className: 'fila', style: 'margin-top:6px' }, rusar), rmsg);
   p.caja.replaceChildren(el('div', { className: 'panel', style: 'max-width:720px' }, el('h3', { style: 'margin-top:0' }, 'Crear video desde una noticia'),
+    resumen,
     el('div', { className: 'fila' }, el('label', { style: 'flex:1;min-width:280px' }, 'Fuentes de la noticia (links, uno por línea, y/o texto pegado)', fuentes)),
     el('div', { className: 'fila' }, el('label', { style: 'flex:1;min-width:280px' }, 'Indicaciones (opcional)', instr)),
     chk(web, ' buscar contexto en internet', 'solo lo corroborado entra, como contexto opcional'),

@@ -295,6 +295,9 @@ app.post('/api/crear-video', async (req, res) => {
     ok(res, { id: t.id, creado: t.creado, salidas: v.nombres.map(n => `${n}.mp4`), nombres: v.nombres });
   } catch (e) { mal(res, e); }
 });
+// Resumen de tema: buscar en el historial del vigía (videos de @soyeddynieblas, @dayanechrissel… ya transcritos) y pasarlos como fuentes.
+app.get('/api/vigia-historial', (req, res) => { try { ok(res, require('../edl/historialVigia').buscar(G.DM, { q: req.query.q, dias: req.query.dias }).map(({ texto, ...x }) => x)); } catch (e) { mal(res, e); } });
+app.post('/api/vigia-fuentes', (req, res) => { try { const H = require('../edl/historialVigia'), ids = new Set(req.body.ids || []); const items = H.buscar(G.DM, { q: req.body.q, dias: req.body.dias }).filter(x => ids.has(x.id)); if (!items.length) throw new Error('marca al menos un video'); ok(res, { fuentes: H.aFuentes(items), instruccion: H.INSTRUCCION, n: items.length }); } catch (e) { mal(res, e); } });
 // Fases de un video: guion (se detiene a que lo apruebes) → carpetas → distribución → voz, render y subida. Cada aprobación se puede desmarcar: sin ellas corre de corrido.
 function armarVideo({ nombre, fPedido, canalesDe, carpeta, gemelo, revG, revC }) {
   const nombres = canalesDe.map((c, i) => (i === 0 ? nombre : `${nombre}-${c.clave}`));
