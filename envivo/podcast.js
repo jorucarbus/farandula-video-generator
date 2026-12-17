@@ -8,6 +8,8 @@ const { execFile } = require('child_process');
 const { detenerArbol } = require('./grabar');
 
 const YTDLP = process.env.YTDLP_BIN || 'yt-dlp';
+// Sesión de YouTube del Firefox de la superapp: sin ella YouTube a veces pide «confirma que no eres un bot».
+const SESION = url => require('../edl/sesionYoutube').args(url);
 const FFMPEG = process.env.FFMPEG_GRABAR || 'ffmpeg';
 const IDIOMA = ['--extractor-args', 'youtube:lang=es']; // sin esto YouTube devuelve los títulos traducidos al inglés
 const FORMATO = 'bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b'; // el video final mide 1080 de ancho: 4K solo ocupa disco
@@ -48,7 +50,7 @@ function leerLineas(texto) {
 // Últimos episodios de la pestaña /videos, sin descargar nada.
 async function listarEpisodios(url, { n = 30, bin = YTDLP } = {}) {
   const c = urlCanal(url); if (!c) throw new Error('pon el link del canal de YouTube (https://www.youtube.com/@canal)');
-  const j = JSON.parse(await correr(bin, ['-J', '--flat-playlist', '--playlist-end', String(n), '--no-warnings', ...IDIOMA, '--extractor-args', 'youtubetab:approximate_date', c + '/videos'], { timeout: 120000 }));
+  const j = JSON.parse(await correr(bin, ['-J', '--flat-playlist', '--playlist-end', String(n), '--no-warnings', ...IDIOMA, '--extractor-args', 'youtubetab:approximate_date', ...SESION(c), c + '/videos'], { timeout: 120000 }));
   return (j.entries || []).filter(e => e && e.id).map(e => ({ id: e.id, titulo: e.title || '', duracion: e.duration || null, estado: e.live_status || null,
     fecha: e.timestamp ? new Date(e.timestamp * 1000).toISOString().slice(0, 10) : null })); // fecha aproximada
 }
@@ -58,7 +60,7 @@ const publicado = estado => !['is_upcoming', 'is_live', 'post_live'].includes(es
 
 async function bajarAudio(url, dir, { bin = YTDLP, ffmpeg = FFMPEG } = {}) {
   const wav = path.join(dir, 'audio.wav'); if (fs.existsSync(wav) && fs.statSync(wav).size > 1000) return wav;
-  await correr(bin, ['--no-playlist', '--no-progress', ...IDIOMA, '-f', 'ba/b', '-o', path.join(dir, 'fuente-audio.%(ext)s'), url]);
+  await correr(bin, ['--no-playlist', '--no-progress', ...IDIOMA, '-f', 'ba/b', '-o', path.join(dir, 'fuente-audio.%(ext)s'), ...SESION(url), url]);
   const f = fs.readdirSync(dir).find(x => /^fuente-audio\./.test(x) && !/\.(part|ytdl)$/.test(x)); if (!f) throw new Error('yt-dlp no dejó el audio');
   const tmp = path.join(dir, 'audio.tmp.wav'); // se renombra al final: un corte a mitad no deja un audio incompleto que parezca bueno
   await correr(ffmpeg, ['-y', '-v', 'error', '-i', path.join(dir, f), '-vn', '-af', 'aresample=async=1:first_pts=0', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', tmp]);
@@ -67,7 +69,7 @@ async function bajarAudio(url, dir, { bin = YTDLP, ffmpeg = FFMPEG } = {}) {
 }
 
 const argsTramo = (url, base, a, b) => ['--no-playlist', '--no-progress', '--force-overwrites', ...IDIOMA, '-f', FORMATO_TRAMO, '--merge-output-format', 'mkv',
-  '--download-sections', `*${a.toFixed(2)}-${b.toFixed(2)}`, '-o', `${base}.%(ext)s`, url];
+  '--download-sections', `*${a.toFixed(2)}-${b.toFixed(2)}`, '-o', `${base}.%(ext)s`, ...SESION(url), url];
 
 // Muestras mono a HZ. first_pts=0 conserva el hueco si el audio del tramo empieza después que su video.
 async function muestras(archivo, { desde = null, dura = null, ffmpeg = FFMPEG } = {}) {
