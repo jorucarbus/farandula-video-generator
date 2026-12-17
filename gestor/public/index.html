@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Superapp de videos</title>
+<meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#17171a" media="(prefers-color-scheme: dark)">
 <style>
   :root { --fondo:#f4f1ea; --panel:#fff; --texto:#1b1b1b; --suave:#6b665c; --borde:#dcd6c9; --acento:#0e8a5f; --rojo:#e5173f; --amarillo:#c98a00; }
   @media (prefers-color-scheme: dark) { :root { --fondo:#17171a; --panel:#222226; --texto:#f1efe9; --suave:#a6a299; --borde:#37373d; --acento:#34c58f; --rojo:#ff5470; --amarillo:#f0b429; } }
@@ -100,6 +101,15 @@
     main { padding:10px; }
     .cita { grid-template-columns:1fr !important; }
   }
+  /* Reglas de interfaz (Web Interface Guidelines de Vercel, 2026-12-17) */
+  :root { color-scheme: light dark; }
+  button, summary, select, input, textarea, a { touch-action:manipulation; }
+  :where(button, summary, select, input, textarea, a):focus-visible { outline:3px solid var(--area); outline-offset:2px; }
+  .chip, .etapa, .cita-id { font-variant-numeric:tabular-nums; }
+  .cita, .msg, .trabajo { overflow-wrap:anywhere; min-width:0; }
+  .cab-bloque, h3, h4 { text-wrap:balance; }
+  dialog { overscroll-behavior:contain; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } }
   .panel-trabajo { border-left:5px solid var(--e, var(--area)) !important; }
 </style>
 </head>
@@ -470,7 +480,7 @@ function pintarTabs() {
     const j = p.jobId ? trabajosCache.find(t => t.id === p.jobId) : null, icono = !j ? '✎' : ({ listo: '✔', falló: '✖', interrumpido: '⏸', corriendo: '⏳', 'por aprobar': '✋', descartado: '—' }[j.estado] || '⏳');
     c.append(el('span', { style: 'display:inline-flex;align-items:center;gap:2px' },
       el('button', { className: 'b tab-job' + (j ? ' est-' + j.estado.replace(/ /g, '-') : '') + (cActiva === p.k ? ' p' : '') + (j && j.estado === 'por aprobar' ? ' aviso' : ''), textContent: `${icono} ${p.titulo.slice(0, 28)}`, title: p.titulo, onclick: () => cElegir(p.k) }),
-      el('button', { className: 'b', textContent: '×', title: 'Cerrar esta pestaña', style: 'padding:7px 8px', onclick: () => cCerrar(p) })));
+      el('button', { className: 'b', textContent: '×', title: 'Cerrar esta pestaña', ariaLabel: 'Cerrar esta pestaña', style: 'padding:7px 8px', onclick: () => cCerrar(p) })));
   }
   c.append(el('span', { className: 'sep' }), el('button', { className: 'b', textContent: '＋ Nuevo video', title: 'Empieza otro video en una pestaña nueva; el actual sigue avanzando', onclick: () => cNueva() }),
     el('button', { className: 'b', textContent: '＋ Compilado YouTube', title: 'Junta varias noticias ya hechas en un video horizontal 16:9 para YouTube, con su miniatura', onclick: () => cNueva(null, 'Compilado YouTube', null, 'compilado') }),
