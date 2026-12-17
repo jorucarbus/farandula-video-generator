@@ -52,13 +52,14 @@ if (require.main === module) (async () => {
   if (!(fs.existsSync(fVoz) && fs.existsSync(fPal)) || bandera('--rehacer-voz')) {
     require('../edl/horas').horasEnGuion(g); // "a las 07:00" → "a las siete de la mañana"
     log(`Voz: ${g.script.length} caracteres (se cobra una vez)…`);
-    const el = require('../elevenlabs'), { pago: a, local } = await require('../vozLocal').conRespaldo(() => el.generarAudioConTiempos(g.script, require('../ajustes').obtener().modeloVoz), g.script, fVoz);
-    if (local) fs.writeFileSync(fPal, JSON.stringify(local, null, 1));
+    const PR = require('../edl/pronunciacion').preparar(g.script); // nombres como se dicen; las palabras vuelven escritas
+    const el = require('../elevenlabs'), { pago: a, local } = await require('../vozLocal').conRespaldo(() => el.generarAudioConTiempos(PR.dicho, require('../ajustes').obtener().modeloVoz), PR.dicho, fVoz);
+    if (local) fs.writeFileSync(fPal, JSON.stringify({ ...local, palabras: PR.devolver(local.palabras) }, null, 1));
     else {
       fs.copyFileSync(a.audioPath, fVoz);
     const ch = a.caracteres, st = a.inicios, fi = a.fines || st.slice(1).concat([st[st.length - 1] + 0.3]), pal = []; let ini = -1;
     for (let i = 0; i <= ch.length; i++) { const esp = i === ch.length || /\s/.test(ch[i]); if (!esp && ini < 0) ini = i; if (esp && ini >= 0) { pal.push({ w: ch.slice(ini, i).join(''), s: +st[ini].toFixed(3), e: +fi[i - 1].toFixed(3) }); ini = -1; } }
-    fs.writeFileSync(fPal, JSON.stringify({ duracion: await require('../video').obtenerDuracion(fVoz), modelo: a.modelo, palabras: pal }, null, 1));
+    fs.writeFileSync(fPal, JSON.stringify({ duracion: await require('../video').obtenerDuracion(fVoz), modelo: a.modelo, palabras: PR.devolver(pal) }, null, 1));
     }
   } else log('Voz ya generada; se reutiliza');
   const W = leerJ(fPal), palabras = W.palabras.map(p => ({ palabra: p.w, t0: p.s, t1: p.e })), durVoz = W.duracion, dur = durVoz + 1.0;
