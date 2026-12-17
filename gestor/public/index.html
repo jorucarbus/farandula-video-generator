@@ -49,6 +49,58 @@
   .etapa { padding:3px 10px; border-radius:99px; font-size:12px; border:1px solid var(--borde); color:var(--suave); }
   .etapa.hecho { color:var(--acento); border-color:var(--acento); } .etapa.activo { background:var(--amarillo); color:#fff; border-color:var(--amarillo); animation:pulso 1.3s ease-in-out infinite; } .etapa.fallo { background:var(--rojo); color:#fff; border-color:var(--rojo); }
   label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--suave); }
+
+  /* ---- Colores por área (2026-12-17): cada parte de la superapp se reconoce por su color ---- */
+  :root { --c-producir:#2563eb; --c-vivo:#e11d48; --c-pod:#7c3aed; --c-fuentes:#0891b2; --c-material:#d97706; --c-ajustes:#64748b; --area:var(--c-producir); }
+  @media (prefers-color-scheme: dark) { :root { --c-producir:#60a5fa; --c-vivo:#fb7185; --c-pod:#a78bfa; --c-fuentes:#22d3ee; --c-material:#fbbf24; --c-ajustes:#94a3b8; } }
+  body[data-area=producir] { --area:var(--c-producir); } body[data-area=fuentes] { --area:var(--c-fuentes); } body[data-area=material] { --area:var(--c-material); } body[data-area=ajustes] { --area:var(--c-ajustes); }
+  header { border-bottom:3px solid var(--area); }
+  nav { display:flex; flex-wrap:wrap; gap:2px 10px; align-items:center; }
+  nav .grupo { display:inline-flex; align-items:center; gap:1px; padding:2px 4px 2px 8px; border-radius:10px; background:color-mix(in srgb, var(--g) 7%, transparent); }
+  nav .grupo > small { font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--g); margin-right:2px; }
+  nav button { padding:6px 10px; }
+  nav button.on { background:var(--g); color:#fff; }
+  main h3 { color:var(--area); }
+  main .panel { border-top:3px solid color-mix(in srgb, var(--area) 55%, var(--borde)); }
+  /* Ayudas: el texto largo de cada pestaña queda plegado en «Cómo funciona» */
+  details.ayuda { margin:0 0 12px; border-left:4px solid var(--area); background:color-mix(in srgb, var(--area) 6%, var(--panel)); border-radius:8px; padding:6px 12px; }
+  details.ayuda > summary { cursor:pointer; color:var(--area); font-weight:600; font-size:13px; }
+  details.ayuda > .msg { border:0; background:none; padding:6px 0 2px; margin:0; }
+  .msg { border-left:4px solid color-mix(in srgb, var(--area) 45%, var(--borde)); }
+  /* Bloques con color propio (En vivos / Podcasts / Fichas / Citas) */
+  .bloque { --b:var(--area); border-top:4px solid var(--b) !important; margin:14px 0 !important; padding:12px 14px !important; }
+  .bloque.vivo { --b:var(--c-vivo); } .bloque.pod { --b:var(--c-pod); } .bloque.ficha { --b:var(--c-fuentes); } .bloque.citas { --b:var(--c-producir); }
+  .cab-bloque { display:flex; align-items:center; gap:8px; margin:0 0 10px; font-size:16px; font-weight:700; color:var(--b); }
+  .cab-bloque small { font-size:12px; font-weight:400; color:var(--suave); }
+  .bloque > summary.cab-bloque { cursor:pointer; margin:0; }
+  .bloque[open] > summary.cab-bloque { margin-bottom:10px; }
+  .bloque h4 { margin:14px 0 6px; padding-top:10px; border-top:1px dashed var(--borde); color:var(--b); }
+  /* Cada episodio: borde lateral por tipo; cada cita, una tarjeta */
+  details.ep { border-top-width:1px !important; border-left:6px solid var(--t) !important; --t:var(--c-vivo); }
+  details.ep.pod { --t:var(--c-pod); }
+  details.ep > summary { font-size:15px; padding:2px 0; }
+  details.ep[open] > summary { padding-bottom:8px; margin-bottom:6px; border-bottom:1px solid var(--borde); }
+  .chip.tipo-vivo { background:var(--c-vivo); } .chip.tipo-pod { background:var(--c-pod); }
+  .cita { background:color-mix(in srgb, var(--t) 5%, var(--panel)); border:1px solid color-mix(in srgb, var(--t) 22%, var(--borde)); border-radius:10px; padding:10px !important; margin:10px 0; }
+  .cita .cita-id { background:var(--t); color:#fff; padding:1px 8px; border-radius:6px; font-size:12px; }
+  .cita .tema { font-weight:600; }
+  .cita button.p { margin-top:8px; padding:8px 18px; font-weight:600; }
+  /* Crear video: pestañas de cada video con el color de su estado */
+  #cTabs .tab-job { border-left:5px solid var(--e, var(--borde)); }
+  #cTabs .est-listo { --e:var(--acento); } #cTabs .est-falló { --e:var(--rojo); } #cTabs .est-por-aprobar { --e:var(--amarillo); } #cTabs .est-corriendo { --e:var(--c-producir); } #cTabs .est-en-cola { --e:var(--c-ajustes); }
+  #cTabs .sep { width:1px; align-self:stretch; background:var(--borde); margin:0 6px; }
+  textarea { font:inherit; padding:7px 11px; border-radius:8px; border:1px solid var(--borde); background:var(--panel); color:var(--texto); }
+  .trabajo pre { max-height:120px; }
+  @media (max-width:700px) {
+    header { position:static; padding:8px 10px; }
+    header h1 { font-size:15px; width:100%; margin:0 0 4px; }
+    nav { flex-wrap:nowrap; overflow-x:auto; width:100%; padding-bottom:4px; scrollbar-width:thin; }
+    nav .grupo { flex:none; }
+    nav button { white-space:nowrap; padding:5px 8px; font-size:13px; }
+    main { padding:10px; }
+    .cita { grid-template-columns:1fr !important; }
+  }
+  .panel-trabajo { border-left:5px solid var(--e, var(--area)) !important; }
 </style>
 </head>
 <body>
@@ -114,8 +166,8 @@
   </section>
   <section id="t-envivos" class="oculto">
     <div class="msg">Citas sacadas de en vivos grabados y de podcasts ya publicados. «Hacer noticia» arma el video alrededor de la cita: abre con lo más fuerte (<b>audio original</b>), el narrador explica, entra otro clip de contexto, el narrador sigue y cierra con la parte fuerte completa. Va al canal del país y a su gemelo; el guion se aprueba como siempre (aquí o en Telegram). Al aprobar, el guion muestra <b>[GANCHO]</b>, <b>[CONTEXTO]</b> y <b>[REMATE]</b> con lo que dice cada clip: si mueves una marca, entra donde la dejes; si borras [CONTEXTO], sale sin él. Si no hay un gancho que respete el sentido, va una sola <b>[CITA]</b>.</div>
-    <div class="panel" style="padding:10px;margin:8px 0">
-      <h3 style="margin-top:0">Agenda <span id="agDespierta" class="chip gris"></span></h3>
+    <div class="panel bloque vivo">
+      <div class="cab-bloque">🔴 En vivos: vigilar y grabar <span id="agDespierta" class="chip gris"></span></div>
       <div class="fila" style="flex-wrap:wrap;gap:6px"><input id="agUrl" type="text" placeholder="Link del canal de YouTube (https://www.youtube.com/@canal) o de un en vivo" style="flex:1;min-width:300px"><input id="agNombre" type="text" placeholder="Nombre (quién habla)" style="width:170px"><select id="agPais"><option value="ecuador">Ecuador</option><option value="mexico">México</option></select></div>
       <div class="fila" style="flex-wrap:wrap;gap:6px;margin-top:6px"><button class="b p" id="agVigilar" title="Revisa cada 4 min si empezó un directo y lo graba solo">Vigilar canal</button><button class="b" id="agGrabar">Grabar ahora</button><span style="width:16px"></span><input id="agHora" type="datetime-local"><button class="b" id="agProgramar" title="Desde 5 min antes hasta 90 min después revisa si empezó">Programar a esta hora</button><button class="b" id="agRevisar">Revisar ya</button></div>
       <h4>Buscar un momento pasado</h4>
@@ -123,8 +175,8 @@
       <div class="fila" style="flex-wrap:wrap;gap:6px"><input id="moHora" type="datetime-local"><select id="moZona"><option value="mexico">hora de México</option><option value="ecuador">hora de Ecuador</option></select><input id="moMin" type="number" min="1" max="720" value="15" style="width:70px"> min <input id="moTema" type="text" maxlength="200" placeholder="Tema (opcional): pelea entre…" style="flex:1;min-width:220px"><button class="b p" id="moTraer" title="Usa el link, el nombre y el país de arriba">Buscar momento</button></div>
       <div id="agGrab"></div><div id="agCanales"></div><div id="agProg"></div>
     </div>
-    <details class="panel" style="padding:10px;margin:8px 0">
-      <summary style="cursor:pointer"><b>Analizar podcast</b></summary>
+    <details class="panel bloque pod">
+      <summary class="cab-bloque">🎙 Analizar podcast <small>episodios ya publicados en YouTube</small></summary>
       <div class="msg">Episodios ya publicados en YouTube. Se analizan de a uno y no ocupan los cupos de los directos. Varios links: uno por línea, con su invitado así: <code>link | invitado</code>.</div>
       <textarea id="pdLinks" rows="3" placeholder="https://www.youtube.com/watch?v=…" style="width:100%;box-sizing:border-box"></textarea>
       <div class="fila" style="flex-wrap:wrap;gap:6px;margin-top:6px"><input id="pdNombre" type="text" placeholder="Nombre del podcast" style="width:200px"><input id="pdInvitado" type="text" placeholder="Invitado (opcional)" style="width:200px"><input id="pdConductores" type="text" placeholder="Conductores, separados por coma" title="Se recuerdan para los próximos episodios de este podcast" style="width:230px"><select id="pdPais"><option value="ecuador">Ecuador</option><option value="mexico">México</option></select><button class="b p" id="pdAnalizar">Analizar</button></div>
@@ -192,13 +244,20 @@ let estado = { resumen: null, actual: null, clips: [], sel: new Set(), filtro: '
 
 function pestana(id) {
   for (const [k] of PESTANAS) $('#t-' + k).classList.toggle('oculto', k !== id);
-  [...$('#nav').children].forEach((b, i) => b.classList.toggle('on', PESTANAS[i][0] === id));
+  document.querySelectorAll('#nav button[data-k]').forEach(b => { b.classList.toggle('on', b.dataset.k === id); if (b.dataset.k === id && innerWidth < 700) b.scrollIntoView({ inline: 'center', block: 'nearest' }); }); document.body.dataset.area = areaDe(id);
   guardar('pestana', id);
   if (id === 'descargar' && $('#iframeSel') && !$('#iframeSel').src) $('#iframeSel').src = 'http://127.0.0.1:8765';
   if (id === 'redes') pintarRedes();
   if (id === 'videos') cargarVideos(); if (id === 'papelera') cargarPapelera(); if (id === 'trabajos') cargarTrabajos(); if (id === 'caras') cargarCaras(); if (id === 'artistas') cargarArtistas(); if (id === 'plantillas') cargarPlantillas(); if (id === 'archivo') cargarArchivo(); if (id === 'envivos') { cargarEnVivos(), cargarRealitys(); cargarAgenda(); } if (id === 'costos') cargarCostos(); if (id === 'cronologia') cargarCronologia();
 }
-PESTANAS.forEach(([k, n]) => $('#nav').append(el('button', { textContent: n, onclick: () => pestana(k) })));
+// Menú por áreas, cada una con su color (el orden de PESTANAS se mantiene para lo guardado)
+const GRUPOS = [['producir', 'Producir', ['crear', 'trabajos', 'videos']], ['fuentes', 'Fuentes', ['envivos', 'cronologia', 'descargar', 'artistas']], ['material', 'Material', ['biblioteca', 'caras', 'plantillas', 'archivo', 'papelera']], ['ajustes', 'Ajustes', ['redes', 'costos']]];
+const botonPestana = (k, n) => { const b = el('button', { textContent: n, onclick: () => pestana(k) }); b.dataset.k = k; return b; };
+const areaDe = id => (GRUPOS.find(g => g[2].includes(id)) || GRUPOS[0])[0];
+for (const [g, nombre, ids] of GRUPOS) $('#nav').append(el('span', { className: 'grupo', style: `--g:var(--c-${g})` }, el('small', {}, nombre), ...ids.filter(k => PESTANAS.some(p => p[0] === k)).map(k => botonPestana(k, PESTANAS.find(p => p[0] === k)[1]))));
+for (const [k, n] of PESTANAS) if (!GRUPOS.some(g => g[2].includes(k))) $('#nav').append(botonPestana(k, n));
+// Ayuda larga al inicio de cada pestaña: plegada en «Cómo funciona» para que se vea primero lo que se usa
+for (const sec of document.querySelectorAll('main > section')) { const m = sec.firstElementChild; if (m && m.classList.contains('msg') && m.textContent.length > 140) { const d = el('details', { className: 'ayuda' }, el('summary', {}, 'ⓘ Cómo funciona esta pestaña')); m.replaceWith(d); d.append(m); } }
 
 // ---------------------------------------------------------------- biblioteca
 async function cargarResumen() {
@@ -410,10 +469,10 @@ function pintarTabs() {
   for (const p of cPestanas) {
     const j = p.jobId ? trabajosCache.find(t => t.id === p.jobId) : null, icono = !j ? '✎' : ({ listo: '✔', falló: '✖', interrumpido: '⏸', corriendo: '⏳', 'por aprobar': '✋', descartado: '—' }[j.estado] || '⏳');
     c.append(el('span', { style: 'display:inline-flex;align-items:center;gap:2px' },
-      el('button', { className: 'b' + (cActiva === p.k ? ' p' : '') + (j && j.estado === 'por aprobar' ? ' aviso' : ''), textContent: `${icono} ${p.titulo.slice(0, 28)}`, title: p.titulo, onclick: () => cElegir(p.k) }),
+      el('button', { className: 'b tab-job' + (j ? ' est-' + j.estado.replace(/ /g, '-') : '') + (cActiva === p.k ? ' p' : '') + (j && j.estado === 'por aprobar' ? ' aviso' : ''), textContent: `${icono} ${p.titulo.slice(0, 28)}`, title: p.titulo, onclick: () => cElegir(p.k) }),
       el('button', { className: 'b', textContent: '×', title: 'Cerrar esta pestaña', style: 'padding:7px 8px', onclick: () => cCerrar(p) })));
   }
-  c.append(el('button', { className: 'b', textContent: '＋ Nuevo video', title: 'Empieza otro video en una pestaña nueva; el actual sigue avanzando', onclick: () => cNueva() }),
+  c.append(el('span', { className: 'sep' }), el('button', { className: 'b', textContent: '＋ Nuevo video', title: 'Empieza otro video en una pestaña nueva; el actual sigue avanzando', onclick: () => cNueva() }),
     el('button', { className: 'b', textContent: '＋ Compilado YouTube', title: 'Junta varias noticias ya hechas en un video horizontal 16:9 para YouTube, con su miniatura', onclick: () => cNueva(null, 'Compilado YouTube', null, 'compilado') }),
     el('button', { className: 'b', textContent: '🧹 Limpiar terminados', title: 'Cierra las pestañas de los videos listos o descartados (siguen en Videos listos y en Trabajos)', onclick: cLimpiar }));
 }
@@ -529,7 +588,8 @@ function pintarProgreso(p) {
   if (!j) { p.caja.replaceChildren(el('div', { className: 'msg' }, `No encuentro el trabajo #${p.jobId} (el servidor se reinició). Mira Videos listos o cierra esta pestaña.`)); return; }
   let cuerpo = p.cuerpo; const primera = !cuerpo;
   if (primera) { cuerpo = p.cuerpo = { cab: el('div', {}), etapas: el('div', { className: 'fila', style: 'gap:6px' }), paso: el('div', { style: 'color:var(--suave);font-size:12px;margin:2px 0 8px' }), mandos: el('div', {}), aprobar: el('div', {}), fin: el('div', {}), log: el('pre', {}) };
-    p.caja.replaceChildren(el('div', { className: 'panel', style: 'max-width:980px' }, cuerpo.cab, cuerpo.etapas, cuerpo.paso, cuerpo.mandos, cuerpo.aprobar, cuerpo.fin, el('details', { style: 'margin-top:8px' }, el('summary', { style: 'cursor:pointer;color:var(--suave)' }, 'Ver el registro'), cuerpo.log))); }
+    p.caja.replaceChildren(p.panelT = el('div', { className: 'panel panel-trabajo', style: 'max-width:980px' }, cuerpo.cab, cuerpo.etapas, cuerpo.paso, cuerpo.mandos, cuerpo.aprobar, cuerpo.fin, el('details', { style: 'margin-top:8px' }, el('summary', { style: 'cursor:pointer;color:var(--suave)' }, 'Ver el registro'), cuerpo.log))); }
+  if (p.panelT) p.panelT.style.setProperty('--e', { listo: 'var(--acento)', 'falló': 'var(--rojo)', 'por aprobar': 'var(--amarillo)', corriendo: 'var(--c-producir)' }[j.estado] || 'var(--c-ajustes)');
   cuerpo.cab.replaceChildren(el('strong', {}, `#${j.id} ${j.titulo} `), el('span', { className: 'chip ' + (SUBE[j.estado] || 'gris') }, j.estado));
   cuerpo.etapas.replaceChildren(...etapasDe(j).flatMap((e, i, a) => [el('span', { className: 'etapa ' + e.est }, (e.est === 'hecho' ? '✔ ' : e.est === 'activo' && !e.txt.startsWith('✋') ? '⏳ ' : e.est === 'fallo' ? '✖ ' : '') + e.txt), i < a.length - 1 ? el('span', { style: 'color:var(--suave)' }, '›') : '']));
   cuerpo.paso.textContent = j.estado === 'corriendo' ? '▶ ' + (j.paso || 'trabajando…') : (j.estado === 'en cola' ? 'En cola: espera a que termine el trabajo que está corriendo.' : (j.estado === 'por aprobar' ? 'Detenido: esperando tu aprobación. No se gasta voz ni render hasta que aprobes.' : ''));
@@ -845,7 +905,7 @@ async function actualizarCrear() {
   for (const p of cPestanas) if (p.jobId) pintarProgreso(p);
   pintarTabs();
   const espera = cPestanas.some(p => { const j = trabajosCache.find(t => t.id === p.jobId); return j && j.estado === 'por aprobar'; });
-  const b = $('#nav').children[PESTANAS.findIndex(x => x[0] === 'crear')]; if (b) b.textContent = 'Crear video' + (espera ? ' ✋' : '');
+  const b = $('#nav button[data-k=crear]'); if (b) b.textContent = 'Crear video' + (espera ? ' ✋' : '');
 }
 setInterval(actualizarCrear, 2500);
 (async () => {
@@ -942,7 +1002,7 @@ async function cargarTrabajos() {
   for (const t of l) {
     const accionT = (txt, url) => el('button', { className: 'b' + (url === '/api/parar' ? ' r' : ' p'), style: 'padding:2px 9px;font-size:12px;margin-left:6px', textContent: txt, onclick: ev => ocupado(ev.currentTarget, txt + '…', () => api(url, { id: t.id })).then(cargarTrabajos).catch(e => alert(e.message)) });
     const mandos = t.estado === 'corriendo' || t.estado === 'en cola' ? accionT('⏸ Parar', '/api/parar') : ['pausado', 'falló', 'interrumpido'].includes(t.estado) ? accionT('▶ Reanudar', '/api/reanudar') : '';
-    c.append(el('div', { className: 'panel trabajo' }, el('strong', {}, `#${t.id} ${t.titulo} `), el('span', { className: 'chip ' + (SUBE[t.estado] || 'gris') }, t.estado), mandos, el('pre', {}, t.log.trim() || '…')));
+    c.append(el('div', { className: 'panel trabajo panel-trabajo', style: '--e:' + ({ listo: 'var(--acento)', 'falló': 'var(--rojo)', 'por aprobar': 'var(--amarillo)', corriendo: 'var(--c-producir)' }[t.estado] || 'var(--c-ajustes)') }, el('strong', {}, `#${t.id} ${t.titulo} `), el('span', { className: 'chip ' + (SUBE[t.estado] || 'gris') }, t.estado), mandos, el('pre', {}, t.log.trim() || '…')));
   }
 }
 $('#bResp').onclick = async () => { $('#bResp').disabled = true; $('#bResp').classList.add('activo'); try { const r = await api('/api/respaldar', {}); mensaje(`Índice respaldado en Drive: ${r.carpetas} carpetas, ${r.subidos} archivos subidos${r.traidos ? `, ${r.traidos} entradas traídas de Drive` : ''}.`); } catch (e) { mensaje('⚠ ' + e.message); } $('#bResp').disabled = false; $('#bResp').classList.remove('activo'); };
@@ -1011,14 +1071,14 @@ async function cargarEnVivos() {
   if (!l.length) return $('#evLista').replaceChildren(el('div', { className: 'msg' }, 'Todavía no hay en vivos ni podcasts analizados.'));
   const sobran = l.filter(v => v.usado || !v.citas.length || !v.hayVideo);
   const despachar = async (lista, pregunta) => { if (!confirm(pregunta)) return; const errores = []; for (const v of lista) try { await api('/api/envivo-despachar', { envivo: v.carpeta }); } catch (e) { errores.push(v.nombre + ': ' + e.message); } if (errores.length) alert(errores.join('\n')); cargarEnVivos(); };
-  const barra = el('div', { className: 'fila', style: 'margin:10px 0;gap:8px' }, el('h3', { style: 'margin:0' }, 'Citas de en vivos y podcasts'), el('span', { style: 'flex:1;opacity:.7;font-size:13px' }, 'No se guardan: a las 48 h se borra la grabación y sus citas quedan en Cronología.'),
+  const barra = el('div', { className: 'fila', style: 'margin:10px 0;gap:8px' }, el('div', { className: 'cab-bloque', style: '--b:var(--c-producir);margin:0' }, '✂ Citas listas para hacer noticia'), el('span', { style: 'flex:1;opacity:.7;font-size:13px' }, 'No se guardan: a las 48 h se borra la grabación y sus citas quedan en Cronología.'),
     sobran.length ? el('button', { className: 'b p', textContent: `Borrar lo que ya no sirve (${sobran.length})`, title: 'Ya usados, sin citas o sin grabación', onclick: () => despachar(sobran, `Se borran ${sobran.length} grabaciones (ya usadas, sin citas o sin video). Sus citas quedan en Cronología. No se puede deshacer.`) }) : '');
   const nuevo = v => !v.usado && v.creado && Date.now() - Date.parse(v.creado) < 6 * 3600e3;
   $('#evLista').replaceChildren(barra, ...l.map(v => {
     const pod = v.tipo === 'podcast', quien = el('input', { type: 'text', value: v.nombre, placeholder: 'Quién habla', style: 'width:200px' });
     const gem = el('input', { type: 'checkbox', checked: true });
-    return el('details', { className: 'panel', style: 'margin:10px 0;padding:10px', open: nuevo(v) },
-      el('summary', { className: 'fila', style: 'cursor:pointer' }, el('span', { className: 'chip med' }, pod ? 'podcast' : 'en vivo'), el('span', { className: 'chip ' + (v.citas.length ? 'ok' : 'gris') }, v.citas.length + ' citas'), el('b', {}, v.nombre), pod && v.publicado ? el('span', { className: 'chip gris' }, 'publicado ' + v.publicado) : '', el('span', { className: 'chip gris' }, v.pais === 'mexico' ? 'México' : 'Ecuador'), v.calidad ? el('span', { className: 'chip gris' }, v.calidad.alto ? v.calidad.alto + 'p' : '') : '', v.usado ? el('span', { className: 'chip med' }, 'ya usado') : '', v.hayVideo ? '' : el('span', { className: 'chip no' }, 'grabación archivada'), v.avisoVideo ? el('span', { className: 'chip gris' }, v.avisoVideo) : '', el('span', { style: 'flex:1;opacity:.7' }, v.titulo), el('button', { className: 'b', style: 'font-size:12px;padding:3px 8px', textContent: 'Ya no lo uso', title: 'Borra la grabación; las citas quedan en Cronología', onclick: ev => { ev.preventDefault(); despachar([v], `¿Borrar «${v.nombre}»? Se va la grabación; sus ${v.citas.length} citas quedan en Cronología. No se puede deshacer.`); } })),
+    return el('details', { className: 'panel ep ' + (pod ? 'pod' : 'vivo'), style: 'margin:10px 0;padding:10px', open: nuevo(v) },
+      el('summary', { className: 'fila', style: 'cursor:pointer' }, el('span', { className: 'chip ' + (pod ? 'tipo-pod' : 'tipo-vivo') }, pod ? '🎙 podcast' : '🔴 en vivo'), el('span', { className: 'chip ' + (v.citas.length ? 'ok' : 'gris') }, v.citas.length + ' citas'), el('b', {}, v.nombre), pod && v.publicado ? el('span', { className: 'chip gris' }, 'publicado ' + v.publicado) : '', el('span', { className: 'chip gris' }, v.pais === 'mexico' ? 'México' : 'Ecuador'), v.calidad ? el('span', { className: 'chip gris' }, v.calidad.alto ? v.calidad.alto + 'p' : '') : '', v.usado ? el('span', { className: 'chip med' }, 'ya usado') : '', v.hayVideo ? '' : el('span', { className: 'chip no' }, 'grabación archivada'), v.avisoVideo ? el('span', { className: 'chip gris' }, v.avisoVideo) : '', el('span', { style: 'flex:1;opacity:.7' }, v.titulo), el('button', { className: 'b', style: 'font-size:12px;padding:3px 8px', textContent: 'Ya no lo uso', title: 'Borra la grabación; las citas quedan en Cronología', onclick: ev => { ev.preventDefault(); despachar([v], `¿Borrar «${v.nombre}»? Se va la grabación; sus ${v.citas.length} citas quedan en Cronología. No se puede deshacer.`); } })),
       el('div', { className: 'fila' }, pod ? '' : el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, 'Quién habla: ', quien), el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, gem, 'con gemelo')),
       pod ? panelVoces(v) : '',
       ...(v.citas.length ? v.citas.map(c => { const h = c.habla || {}, quienC = pod ? el('input', { type: 'text', value: '', placeholder: 'Quién habla (obligatorio)', style: 'width:200px' }) : quien;
@@ -1026,10 +1086,10 @@ async function cargarEnVivos() {
         const guardarTexto = (campo, ta) => { let r; ta.oninput = () => { c[campo] = ta.value; clearTimeout(r); r = setTimeout(() => api('/api/envivo-cita-texto', { envivo: v.carpeta, cita: c.id, campo, texto: ta.value }).then(() => { ta.title = 'Guardado'; ta.style.borderColor = ''; }, e => { ta.title = 'No se guardó: ' + e.message; ta.style.borderColor = 'red'; }), 600); }; return ta; };
         const porDonde = guardarTexto('indicacion', el('textarea', { rows: 2, maxLength: 4000, value: c.indicacion, placeholder: '¿Por dónde quieres que vaya? (opcional)', style: 'width:100%;box-sizing:border-box;resize:vertical;margin:4px 0' }));
         const deQueHabla = el('label', { style: 'flex-direction:row;gap:6px;align-items:center;display:flex;margin:4px 0' }, el('b', { style: 'white-space:nowrap' }, 'De qué habla:'), guardarTexto('deQue', el('input', { type: 'text', maxLength: 400, value: c.deQue, placeholder: 'no se sabe todavía; escríbelo si lo sabes', style: 'flex:1' })));
-        return el('div', { style: 'display:grid;grid-template-columns:200px 1fr;gap:10px;padding:8px 0;border-top:1px solid #8883' },
+        return el('div', { className: 'cita', style: 'display:grid;grid-template-columns:200px 1fr;gap:10px' },
         el('div', {}, c.recorte ? el('audio', { src: `/api/envivo-recorte?d=${q(v.carpeta)}&id=${c.id}&v=${Math.round(c.duracion * 100)}`, controls: true, preload: 'none', style: 'width:200px' }) : el('span', { className: 'chip gris' }, 'sin audio'),
           c.hayVideo ? el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:6px' }, ...[['ini', -1, '➕ Antes'], ['ini', 1, '✂ Inicio'], ['fin', -1, '✂ Final'], ['fin', 1, '➕ Después']].map(([lado, paso, t]) => el('button', { className: 'b', style: 'font-size:12px;padding:3px 6px', textContent: t, title: (paso < 0) === (lado === 'ini') ? 'Agregar una frase' : 'Quitar una frase', onclick: () => accionVoz('/api/envivo-cita-ajustar', { envivo: v.carpeta, cita: c.id, lado, paso }) }))) : ''),
-        el('div', {}, el('div', { className: 'fila' }, el('b', {}, c.id), el('span', { className: 'chip gris' }, Math.round(c.duracion) + ' s'), c.ajustada ? el('span', { className: 'chip med' }, 'ajustada') : '', el('span', {}, c.tema)),
+        el('div', {}, el('div', { className: 'fila' }, el('span', { className: 'cita-id' }, c.id), el('span', { className: 'chip gris' }, Math.round(c.duracion) + ' s'), c.ajustada ? el('span', { className: 'chip med' }, 'ajustada') : '', el('span', { className: 'tema' }, c.tema)),
           c.dialogo ? dialogoCita(v, c) : el('div', { style: 'margin:4px 0' }, '«' + c.texto + '»'), el('div', { style: 'opacity:.7;font-size:12px' }, c.motivo),
           pod ? el('div', { className: 'fila' }, el('label', { style: 'flex-direction:row;gap:6px;align-items:center', title: 'Atemporal: anécdota, chiste o confesión; el video no dice la fecha. Coyuntural: opinión de ese momento; si el episodio ya no es reciente, el guion la ubica.' }, 'Tipo: ', selT), el('span', { className: 'chip gris' }, v.publicado ? 'episodio del ' + v.publicado : 'sin fecha')) : '',
           pod ? el('div', { className: 'fila' }, el('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, c.esDialogo ? 'Quién dice lo principal: ' : 'Quién habla: ', quienC), h.nombre ? el('button', { className: 'b', textContent: `Sí, es ${h.nombre}`, title: c.dialogo ? 'Es quien dice la mayor parte, según las voces: escucha el recorte antes de confirmar' : 'Sugerencia del análisis: escucha el recorte antes de confirmar', onclick: () => { quienC.value = h.nombre; } }) : el('span', { className: 'chip gris' }, h.rol && h.rol !== 'no_claro' ? 'parece ' + h.rol : 'no está claro')) : '',
@@ -1053,7 +1113,7 @@ async function cargarRealitys() {
       el('span', { style: 'flex:1' }, h.texto, ' ', ...h.fuentes.slice(0, 4).map(x => /^https:/.test(x.url || '') ? el('a', { href: x.url, target: '_blank', rel: 'noreferrer', title: x.titulo, textContent: x.medio, style: 'margin-right:6px;font-size:12px' }) : el('small', { style: 'margin-right:6px' }, x.medio)), h.motivo ? el('small', { style: 'opacity:.65' }, h.motivo) : ''),
       h.estado === 'confirmado' ? bt('No usar', marca(h, 'sin confirmar')) : bt('Confirmar', marca(h, 'confirmado'), 'Revísalo antes: el narrador podrá decirlo'),
       bt('Buscar el momento', () => { $('#moTema').value = `${h.tipo === 'otro' ? '' : h.tipo + ': '}${h.texto}`.slice(0, 200); $('#moHora').value = new Date(Date.parse(h.fecha) - 864e5).toISOString().slice(0, 10) + 'T18:00'; $('#moMin').value = 720; $('#agPais').value = $('#moZona').value = f.pais; $('#agNombre').value = f.nombre; $('#moTema').scrollIntoView({ block: 'center' }); }, 'Llena «Buscar un momento pasado»; falta el link del directo'));
-    return el('details', { className: 'panel', style: 'padding:10px;margin:8px 0' }, el('summary', {}, el('b', {}, 'Ficha: ' + f.nombre), ` · ${f.hechos.filter(h => h.estado === 'confirmado').length} hechos confirmados de ${f.hechos.length} · ${f.vigente ? 'activa' : 'apagada'}${f.actualizado ? ', actualizada ' + hace(f.actualizado) : ''}`),
+    return el('details', { className: 'panel bloque ficha' }, el('summary', { className: 'cab-bloque' }, '📋 Ficha: ' + f.nombre, el('small', {}, '')), el('div', { style: 'color:var(--suave);margin-bottom:6px' }, ` · ${f.hechos.filter(h => h.estado === 'confirmado').length} hechos confirmados de ${f.hechos.length} · ${f.vigente ? 'activa' : 'apagada'}${f.actualizado ? ', actualizada ' + hace(f.actualizado) : ''}`),
       el('div', { className: 'msg' }, 'Titulares gratis una vez al día. El narrador solo recibe lo confirmado (dos medios, sin versiones contrarias). Lo legal, de salud o de pareja solo lo confirmas tú.'),
       el('div', { className: 'fila' }, bt('Actualizar ahora', async () => { await api('/api/reality/actualizar', {}); alert('Actualizando: tarda alrededor de un minuto.'); setTimeout(cargarRealitys, 75000); }), bt(f.activo === false ? 'Encender' : 'Apagar', async () => { await api('/api/reality/activo', { id: f.id, si: f.activo === false }); cargarRealitys(); })),
       el('div', {}, el('b', {}, 'Elenco: '), f.elenco.map(p => p.nombre).join(', ')), el('div', { style: 'margin-top:6px' }, 'Nombres mal oídos (Nombre = como lo oye; separa con ;)', g, bt('Guardar nombres', async () => { await api('/api/reality/grafias', { id: f.id, grafias: g.value }); cargarRealitys(); })), ...f.hechos.slice(0, 40).map(fila));
