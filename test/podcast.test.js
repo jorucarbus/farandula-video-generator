@@ -64,6 +64,15 @@ test('ubicar y bajarTramos: el inicio se mide; si el audio no calza el tramo no 
   fs.writeFileSync(path.join(dir, 'video.mkv'), 'x'); assert.equal(P.videoDeCita(dir, 'cita-01').base, 0);
 });
 
+test('bajarTramos: hasta 3 tramos a la vez; las malas salen en el orden de las citas', async () => {
+  const dir = tmp(), citas = [1, 2, 3, 4, 5].map(i => ({ id: 'cita-0' + i, t0: i * 100, t1: i * 100 + 5 }));
+  let ahora = 0, max = 0;
+  const malas = await P.bajarTramos('u', dir, citas, 'a.wav', { bajar: async (u, base) => { ahora++; max = Math.max(max, ahora); await new Promise(z => setTimeout(z, 15)); ahora--; fs.writeFileSync(base + '.mkv', 'x'); },
+    medir: async (f, w, c, a) => (['cita-02', 'cita-05'].includes(c.id) ? { desde: 1, parecido: 0.1 } : { desde: a, parecido: 0.99 }) });
+  assert.equal(max, 3); assert.deepEqual(malas.map(x => x.id), ['cita-02', 'cita-05']);
+  assert.deepEqual(Object.keys(P.leerTramos(dir)).sort(), ['cita-01', 'cita-03', 'cita-04']);
+});
+
 test('quién habla: solo nombres que estén en los datos del episodio; la duda queda por confirmar', () => {
   const d = { titulo: 'La farándula | Gina López', descripcion: 'Con Ana Ruiz' };
   assert.deepEqual(C.confirmarHabla({ rol: 'invitado', quien: 'Gina Lopez' }, d), { rol: 'invitado', nombre: 'Gina Lopez', seguro: true });

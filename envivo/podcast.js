@@ -60,7 +60,7 @@ const publicado = estado => !['is_upcoming', 'is_live', 'post_live'].includes(es
 
 async function bajarAudio(url, dir, { bin = YTDLP, ffmpeg = FFMPEG } = {}) {
   const wav = path.join(dir, 'audio.wav'); if (fs.existsSync(wav) && fs.statSync(wav).size > 1000) return wav;
-  await correr(bin, ['--no-playlist', '--no-progress', ...IDIOMA, '-f', 'ba/b', '-o', path.join(dir, 'fuente-audio.%(ext)s'), ...SESION(url), url]);
+  await correr(bin, ['--no-playlist', '--no-progress', '-N', '4', ...IDIOMA, '-f', 'ba/b', '-o', path.join(dir, 'fuente-audio.%(ext)s'), ...SESION(url), url]);
   const f = fs.readdirSync(dir).find(x => /^fuente-audio\./.test(x) && !/\.(part|ytdl)$/.test(x)); if (!f) throw new Error('yt-dlp no dejó el audio');
   const tmp = path.join(dir, 'audio.tmp.wav'); // se renombra al final: un corte a mitad no deja un audio incompleto que parezca bueno
   await correr(ffmpeg, ['-y', '-v', 'error', '-i', path.join(dir, f), '-vn', '-af', 'aresample=async=1:first_pts=0', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', tmp]);
@@ -101,14 +101,21 @@ async function medirInicio(tramo, wav, cita, pedidoDesde) {
   return { desde: +(a + (r.pos - ini) / HZ).toFixed(3), parecido: r.parecido };
 }
 
+// Corre fn sobre cada elemento, con a lo sumo n a la vez.
+async function aLaVez(lista, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(n, lista.length)) }, async () => { while (i < lista.length) await fn(lista[i++]); }));
+}
+
 const leerTramos = dir => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'tramos.json'), 'utf8')); } catch { return {}; } };
 
 // Baja el tramo de cada cita. Devuelve las que NO quedaron fiables (para bajar el video completo).
 async function bajarTramos(url, dir, citas, wav, { duracion = null, log = () => {}, bajar = (u, base, a, b) => correr(YTDLP, argsTramo(u, base, a, b), { timeout: 180000 }), medir = medirInicio } = {}) {
   const dT = path.join(dir, 'tramos'); fs.mkdirSync(dT, { recursive: true });
   const st = leerTramos(dir), malas = [];
-  for (const c of citas) {
-    if (st[c.id] && fs.existsSync(path.join(dT, st[c.id].archivo))) continue;
+  // Hasta TRAMOS_A_LA_VEZ (3) tramos bajando a la vez: cada uno es un yt-dlp aparte y no dependen entre sí.
+  const pendientes = citas.filter(c => !(st[c.id] && fs.existsSync(path.join(dT, st[c.id].archivo))));
+  const unTramo = async c => {
     const a = Math.max(0, c.t0 - ANTES), b = Math.min(duracion || Infinity, c.t1 + DESPUES); let motivo = '';
     for (let v = 0; v < 2 && !st[c.id]; v++) {
       try {
@@ -122,8 +129,9 @@ async function bajarTramos(url, dir, citas, wav, { duracion = null, log = () => 
       } catch (e) { motivo = e.message; }
     }
     if (!st[c.id]) { malas.push({ id: c.id, motivo }); log(`  tramo ${c.id}: NO fiable — ${motivo}`); }
-  }
-  return malas;
+  };
+  await aLaVez(pendientes, Number(process.env.TRAMOS_A_LA_VEZ) || 3, unTramo);
+  return malas.sort((x, y) => citas.findIndex(c => c.id === x.id) - citas.findIndex(c => c.id === y.id));
 }
 
 // Archivo de video donde está la cita y qué segundo del episodio es su segundo 0. Primero la grabación completa; si no, su tramo.
