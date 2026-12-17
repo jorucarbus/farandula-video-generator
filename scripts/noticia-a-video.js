@@ -321,7 +321,9 @@ ${citaPedido.instruccion}
   try { fs.writeFileSync(path.join(DM, 'noticias', nombre, 'render.json'), JSON.stringify({ carpeta, canal, ...(desdeEfectivo ? { desde: desdeEfectivo } : {}), actualizado: new Date().toISOString() }, null, 1)); } catch { /* opcional: sin esto el re-render detecta la carpeta solo */ }
   // ---- 5) director + ensamblador + render (motor sin muñeco). Mínimo de 60 s, salvo un guion corto de antes (al re-renderizarlo quedaría medio minuto de pura música).
   const salida = arg('--salida', path.join(DM, 'renders', `${nombre}.mp4`));
-  const guionCorto = contarPalabras(g.script) < 120, minimo = guionCorto || (g.cita && g.cita.partes) ? ['--minimo', '0'] : []; // con la cita en partes el video termina en el remate: sin cola de relleno
+  // Corto = guion de ANTES del 2026-12-08 (desde ahí todo canal pasa el minuto). Un guion nuevo que salió corto igual se completa a 62,4 s con música y tomas.
+  const fechaGuion = (nombre.match(/(\d{4}-\d{2}-\d{2})/) || [])[1] || (() => { try { return fs.statSync(fGuion).birthtime.toISOString().slice(0, 10); } catch { return ''; } })();
+  const guionCorto = contarPalabras(g.script) < 120 && fechaGuion < '2026-12-08', minimo = guionCorto || (g.cita && g.cita.partes) ? ['--minimo', '0'] : []; // con la cita en partes el video termina en el remate: sin cola de relleno
   // Índice del artista (primera vez: baja, etiqueta con Gemini y mide SOLO los clips sin etiqueta; después no hace nada). Va ANTES de medir: una carpeta nueva todavía no tiene lista de clips.
   spawnSync(process.execPath, [path.join(__dirname, 'biblioteca-indexar-nuevos.js'), carpeta], { stdio: 'inherit', cwd: RAIZ });
   if (fs.existsSync(path.join(DM, 'biblioteca', carpeta + '.clips.json'))) { // si el índice no se pudo armar (sin Drive), se sigue sin medir en vez de caerse
