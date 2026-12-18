@@ -85,7 +85,7 @@ function validar(r, beats, lista, extra = { escena: false, recorrido: false }) {
     if ((usados.get(m.estilo) || 0) >= 2) { err(`el estilo ${m.estilo} ya va 2 veces`); continue; }
     const x = { beat: n, estilo: m.estilo, texto: textoDeFrase(b.frase, m.texto), tono: TONOS.includes(m.tono) ? m.tono : 'golpe', ambiente: AMBIENTES.includes(m.ambiente) ? m.ambiente : 'neutro', motivo: String(m.motivo || '').slice(0, 160) };
     if (m.estilo === 'letras-tachado') { if (!m.cambio || !literal(b.frase, m.cambio) || normalizar(m.cambio) === normalizar(m.texto)) { err('tachado sin una palabra literal que corrija'); continue; } x.cambio = textoDeFrase(b.frase, m.cambio); }
-    if (m.estilo === 'letras-revela') x.etiqueta = ETIQUETAS.includes(m.etiqueta) ? m.etiqueta : '';
+    if (m.estilo === 'letras-revela') { x.etiqueta = ETIQUETAS.includes(m.etiqueta) ? m.etiqueta : ''; if (x.etiqueta === 'CONFIRMADO' && /(^|\s)(no|ni|nunca|jam[aá]s|sin)(\s|$)/i.test(` ${x.texto} ${b.frase}`)) x.etiqueta = 'EXCLUSIVO'; } // «CONFIRMADO» sobre «NO ESTÁ CONFIRMADA» se contradice
     if (m.estilo === 'letras-neon') x.color = NEON[x.ambiente];
     momentos.push(x); usados.set(m.estilo, (usados.get(m.estilo) || 0) + 1);
     if (momentos.length === 5) break;

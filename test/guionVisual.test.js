@@ -57,3 +57,9 @@ test('guion visual: escena con elementos del catálogo y recorrido con los dos l
   assert.equal(escenas[1].extras[0].tipo, 'escena'); assert.equal(escenas[3].extras[0].tipo, 'recorrido');
   for (const e of escenas) assert.deepEqual(require('../edl/director').validarEscena(e, b, []), []);
 });
+
+test('guion visual: no pone CONFIRMADO sobre una frase que niega', () => {
+  const b = ['Inicio.', 'Algo pasa.', 'Otra cosa.', 'Su llegada no está confirmada.'].map(frase => ({ frase }));
+  const r = GV.validar({ momentos: [{ frase: 4, estilo: 'letras-revela', texto: 'no está confirmada', etiqueta: 'CONFIRMADO' }] }, b, [{ id: 'letras-revela' }]);
+  assert.equal(r.momentos[0].etiqueta, 'EXCLUSIVO');
+});
