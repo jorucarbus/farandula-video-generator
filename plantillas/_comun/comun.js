@@ -30,3 +30,40 @@ window.partir = (el, modo = 'letras') => {
 };
 // Azar con semilla: la misma plantilla con el mismo texto graba siempre igual (la caché depende de eso).
 window.azar = semilla => { let s = 0; for (const c of String(semilla)) s = (s * 31 + c.charCodeAt(0)) >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; };
+// ── KIT DE LUZ (pedido de ella, 2026-12-17: «todo con iluminación gana profundidad»). Lo aplica el grabador cuando la pieza trae
+// `ambiente` (lo elige el guion visual). Nivel 1: una sola dirección de luz (sombra hacia el lado contrario), borde y resplandor del
+// color del ambiente, tinte suave. Nivel 2: relieve con un foco de luz que CRUZA la pieza (filtro de iluminación del navegador sobre
+// la forma de la pieza), con el comportamiento del ambiente: fiesta = luces de colores que cambian, encierro = azul con parpadeo rojo,
+// escándalo = flashes de cámara, playa = sol cálido de atardecer, romance = rosado suave, noche = neón frío, tristeza = luz baja azul.
+window.AMBIENTES_LUZ = {
+  playa:     { luz: '#ffd08a', tinte: '#ff9a3c', borde: '#ffcf7a', fuerza: 0.85, mov: 'barrido' },
+  fiesta:    { luz: '#ff5fd2', tinte: '#b04dff', borde: '#ff5fd2', fuerza: 0.95, mov: 'colores', colores: ['#ff5fd2', '#4dd8ff', '#ffe14d', '#7dff6a'] },
+  encierro:  { luz: '#8fb4ff', tinte: '#2b4dff', borde: '#6f8dff', fuerza: 0.7, mov: 'sirena', alerta: '#ff2b3a' },
+  escandalo: { luz: '#ffffff', tinte: '#ffffff', borde: '#ffffff', fuerza: 0.6, mov: 'flashes' },
+  romance:   { luz: '#ffc2dc', tinte: '#ff6fa5', borde: '#ffb3d1', fuerza: 0.75, mov: 'barrido' },
+  noche:     { luz: '#7fe7ff', tinte: '#3a2bff', borde: '#36d6ff', fuerza: 0.8, mov: 'barrido' },
+  tristeza:  { luz: '#9fb7d9', tinte: '#36507a', borde: '#8aa4cc', fuerza: 0.5, mov: 'barrido' },
+};
+window.luz = (d, tl, sel = '.raiz') => {
+  const A = AMBIENTES_LUZ[d.ambiente]; if (!A) return tl;
+  const el = document.querySelector(sel), W = d.ancho || 1000, H = d.alto || 400, ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('width', 0); svg.setAttribute('height', 0); svg.style.position = 'absolute';
+  svg.innerHTML = `<filter id="luzKit" x="-15%" y="-25%" width="130%" height="150%" color-interpolation-filters="sRGB">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="4" result="alto"/>
+    <feDiffuseLighting in="alto" surfaceScale="5" diffuseConstant="1.15" lighting-color="${A.luz}" result="difusa"><feDistantLight azimuth="225" elevation="48"/></feDiffuseLighting>
+    <feComposite in="SourceGraphic" in2="difusa" operator="arithmetic" k1="0.78" k2="0.3" k3="0" k4="0" result="sombreado"/>
+    <feComposite in="sombreado" in2="SourceAlpha" operator="in" result="base"/>
+    <feSpecularLighting in="alto" surfaceScale="6" specularConstant="1" specularExponent="26" lighting-color="${A.luz}" result="brillo"><fePointLight id="foco" x="${-W * 0.3}" y="${-H * 0.6}" z="${H * 0.7}"/></feSpecularLighting>
+    <feComposite in="brillo" in2="SourceAlpha" operator="in" result="brilloDentro"/>
+    <feComposite id="mezcla" in="base" in2="brilloDentro" operator="arithmetic" k1="0" k2="1" k3="${A.fuerza * 0.6}" k4="0"/>
+  </filter>`;
+  document.body.appendChild(svg);
+  // borde de luz arriba-izquierda (de donde viene la luz) y sombra hacia abajo-derecha, más el resplandor del ambiente
+  el.style.filter = `url(#luzKit) drop-shadow(-2px -2px 0 ${A.borde}aa) drop-shadow(0 0 22px ${A.borde}aa) drop-shadow(10px 14px 10px rgba(0,0,0,.45))`;
+  const foco = svg.querySelector('#foco'), mezcla = svg.querySelector('#mezcla'), fl = svg.querySelectorAll('feSpecularLighting, feDiffuseLighting'), t0 = 0.1, dur = Math.max(1.6, tl.duration() + 0.3);
+  tl.fromTo(foco, { attr: { x: -W * 0.3, y: -H * 0.6 } }, { attr: { x: W * 1.2, y: H * 0.2 }, duration: dur, ease: 'sine.inOut' }, t0);
+  if (A.mov === 'colores') A.colores.forEach((c, i) => tl.set(fl, { attr: { 'lighting-color': c } }, t0 + i * (dur / A.colores.length)));
+  if (A.mov === 'sirena') for (let k = 0; k < 4; k++) tl.set(fl, { attr: { 'lighting-color': A.alerta } }, t0 + 0.25 + k * 0.45).set(fl, { attr: { 'lighting-color': A.luz } }, t0 + 0.45 + k * 0.45);
+  if (A.mov === 'flashes') { const r = azar(d.texto || d.etiqueta || 'flash'); for (let k = 0; k < 5; k++) { const s = t0 + 0.15 + r() * (dur - 0.3); tl.set(mezcla, { attr: { k3: 1.8 } }, s).set(mezcla, { attr: { k3: A.fuerza * 0.6 } }, s + 0.06); } }
+  return tl;
+};

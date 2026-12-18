@@ -1,0 +1,36 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../../node_modules/lottie-web/build/player/lottie.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.tarjeta { position: absolute; left: 20px; right: 20px; top: 20px; bottom: 20px; border-radius: 36px; overflow: hidden; border: 6px solid #fff; box-shadow: 0 14px 24px rgba(30,20,10,.4);
+  background: radial-gradient(circle at 30% 30%, #1f4f7a, #0d2238 75%); }
+.tarjeta::before { content: ''; position: absolute; inset: 0; background-image: linear-gradient(rgba(255,255,255,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.06) 1px, transparent 1px); background-size: 40px 40px; }
+svg.ruta { position: absolute; left: 0; top: 0; overflow: visible; }
+.linea { fill: none; stroke: #fff; stroke-width: 7; stroke-linecap: round; }
+.pin { position: absolute; width: 34px; height: 34px; border-radius: 50%; background: var(--rojo); border: 6px solid #fff; box-shadow: 0 4px 8px rgba(0,0,0,.5); margin: -17px 0 0 -17px; }
+.nom { position: absolute; font: 48px/1 'Big Shoulders'; color: #fff; text-transform: uppercase; text-shadow: 0 3px 0 rgba(0,0,0,.5); white-space: nowrap; transform: translateX(-50%); }
+.veh { position: absolute; width: 150px; height: 150px; margin: -75px 0 0 -75px; }
+</style></head><body><div class="raiz"><div class="tarjeta"><svg class="ruta"><path class="linea"/></svg><div class="pin p1"></div><div class="pin p2"></div><div class="nom n1"></div><div class="nom n2"></div><div class="veh"></div></div></div>
+<script>
+const MEDIOS = { avion: 'avion-solo', auto: 'auto', velero: 'velero', barco: 'velero', bus: 'bus', cohete: 'cohete' };
+window.armar = d => {
+  document.body.style.setProperty('--rojo', d.colores.rojo);
+  const W = d.ancho - 52, H = d.alto - 52, a = { x: W * 0.14, y: H * 0.68 }, b = { x: W * 0.86, y: H * 0.42 }, cpx = W / 2, cpy = Math.min(a.y, b.y) - H * 0.42;
+  const svg = $('svg.ruta'); svg.setAttribute('width', W); svg.setAttribute('height', H); const p = $('.linea'); p.setAttribute('d', `M ${a.x} ${a.y} Q ${cpx} ${cpy} ${b.x} ${b.y}`);
+  Object.assign($('.p1').style, { left: a.x + 'px', top: a.y + 'px' }); Object.assign($('.p2').style, { left: b.x + 'px', top: b.y + 'px' });
+  const n1 = $('.n1'), n2 = $('.n2'); n1.textContent = d.desde || ''; n2.textContent = d.hasta || ''; Object.assign(n1.style, { left: a.x + 'px', top: a.y + 30 + 'px' }); Object.assign(n2.style, { left: Math.min(b.x, W - 120) + 'px', top: b.y + 36 + 'px' });
+  [n1, n2].forEach(n => unaLinea(n, W * 0.42));
+  const anim = lottie.loadAnimation({ container: $('.veh'), renderer: 'svg', loop: true, autoplay: false, path: '../../assets/lottie/noto/' + (MEDIOS[d.medio] || 'avion') + '.json' });
+  return new Promise(ok => { if (anim.isLoaded) ok(); anim.addEventListener('DOMLoaded', ok); anim.addEventListener('data_failed', ok); }).then(() => {
+    const L = p.getTotalLength(), veh = $('.veh'), o = { k: 0, t: 0 }, tl = gsap.timeline({ paused: true });
+    const poner = () => { const q = p.getPointAtLength(L * o.k), r = p.getPointAtLength(Math.min(L, L * o.k + 2)); const ang = Math.atan2(r.y - q.y, r.x - q.x) * 180 / Math.PI; gsap.set(veh, { left: q.x, top: q.y, rotation: d.medio === 'avion' || !d.medio ? ang + 45 : 0 }); };
+    p.style.strokeDasharray = '2 18'; // punteada
+    tl.fromTo('.tarjeta', { scale: 0.7, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.35, ease: 'back.out(1.8)' }, 0)
+      .fromTo(['.p1', '.n1'], { scale: 0, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.3, ease: 'back.out(3)' }, 0.2)
+      .fromTo(p, { clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)', duration: 1.3, ease: 'power1.inOut' }, 0.4)
+      .fromTo(o, { k: 0 }, { k: 0.86, duration: 1.3, ease: 'power1.inOut', onUpdate: poner }, 0.4).to(veh, { scale: 0.75, duration: 0.3 }, 1.5)
+      .fromTo(['.p2', '.n2'], { scale: 0, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.35, ease: 'back.out(3)' }, 1.65)
+      .fromTo(o, { t: 0 }, { t: 2.4, duration: 2.4, ease: 'none', onUpdate() { const fr = anim.frameRate || 60; anim.goToAndStop((o.t * fr) % Math.max(1, anim.totalFrames - 1), true); } }, 0);
+    poner(); return { tl };
+  });
+};
+</script></body></html>

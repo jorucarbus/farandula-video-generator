@@ -1,0 +1,9 @@
+{
+ "tipo": "recorrido",
+ "nombre": "Recorrido de un lugar a otro",
+ "descripcion": "Dos puntos con su nombre, una línea punteada que se dibuja y el avión, auto o barco animado que viaja de uno a otro. Para viajes, mudanzas, giras: «de Guayaquil a Miami».",
+ "inspiracion": "Animated Noto Emoji (Google, CC BY 4.0)",
+ "ancho": 820, "alto": 400, "ancla": { "x": 0.5, "y": 0.5 }, "flota": true,
+ "sonidos": [{ "t": 0.3, "sonido": "whoosh", "db": -6 }, { "t": 1.7, "sonido": "pop", "db": -5 }],
+ "ejemplo": { "desde": "Guayaquil", "hasta": "Miami", "medio": "avion", "ambiente": "playa" }
+}

@@ -1,0 +1,41 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../../node_modules/lottie-web/build/player/lottie.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.tarjeta { position: absolute; left: 20px; right: 20px; top: 20px; bottom: 20px; border-radius: 36px; overflow: hidden; box-shadow: 0 14px 24px rgba(30,20,10,.4); border: 6px solid #fff; }
+.fondo { position: absolute; inset: 0; }
+.deco { position: absolute; inset: 0; }
+.el { position: absolute; width: 230px; height: 230px; bottom: 70px; }
+.et { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font: 50px/1 'Big Shoulders'; color: #fff; text-transform: uppercase; text-shadow: 0 3px 0 rgba(0,0,0,.45), 0 6px 12px rgba(0,0,0,.4); padding: 0 30px; }
+/* ambientes */
+.playa .fondo { background: linear-gradient(#ffb36b 0%, #ffd9a0 42%, #4fc3e8 43%, #2b9ccf 62%, #f2d29b 63%, #e8c283 100%); }
+.fiesta .fondo { background: radial-gradient(circle at 50% 120%, #8a2be2 0%, #3a0f6b 55%, #14052b 100%); }
+.encierro .fondo { background: linear-gradient(#1c2a4a, #0b1226); }
+.encierro .deco { background: repeating-linear-gradient(90deg, transparent 0 70px, #8c97ad 70px 86px, #4c566b 86px 92px, transparent 92px 140px); opacity: .85; }
+.escandalo .fondo { background: radial-gradient(circle at 50% 40%, #3b3b3b, #0d0d0d); }
+.romance .fondo { background: linear-gradient(#ffd1e3, #ff8fb8); }
+.noche .fondo { background: linear-gradient(#0b1440, #2a1a5e 70%, #3d2475); }
+.noche .deco { background: linear-gradient(transparent 60%, #090d24 60%); clip-path: polygon(0 100%, 0 70%, 8% 70%, 8% 52%, 16% 52%, 16% 64%, 24% 64%, 24% 44%, 31% 44%, 31% 60%, 40% 60%, 40% 36%, 48% 36%, 48% 58%, 57% 58%, 57% 48%, 66% 48%, 66% 66%, 74% 66%, 74% 40%, 83% 40%, 83% 62%, 92% 62%, 92% 54%, 100% 54%, 100% 100%); background: #090d24; }
+.tristeza .fondo { background: linear-gradient(#5b6b86, #2f3b52); }
+.neutro .fondo { background: linear-gradient(#F3F1ED, #e2ddd3); } .neutro .et { color: #1b1b1b; text-shadow: none; }
+.haz { position: absolute; top: -40%; width: 120px; height: 180%; background: linear-gradient(rgba(255,255,255,.35), transparent); transform-origin: 50% 0; filter: blur(6px); opacity: 0; }
+</style></head><body><div class="raiz"><div class="tarjeta"><div class="fondo"></div><div class="deco"></div><div class="h1 haz" style="left:20%"></div><div class="h2 haz" style="left:65%"></div><div class="els"></div><div class="et"></div></div></div>
+<script>
+const DIR = '../../assets/lottie/noto/'; window.ARCHIVO_DE = { avion: 'avion-solo.json' };
+window.armar = d => {
+  const amb = AMBIENTES_LUZ[d.ambiente] || d.ambiente === 'neutro' ? (d.ambiente || 'neutro') : 'neutro'; $('.tarjeta').classList.add(amb);
+  const ids = (d.elementos || []).slice(0, 3), n = ids.length, W = d.ancho - 40, anims = [], cont = $('.els');
+  ids.forEach((id, i) => { const el = document.createElement('div'); el.className = 'el'; const x = n === 1 ? W / 2 : W * (0.2 + 0.6 * i / (n - 1)); el.style.left = (x - 115 + 20) + 'px'; if (n === 3 && i === 1) el.style.bottom = '110px'; cont.appendChild(el);
+    anims.push(lottie.loadAnimation({ container: el, renderer: 'svg', loop: true, autoplay: false, path: DIR + (window.ARCHIVO_DE[id] || id + '.json') })); });
+  const et = $('.et'); et.innerHTML = '<span></span>'; const sp = et.firstChild; sp.textContent = d.etiqueta || ''; sp.style.whiteSpace = 'nowrap'; let fz = 50; while (sp.getBoundingClientRect().width > W - 60 && fz > 28) { fz -= 2; et.style.fontSize = fz + 'px'; }
+  return Promise.all(anims.map(a => new Promise(ok => { if (a.isLoaded) ok(); a.addEventListener('DOMLoaded', ok); a.addEventListener('data_failed', ok); }))).then(() => {
+    const tl = gsap.timeline({ paused: true }), DUR = 2.8, o = { t: 0 };
+    tl.fromTo('.tarjeta', { scale: 0.6, opacity: 0, rotation: -3 }, { scale: 1, opacity: 1, rotation: 0, duration: 0.4, ease: 'back.out(1.8)' }, 0)
+      .fromTo('.els .el', { y: 160, scale: 0.3, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.5, stagger: 0.14, ease: 'back.out(2.2)' }, 0.25)
+      .fromTo('.et', { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, ease: 'power3.out' }, 0.55)
+      .fromTo(o, { t: 0 }, { t: DUR, duration: DUR, ease: 'none', onUpdate() { anims.forEach(a => { const fr = a.frameRate || 60, tot = Math.max(1, a.totalFrames - 1); a.goToAndStop((o.t * fr) % tot, true); }); } }, 0);
+    if (amb === 'fiesta') tl.fromTo('.haz', { opacity: 0, rotation: -25 }, { opacity: 1, rotation: 25, duration: 1.2, yoyo: true, repeat: 1, ease: 'sine.inOut', stagger: 0.3 }, 0.2);
+    if (amb === 'encierro') tl.fromTo('.deco', { y: -420 }, { y: 0, duration: 0.45, ease: 'bounce.out' }, 0.9);
+    return { tl };
+  });
+};
+</script></body></html>

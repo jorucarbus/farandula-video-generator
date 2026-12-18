@@ -64,7 +64,7 @@ async function grabar(id, datos = {}, { escala = 1, fps = 30 } = {}) {
   const b = await navegador(), pg = await b.newPage({ viewport: { width: caja.ancho, height: caja.alto }, deviceScaleFactor: escala });
   try {
     await pg.goto('file:///' + html.replace(/\\/g, '/'));
-    const dur = await pg.evaluate(async d => { await document.fonts.ready; let r = window.armar(d); if (r instanceof Promise) r = (await r).tl; window.tl = r; /* un timeline de GSAP es "thenable": nunca hacerle await (espera a que termine y cuelga Edge); armar asíncrono devuelve { tl } */ window.tl.pause(0); return window.tl.duration(); },
+    const dur = await pg.evaluate(async d => { await document.fonts.ready; let r = window.armar(d); if (r instanceof Promise) r = (await r).tl; window.tl = r; if (d.ambiente && d.ambiente !== 'neutro' && window.luz && !d.sinLuz) window.luz(d, window.tl); /* un timeline de GSAP es "thenable": nunca hacerle await (espera a que termine y cuelga Edge); armar asíncrono devuelve { tl } */ window.tl.pause(0); return window.tl.duration(); },
       { ...datos, ...caja, colores: ESTILO.colores, svg: datos.icono ? iconoSvg(datos.icono) : '' });
     const n = Math.max(1, Math.ceil(dur * fps) + 1);
     fs.mkdirSync(dir, { recursive: true });

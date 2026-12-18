@@ -179,6 +179,16 @@ function sinNegro(ruta, ss) {
   // PRIORIDAD: donde hay una toma de otra persona nombrada, la escena es ese clip (el director o el revisor podían haberla cambiado por mapa/lista/video y la toma se perdía)
   { const D = require('../edl/director'), pr = D.directorPorReglas(g.beats, g.hechos, elecciones, { sinMuneco: process.argv.includes('--sin-muneco') });
     dir.escenas = dir.escenas.map(e => { const c = elecciones.get(e.beat - 1), r = pr[e.beat - 1]; if (c && c.persona && e.principal !== 'clip' && r && r.principal === 'clip' && !D.validarEscena(r, g.beats, g.hechos, elecciones).length) { console.log(`  frase ${e.beat}: ${e.principal} -> clip (toma de ${c.persona}, tiene prioridad)`); return { ...r, extras: e.extras || r.extras }; } return e; }); }
+  // GUION VISUAL: 3 a 5 momentos elegidos leyendo la historia completa (letras animadas), menos insignias y gráficos solo si el número es la noticia. --sin-guion-visual lo salta.
+  if (!process.argv.includes('--sin-llm') && !process.argv.includes('--sin-guion-visual')) {
+    try {
+      const GV = require('../edl/guionVisual'), gv = await GV.proponer(g.beats, { tema: g.titulo || '' }), r = GV.aplicar(dir.escenas, gv, g.beats);
+      const malas = r.escenas.filter(e => require('../edl/director').validarEscena(e, g.beats, g.hechos, elecciones).length);
+      if (!malas.length) dir.escenas = r.escenas; else console.log('GUION VISUAL: no se aplicó (escenas inválidas: ' + malas.map(e => e.beat).join(', ') + ')');
+      console.log(`GUION VISUAL (${gv.origen}): ${gv.momentos.length} momento(s)${gv.avisos.length ? ' · ' + gv.avisos.join(' | ') : ''}`); gv.momentos.forEach(m => console.log(`  frase ${m.beat}: ${m.estilo} «${m.texto}» · ${m.motivo}`)); r.cambios.filter(c => !/letras/.test(c)).forEach(c => console.log('  ' + c));
+      GV.guardar(path.dirname(arg('--guion', path.join(DM, 'guion-reina.json'))), gv, r.cambios);
+    } catch (e) { console.log('(el guion visual no pudo correr: ' + String(e.message).slice(0, 120) + ')'); }
+  }
   dir.escenas.forEach(e => console.log(`  ${e.beat}. ${e.principal}${e.muneco ? ` + muñeco ${e.muneco.pose}/${e.muneco.emocion}${e.muneco.accesorio ? '/' + e.muneco.accesorio : ''}` : ''} | extras: ${(e.extras || []).map(x => x.icono || x.tipo).join(', ') || '-'}`));
   // fotos de las otras personas nombradas (círculos flotantes); --sin-personas las quita
   if (!process.argv.includes('--sin-personas')) {

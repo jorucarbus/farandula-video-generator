@@ -152,6 +152,9 @@ function validarEscena(e, beats, hechos, clips = null) {
     else if (x.tipo === 'historia') { if (!RE_HISTORIA.test(frase)) err('aviso de historia en una frase que no cuenta que alguien publicó en redes'); literal(x.etiqueta, 'aviso de historia'); if (x.red && (!REDES.includes(x.red) || !normalizar(frase).includes(x.red))) err(`red "${x.red}" no nombrada en la frase`); ancla(x.ancla, 'historia'); }
     else if (x.tipo === 'polemica') { if (!RE_POLEMICA.test(normalizar(frase))) err('medidor de polémica en una frase sin polémica, escándalo o críticas'); ancla(x.ancla, 'polemica'); }
     else if (x.tipo === 'lupa') { literal(x.etiqueta, 'lupa'); if (tokens(x.etiqueta || '').length > 5) err('la etiqueta de la lupa es de 1 a 5 palabras'); ancla(x.ancla, 'lupa'); }
+    else if (x.tipo === 'letras') { if (!require('./guionVisual').literal(frase, x.texto)) err(`letras: "${x.texto}" no está literal en la frase`); if (x.cambio && !require('./guionVisual').literal(frase, x.cambio)) err(`letras: "${x.cambio}" no está literal en la frase`); ancla(x.ancla, 'letras'); }
+    else if (x.tipo === 'escena') { const GV = require('./guionVisual'); if (!(x.elementos || []).length || x.elementos.some(id => !GV.ELEMENTOS.some(y => y.id === id))) err('escena con elementos fuera del catálogo'); if (x.etiqueta && !GV.literal(frase, x.etiqueta)) err(`escena: "${x.etiqueta}" no está literal en la frase`); ancla(x.ancla, 'escena'); }
+    else if (x.tipo === 'recorrido') { const GV = require('./guionVisual'); if (!GV.literal(frase, x.desde || '') || !GV.literal(frase, x.hasta || '')) err('recorrido: los lugares no están literales en la frase'); ancla(x.ancla, 'recorrido'); }
     else err(`extra "${x.tipo}" desconocido`);
   }
   return errores;
@@ -378,4 +381,4 @@ async function dirigir(beats, hechos, opciones = {}) {
   return res;
 }
 
-module.exports = { PIEZAS_NUEVAS, antesAhora, ajustarCifra, PROMPT_SIN_MUNECO, resolverPunto, rutaDeFrase, lugaresEnFrase, CIUDADES, PAISES, GESTOS, quitarMuneco, normalizarEscena, dirigir, directorPorReglas, validarDireccion, validarEscena, nombreDePieza, LUGARES, PRINCIPALES, POSES, EMOCIONES, TRAJES, ACCESORIOS, PEGATINAS, ESCENARIOS, MAX_EXTRAS, normalizar, tokens };
+module.exports = { contiene, tieneAncla, PIEZAS_NUEVAS, antesAhora, ajustarCifra, PROMPT_SIN_MUNECO, resolverPunto, rutaDeFrase, lugaresEnFrase, CIUDADES, PAISES, GESTOS, quitarMuneco, normalizarEscena, dirigir, directorPorReglas, validarDireccion, validarEscena, nombreDePieza, LUGARES, PRINCIPALES, POSES, EMOCIONES, TRAJES, ACCESORIOS, PEGATINAS, ESCENARIOS, MAX_EXTRAS, normalizar, tokens };

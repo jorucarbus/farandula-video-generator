@@ -1,0 +1,666 @@
+[
+ {
+  "id": "confeti-lanzador",
+  "archivo": "confeti-lanzador.json",
+  "grupo": "fiesta",
+  "codigo": "1f389",
+  "raices": [
+   "fiesta",
+   "celebr",
+   "festej",
+   "cumple"
+  ]
+ },
+ {
+  "id": "confeti-bola",
+  "archivo": "confeti-bola.json",
+  "grupo": "fiesta",
+  "codigo": "1f38a",
+  "raices": [
+   "fiesta",
+   "celebr"
+  ]
+ },
+ {
+  "id": "bola-disco",
+  "archivo": "bola-disco.json",
+  "grupo": "fiesta",
+  "codigo": "1faa9",
+  "raices": [
+   "disco",
+   "discoteca",
+   "baile",
+   "fiesta",
+   "noche"
+  ]
+ },
+ {
+  "id": "bailarina",
+  "archivo": "bailarina.json",
+  "grupo": "fiesta",
+  "codigo": "1f483",
+  "raices": [
+   "bail",
+   "baila",
+   "fiesta"
+  ]
+ },
+ {
+  "id": "champan",
+  "archivo": "champan.json",
+  "grupo": "fiesta",
+  "codigo": "1f37e",
+  "raices": [
+   "brind",
+   "champ",
+   "celebr"
+  ]
+ },
+ {
+  "id": "brindis",
+  "archivo": "brindis.json",
+  "grupo": "fiesta",
+  "codigo": "1f942",
+  "raices": [
+   "brind",
+   "copa"
+  ]
+ },
+ {
+  "id": "globo",
+  "archivo": "globo.json",
+  "grupo": "fiesta",
+  "codigo": "1f388",
+  "raices": [
+   "cumple",
+   "fiesta",
+   "globo"
+  ]
+ },
+ {
+  "id": "pastel",
+  "archivo": "pastel.json",
+  "grupo": "fiesta",
+  "codigo": "1f382",
+  "raices": [
+   "cumple",
+   "pastel",
+   "torta"
+  ]
+ },
+ {
+  "id": "musica",
+  "archivo": "musica.json",
+  "grupo": "fiesta",
+  "codigo": "1f3b6",
+  "raices": [
+   "cancion",
+   "music",
+   "tema",
+   "canta"
+  ]
+ },
+ {
+  "id": "avion",
+  "archivo": "avion-solo.json",
+  "grupo": "viaje",
+  "codigo": "2708_fe0f",
+  "raices": [
+   "viaj",
+   "vuel",
+   "avion",
+   "aeropuerto"
+  ]
+ },
+ {
+  "id": "auto",
+  "archivo": "auto.json",
+  "grupo": "viaje",
+  "codigo": "1f697",
+  "raices": [
+   "auto",
+   "carro",
+   "carretera",
+   "maneja"
+  ]
+ },
+ {
+  "id": "bus",
+  "archivo": "bus.json",
+  "grupo": "viaje",
+  "codigo": "1f68c",
+  "raices": [
+   "bus",
+   "gira"
+  ]
+ },
+ {
+  "id": "velero",
+  "archivo": "velero.json",
+  "grupo": "viaje",
+  "codigo": "26f5",
+  "raices": [
+   "barco",
+   "yate",
+   "crucero",
+   "mar"
+  ]
+ },
+ {
+  "id": "cohete",
+  "archivo": "cohete.json",
+  "grupo": "viaje",
+  "codigo": "1f680",
+  "raices": [
+   "despeg",
+   "exito",
+   "dispar"
+  ]
+ },
+ {
+  "id": "mundo",
+  "archivo": "mundo.json",
+  "grupo": "viaje",
+  "codigo": "1f30e",
+  "raices": [
+   "mundo",
+   "internacional",
+   "pais"
+  ]
+ },
+ {
+  "id": "arbol",
+  "archivo": "arbol.json",
+  "grupo": "naturaleza",
+  "codigo": "1f332",
+  "raices": [
+   "arbol",
+   "bosque",
+   "selva"
+  ]
+ },
+ {
+  "id": "planta",
+  "archivo": "planta.json",
+  "grupo": "naturaleza",
+  "codigo": "1f331",
+  "raices": [
+   "planta",
+   "crec"
+  ]
+ },
+ {
+  "id": "ola",
+  "archivo": "ola.json",
+  "grupo": "naturaleza",
+  "codigo": "1f30a",
+  "raices": [
+   "playa",
+   "mar",
+   "ola"
+  ]
+ },
+ {
+  "id": "amanecer",
+  "archivo": "amanecer.json",
+  "grupo": "naturaleza",
+  "codigo": "1f305",
+  "raices": [
+   "amanec",
+   "manana"
+  ]
+ },
+ {
+  "id": "atardecer",
+  "archivo": "atardecer.json",
+  "grupo": "naturaleza",
+  "codigo": "1f307",
+  "raices": [
+   "atardec",
+   "tarde",
+   "ciudad"
+  ]
+ },
+ {
+  "id": "sol",
+  "archivo": "sol.json",
+  "grupo": "naturaleza",
+  "codigo": "1f31e",
+  "raices": [
+   "sol",
+   "verano",
+   "calor",
+   "playa"
+  ]
+ },
+ {
+  "id": "arcoiris",
+  "archivo": "arcoiris.json",
+  "grupo": "naturaleza",
+  "codigo": "1f308",
+  "raices": [
+   "arcoiris",
+   "orgullo"
+  ]
+ },
+ {
+  "id": "lluvia",
+  "archivo": "lluvia.json",
+  "grupo": "naturaleza",
+  "codigo": "1f327_fe0f",
+  "raices": [
+   "lluvi",
+   "triste"
+  ]
+ },
+ {
+  "id": "tormenta",
+  "archivo": "tormenta.json",
+  "grupo": "naturaleza",
+  "codigo": "1f329_fe0f",
+  "raices": [
+   "tormenta",
+   "pelea",
+   "crisis"
+  ]
+ },
+ {
+  "id": "casa",
+  "archivo": "casa.json",
+  "grupo": "naturaleza",
+  "codigo": "1f3e0",
+  "raices": [
+   "casa",
+   "hogar",
+   "mansion"
+  ]
+ },
+ {
+  "id": "casa-abandonada",
+  "archivo": "casa-abandonada.json",
+  "grupo": "naturaleza",
+  "codigo": "1f3da_fe0f",
+  "raices": [
+   "abandon",
+   "ruina"
+  ]
+ },
+ {
+  "id": "serpiente",
+  "archivo": "serpiente.json",
+  "grupo": "animales",
+  "codigo": "1f40d",
+  "raices": [
+   "serpiente",
+   "traicion",
+   "vibora"
+  ]
+ },
+ {
+  "id": "perro",
+  "archivo": "perro.json",
+  "grupo": "animales",
+  "codigo": "1f415",
+  "raices": [
+   "perro",
+   "mascota"
+  ]
+ },
+ {
+  "id": "mono",
+  "archivo": "mono.json",
+  "grupo": "animales",
+  "codigo": "1f412",
+  "raices": [
+   "mono"
+  ]
+ },
+ {
+  "id": "pajaro",
+  "archivo": "pajaro.json",
+  "grupo": "animales",
+  "codigo": "1f426",
+  "raices": [
+   "pajaro",
+   "libre"
+  ]
+ },
+ {
+  "id": "leon",
+  "archivo": "leon.json",
+  "grupo": "animales",
+  "codigo": "1f981",
+  "raices": [
+   "leon"
+  ]
+ },
+ {
+  "id": "cerdo",
+  "archivo": "cerdo.json",
+  "grupo": "animales",
+  "codigo": "1f416",
+  "raices": [
+   "cerdo"
+  ]
+ },
+ {
+  "id": "unicornio",
+  "archivo": "unicornio.json",
+  "grupo": "animales",
+  "codigo": "1f984",
+  "raices": [
+   "unicornio"
+  ]
+ },
+ {
+  "id": "aguila",
+  "archivo": "aguila.json",
+  "grupo": "animales",
+  "codigo": "1f985",
+  "raices": [
+   "aguila"
+  ]
+ },
+ {
+  "id": "sirena-policia",
+  "archivo": "sirena-policia.json",
+  "grupo": "encierro",
+  "codigo": "1f6a8",
+  "raices": [
+   "policia",
+   "deten",
+   "arrest",
+   "polic"
+  ]
+ },
+ {
+  "id": "candado",
+  "archivo": "candado.json",
+  "grupo": "encierro",
+  "codigo": "1f512",
+  "raices": [
+   "encerr",
+   "prision",
+   "carcel",
+   "bloque"
+  ]
+ },
+ {
+  "id": "cadenas",
+  "archivo": "cadenas.json",
+  "grupo": "encierro",
+  "codigo": "26d3_fe0f",
+  "raices": [
+   "cadena",
+   "preso",
+   "atado",
+   "contrato"
+  ]
+ },
+ {
+  "id": "pare",
+  "archivo": "pare.json",
+  "grupo": "encierro",
+  "codigo": "1f6d1",
+  "raices": [
+   "frena",
+   "alto",
+   "prohib"
+  ]
+ },
+ {
+  "id": "corazon",
+  "archivo": "corazon.json",
+  "grupo": "amor",
+  "codigo": "2764_fe0f",
+  "raices": [
+   "amor",
+   "novi",
+   "pareja"
+  ]
+ },
+ {
+  "id": "corazon-roto",
+  "archivo": "corazon-roto.json",
+  "grupo": "amor",
+  "codigo": "1f494",
+  "raices": [
+   "ruptura",
+   "termin",
+   "separ",
+   "divorci"
+  ]
+ },
+ {
+  "id": "anillo",
+  "archivo": "anillo.json",
+  "grupo": "amor",
+  "codigo": "1f48d",
+  "raices": [
+   "boda",
+   "compromi",
+   "anillo",
+   "casa"
+  ]
+ },
+ {
+  "id": "beso",
+  "archivo": "beso.json",
+  "grupo": "amor",
+  "codigo": "1f48b",
+  "raices": [
+   "beso"
+  ]
+ },
+ {
+  "id": "rosa",
+  "archivo": "rosa.json",
+  "grupo": "amor",
+  "codigo": "1f339",
+  "raices": [
+   "rosa",
+   "romant"
+  ]
+ },
+ {
+  "id": "llanto",
+  "archivo": "llanto.json",
+  "grupo": "amor",
+  "codigo": "1f62d",
+  "raices": [
+   "llor",
+   "triste"
+  ]
+ },
+ {
+  "id": "grito",
+  "archivo": "grito.json",
+  "grupo": "amor",
+  "codigo": "1f631",
+  "raices": [
+   "grit",
+   "miedo",
+   "susto"
+  ]
+ },
+ {
+  "id": "cabeza-explota",
+  "archivo": "cabeza-explota.json",
+  "grupo": "amor",
+  "codigo": "1f92f",
+  "raices": [
+   "impact",
+   "increibl"
+  ]
+ },
+ {
+  "id": "ojos",
+  "archivo": "ojos.json",
+  "grupo": "amor",
+  "codigo": "1f440",
+  "raices": [
+   "mira",
+   "chism",
+   "descubr"
+  ]
+ },
+ {
+  "id": "silencio",
+  "archivo": "silencio.json",
+  "grupo": "amor",
+  "codigo": "1f92b",
+  "raices": [
+   "secreto",
+   "callad"
+  ]
+ },
+ {
+  "id": "habla",
+  "archivo": "habla.json",
+  "grupo": "amor",
+  "codigo": "1f5e3_fe0f",
+  "raices": [
+   "dijo",
+   "habl",
+   "declar"
+  ]
+ },
+ {
+  "id": "flash-camara",
+  "archivo": "flash-camara.json",
+  "grupo": "escandalo",
+  "codigo": "1f4f8",
+  "raices": [
+   "foto",
+   "camara",
+   "paparazzi"
+  ]
+ },
+ {
+  "id": "fuego",
+  "archivo": "fuego.json",
+  "grupo": "escandalo",
+  "codigo": "1f525",
+  "raices": [
+   "polemica",
+   "caliente",
+   "fuego"
+  ]
+ },
+ {
+  "id": "bomba",
+  "archivo": "bomba.json",
+  "grupo": "escandalo",
+  "codigo": "1f4a3",
+  "raices": [
+   "bomba",
+   "explot",
+   "revel"
+  ]
+ },
+ {
+  "id": "rayo",
+  "archivo": "rayo.json",
+  "grupo": "escandalo",
+  "codigo": "26a1",
+  "raices": [
+   "impact",
+   "golpe"
+  ]
+ },
+ {
+  "id": "megafono",
+  "archivo": "megafono.json",
+  "grupo": "escandalo",
+  "codigo": "1f4e3",
+  "raices": [
+   "anunci",
+   "public"
+  ]
+ },
+ {
+  "id": "claqueta",
+  "archivo": "claqueta.json",
+  "grupo": "escandalo",
+  "codigo": "1f3ac",
+  "raices": [
+   "serie",
+   "pelicula",
+   "grab"
+  ]
+ },
+ {
+  "id": "dinero-volando",
+  "archivo": "dinero-volando.json",
+  "grupo": "exito",
+  "codigo": "1f4b8",
+  "raices": [
+   "dinero",
+   "gast",
+   "plata"
+  ]
+ },
+ {
+  "id": "cara-dinero",
+  "archivo": "cara-dinero.json",
+  "grupo": "exito",
+  "codigo": "1f911",
+  "raices": [
+   "millon",
+   "rico",
+   "fortuna"
+  ]
+ },
+ {
+  "id": "corona",
+  "archivo": "corona.json",
+  "grupo": "exito",
+  "codigo": "1f451",
+  "raices": [
+   "corona",
+   "reina",
+   "gan"
+  ]
+ },
+ {
+  "id": "trofeo",
+  "archivo": "trofeo.json",
+  "grupo": "exito",
+  "codigo": "1f3c6",
+  "raices": [
+   "trofeo",
+   "premio",
+   "gan"
+  ]
+ },
+ {
+  "id": "medalla",
+  "archivo": "medalla.json",
+  "grupo": "exito",
+  "codigo": "1f947",
+  "raices": [
+   "medalla",
+   "primer"
+  ]
+ },
+ {
+  "id": "destellos",
+  "archivo": "destellos.json",
+  "grupo": "exito",
+  "codigo": "2728",
+  "raices": [
+   "brill",
+   "nuevo"
+  ]
+ },
+ {
+  "id": "aplausos",
+  "archivo": "aplausos.json",
+  "grupo": "exito",
+  "codigo": "1f44f",
+  "raices": [
+   "aplaus",
+   "public"
+  ]
+ }
+]

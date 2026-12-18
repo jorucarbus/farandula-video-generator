@@ -27,6 +27,7 @@
     "google-auth-library": "^10.9.0",
     "googleapis": "^173.0.0",
     "gsap": "^3.15.1",
+    "lottie-web": "^5.13.0",
     "multer": "^2.2.0",
     "playwright-core": "^1.66.0",
     "topojson-client": "3.1.0",

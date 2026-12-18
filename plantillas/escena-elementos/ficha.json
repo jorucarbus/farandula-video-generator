@@ -1,0 +1,9 @@
+{
+ "tipo": "escena",
+ "nombre": "Escena con elementos",
+ "descripcion": "Tarjeta con el ambiente de la historia (playa, fiesta, encierro, noche…) y 1 a 3 emojis animados que entran con rebote. Para contar DÓNDE o QUÉ pasa: se fue a la playa, fiesta, lo detuvieron.",
+ "inspiracion": "Animated Noto Emoji (Google, CC BY 4.0)",
+ "ancho": 820, "alto": 430, "ancla": { "x": 0.5, "y": 0.5 }, "flota": true,
+ "sonidos": [{ "t": 0, "sonido": "whoosh", "db": -8 }, { "t": 0.35, "sonido": "pop", "db": -6 }],
+ "ejemplo": { "elementos": ["sol", "ola", "avion"], "etiqueta": "se fue a Cancún", "ambiente": "playa" }
+}

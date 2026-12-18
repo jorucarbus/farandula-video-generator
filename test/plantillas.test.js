@@ -7,7 +7,7 @@ test('catálogo: cada plantilla tiene ficha válida y su HTML', () => {
   const cat = PL.catalogo();
   assert.ok(cat.length >= 7);
   for (const f of cat) {
-    assert.ok(['insignia', 'sello', 'cifra', 'marco', 'cita', 'lista', 'retrato', 'vs', 'mapa', 'historia', 'urgente', 'tiempo', 'contador', 'lupa', 'polemica', 'antes', 'letras'].includes(f.tipo), f.id + ': tipo');
+    assert.ok(['insignia', 'sello', 'cifra', 'marco', 'cita', 'lista', 'retrato', 'vs', 'mapa', 'historia', 'urgente', 'tiempo', 'contador', 'lupa', 'polemica', 'antes', 'letras', 'escena', 'recorrido'].includes(f.tipo), f.id + ': tipo');
     assert.ok(f.ancho > 0 && f.alto > 0, f.id + ': tamaño');
     assert.ok(fs.existsSync(path.join(f.dir, 'plantilla.html')), f.id + ': html');
     assert.ok(/window\.armar\s*=/.test(fs.readFileSync(path.join(f.dir, 'plantilla.html'), 'utf8')), f.id + ': armar');
