@@ -1,0 +1,23 @@
+{
+ "tipo": "letras",
+ "nombre": "Letras con falla (glitch)",
+ "descripcion": "La frase entra con cortes de señal en rojo y celeste y se estabiliza. Para filtraciones, capturas, «se le escapó», escándalos en redes.",
+ "inspiracion": "https://codepen.io/mariiinda/pen/vYNqoNm",
+ "ancho": 1000,
+ "alto": 380,
+ "ancla": {
+  "x": 0.5,
+  "y": 0.5
+ },
+ "flota": true,
+ "sonidos": [
+  {
+   "t": 0,
+   "sonido": "whoosh",
+   "db": -6
+  }
+ ],
+ "ejemplo": {
+  "texto": "SE FILTRÓ EL CHAT"
+ }
+}

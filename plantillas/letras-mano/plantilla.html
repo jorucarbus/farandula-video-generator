@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.t { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 40px; }
+.t { font: 118px/1.05 'Ink Free'; font-weight: bold; color: #fff; filter: drop-shadow(0 4px 0 rgba(0,0,0,.55)) drop-shadow(0 8px 12px rgba(0,0,0,.4)); flex-direction: column; }
+svg { position: absolute; left: 0; top: 0; overflow: visible; }
+path { fill: none; stroke: var(--rojo); stroke-width: 12; stroke-linecap: round; filter: drop-shadow(0 4px 4px rgba(0,0,0,.35)); }
+</style></head><body><div class="raiz"><div class="t"><span class="tx"></span></div><svg><path/></svg></div>
+<script>
+window.armar = d => {
+  document.body.style.setProperty('--rojo', d.colores.rojo);
+  const tx = $('.tx'); tx.textContent = d.texto || ''; const L = partir(tx, 'letras'); ajustar(tx.querySelector('.bloque'), d.alto - 70, 50); const b = tx.getBoundingClientRect(), r = azar(d.texto);
+  const y = b.bottom + 6, x0 = b.left + 10, x1 = b.right - 10, p = $('path'); $('svg').setAttribute('width', d.ancho); $('svg').setAttribute('height', d.alto);
+  let dd = `M ${x0} ${y}`; for (let k = 1; k <= 6; k++) dd += ` L ${x0 + (x1 - x0) * k / 6} ${y + (k % 2 ? -7 : 5) + (r() - 0.5) * 6}`; p.setAttribute('d', dd);
+  const lar = p.getTotalLength(), tl = gsap.timeline({ paused: true }), dt = Math.min(0.08, 1.3 / Math.max(1, L.length));
+  L.forEach((l, i) => tl.fromTo(l, { clipPath: 'inset(-20% 100% -20% -5%)', y: 4 }, { clipPath: 'inset(-20% -5% -20% -5%)', y: 0, duration: dt * 1.6, ease: 'none' }, i * dt));
+  tl.fromTo(p, { strokeDasharray: lar, strokeDashoffset: lar }, { strokeDashoffset: 0, duration: 0.4, ease: 'power2.inOut' }, L.length * dt + 0.05);
+  return tl;
+};
+</script></body></html>

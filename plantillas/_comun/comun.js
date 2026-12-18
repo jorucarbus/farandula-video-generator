@@ -18,3 +18,15 @@ window.encajarFoto = (img, lado, foco) => new Promise(ok => {
   };
   if (img.complete && img.naturalWidth) listo(); else { img.onload = listo; img.onerror = () => ok(); }
 });
+// Parte el texto de `el` en <span> por letra (cada palabra en un .pal para que no se corte a media palabra) o por palabra.
+window.partir = (el, modo = 'letras') => {
+  const palabras = String(el.textContent).trim().split(/\s+/), caja = el; el.textContent = ''; el = document.createElement('span'); el.className = 'bloque'; el.style.display = 'block'; el.style.maxWidth = '100%'; caja.appendChild(el);
+  palabras.forEach((p, i) => {
+    const w = document.createElement('span'); w.className = 'pal'; w.style.display = 'inline-block'; w.style.whiteSpace = 'nowrap';
+    if (modo === 'letras') [...p].forEach(c => { const s = document.createElement('span'); s.className = 'let'; s.style.display = 'inline-block'; s.textContent = c; w.appendChild(s); }); else w.textContent = p;
+    el.appendChild(w); if (i < palabras.length - 1) el.appendChild(document.createTextNode(' '));
+  });
+  return modo === 'letras' ? [...el.querySelectorAll('.let')] : [...el.querySelectorAll('.pal')];
+};
+// Azar con semilla: la misma plantilla con el mismo texto graba siempre igual (la caché depende de eso).
+window.azar = semilla => { let s = 0; for (const c of String(semilla)) s = (s * 31 + c.charCodeAt(0)) >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; };

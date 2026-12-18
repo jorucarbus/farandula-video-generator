@@ -1,0 +1,23 @@
+{
+ "tipo": "letras",
+ "nombre": "Letras de golpe",
+ "descripcion": "Cada palabra cae de golpe desde la cámara y sacude el cuadro. Para la frase fuerte: «LO DEJÓ», «LA BLOQUEÓ».",
+ "inspiracion": "https://codepen.io/GreenSock/pen/xxmaNYj",
+ "ancho": 1000,
+ "alto": 380,
+ "ancla": {
+  "x": 0.5,
+  "y": 0.5
+ },
+ "flota": true,
+ "sonidos": [
+  {
+   "t": 0.2,
+   "sonido": "golpe",
+   "db": -3
+  }
+ ],
+ "ejemplo": {
+  "texto": "LA BLOQUEÓ DE TODO"
+ }
+}

@@ -1,0 +1,29 @@
+{
+ "tipo": "letras",
+ "nombre": "Letrero de neón",
+ "descripcion": "La frase se prende como un letrero de neón que parpadea y queda encendido. Para fiestas, reality, noches, discotecas.",
+ "inspiracion": "https://codepen.io/GeorgePark/pen/MrjbEr",
+ "ancho": 1000,
+ "alto": 380,
+ "ancla": {
+  "x": 0.5,
+  "y": 0.5
+ },
+ "flota": true,
+ "sonidos": [
+  {
+   "t": 0.1,
+   "sonido": "clic",
+   "db": -8
+  },
+  {
+   "t": 0.5,
+   "sonido": "clic",
+   "db": -8
+  }
+ ],
+ "ejemplo": {
+  "texto": "Noche de fiesta",
+  "color": "rosa"
+ }
+}

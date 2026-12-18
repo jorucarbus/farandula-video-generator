@@ -1,0 +1,23 @@
+{
+ "tipo": "letras",
+ "nombre": "Máquina de escribir",
+ "descripcion": "Una tira de papel donde la frase se escribe letra por letra con cursor. Para mensajes, comunicados, lo que «escribió» alguien.",
+ "inspiracion": "https://codepen.io/JDN/pen/YzpRWbg",
+ "ancho": 1000,
+ "alto": 380,
+ "ancla": {
+  "x": 0.5,
+  "y": 0.5
+ },
+ "flota": true,
+ "sonidos": [
+  {
+   "t": 0,
+   "sonido": "clic",
+   "db": -10
+  }
+ ],
+ "ejemplo": {
+  "texto": "Ya no somos nada, suerte en tu vida."
+ }
+}

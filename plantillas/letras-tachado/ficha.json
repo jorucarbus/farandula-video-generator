@@ -1,0 +1,29 @@
+{
+ "tipo": "letras",
+ "nombre": "Tachado y corregido",
+ "descripcion": "Aparece una palabra, la tacha un plumón rojo y abajo se escribe la verdad. Para giros: «AMIGAS → ¡RIVALES!», «novio → ex».",
+ "inspiracion": "https://codepen.io/collection/ExBwoK",
+ "ancho": 1000,
+ "alto": 440,
+ "ancla": {
+  "x": 0.5,
+  "y": 0.5
+ },
+ "flota": true,
+ "sonidos": [
+  {
+   "t": 0.45,
+   "sonido": "whoosh",
+   "db": -6
+  },
+  {
+   "t": 0.85,
+   "sonido": "pop",
+   "db": -5
+  }
+ ],
+ "ejemplo": {
+  "texto": "AMIGAS",
+  "cambio": "¡RIVALES!"
+ }
+}

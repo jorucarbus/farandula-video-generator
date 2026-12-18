@@ -58,7 +58,7 @@ async function grabar(id, datos = {}, { escala = 1, fps = 30 } = {}) {
   const f = ficha(id); if (!f) throw new Error('plantilla desconocida: ' + id);
   const html = path.join(f.dir, 'plantilla.html'), comun = path.join(DIR, '_comun', 'base.css');
   const caja = { ancho: Math.round((datos.caja && datos.caja.ancho) || f.ancho), alto: Math.round((datos.caja && datos.caja.alto) || f.alto) };
-  const clave = crypto.createHash('sha1').update(JSON.stringify([id, datos, escala, fps, caja, mtime(html), mtime(path.join(f.dir, 'ficha.json')), mtime(comun)])).digest('hex').slice(0, 16);
+  const clave = crypto.createHash('sha1').update(JSON.stringify([id, datos, escala, fps, caja, mtime(html), mtime(path.join(f.dir, 'ficha.json')), mtime(comun), mtime(path.join(DIR, '_comun', 'comun.js'))])).digest('hex').slice(0, 16);
   const dir = path.join(CACHE, `${id}-${clave}`), listo = path.join(dir, 'listo.json');
   if (fs.existsSync(listo)) return { dir, ...JSON.parse(fs.readFileSync(listo, 'utf8')) };
   const b = await navegador(), pg = await b.newPage({ viewport: { width: caja.ancho, height: caja.alto }, deviceScaleFactor: escala });

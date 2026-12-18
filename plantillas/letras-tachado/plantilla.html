@@ -1,0 +1,23 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.t { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 40px; }
+.a { position: absolute; left: 0; right: 0; top: 20px; height: 190px; display: flex; align-items: center; justify-content: center; font: 130px/1 'Big Shoulders'; color: #fff; text-transform: uppercase; filter: drop-shadow(0 8px 10px rgba(0,0,0,.45)); }
+.a span { position: relative; display: inline-block; }
+.raya { position: absolute; left: -4%; right: -4%; top: 46%; height: 22px; background: var(--rojo); border-radius: 12px; transform: rotate(-5deg); box-shadow: 0 4px 6px rgba(0,0,0,.35); }
+.b { position: absolute; left: 0; right: 0; top: 210px; height: 220px; display: flex; align-items: center; justify-content: center; font: bold 150px/1 'Ink Free'; color: var(--rojo); filter: drop-shadow(0 3px 0 #fff) drop-shadow(0 -3px 0 #fff) drop-shadow(3px 0 0 #fff) drop-shadow(-3px 0 0 #fff) drop-shadow(0 10px 12px rgba(0,0,0,.45)); }
+</style></head><body><div class="raiz"><div class="a"><span><i class="tx"></i><div class="raya"></div></span></div><div class="b"></div></div>
+<script>
+window.armar = d => {
+  document.body.style.setProperty('--rojo', d.colores.rojo);
+  const encoger = (el, max) => { el.style.whiteSpace = 'nowrap'; let t = parseFloat(getComputedStyle(el).fontSize); while (el.getBoundingClientRect().width > max && t > 40) { t -= 3; el.style.fontSize = t + 'px'; } };
+  const tx = $('.tx'); tx.style.fontStyle = 'normal'; tx.textContent = d.texto || ''; encoger($('.a span'), d.ancho - 120);
+  const b = $('.b'); b.innerHTML = '<span class="bt"></span>'; $('.bt').textContent = d.cambio || ''; encoger($('.bt'), d.ancho - 80);
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo('.a span', { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, ease: 'power3.out' }, 0)
+    .fromTo('.raya', { scaleX: 0, transformOrigin: 'left center' }, { scaleX: 1, duration: 0.3, ease: 'power2.in' }, 0.45)
+    .to('.tx', { opacity: 0.55, duration: 0.2 }, 0.75)
+    .fromTo('.b', { scale: 0, rotation: -12 }, { scale: 1, rotation: -4, duration: 0.45, ease: 'back.out(2.6)' }, 0.85);
+  return tl;
+};
+</script></body></html>

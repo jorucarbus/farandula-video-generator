@@ -1,0 +1,29 @@
+{
+ "tipo": "letras",
+ "nombre": "Revelación (letras que se descifran)",
+ "descripcion": "Una franja negra donde las letras giran al azar hasta descifrar la frase. Para un secreto, un nombre que se revela, «la otra es…».",
+ "inspiracion": "https://codepen.io/DeveloperZahid/pen/emmKNem",
+ "ancho": 1000,
+ "alto": 380,
+ "ancla": {
+  "x": 0.5,
+  "y": 0.5
+ },
+ "flota": true,
+ "sonidos": [
+  {
+   "t": 0,
+   "sonido": "whoosh",
+   "db": -6
+  },
+  {
+   "t": 1.25,
+   "sonido": "golpe",
+   "db": -6
+  }
+ ],
+ "ejemplo": {
+  "texto": "LA OTRA ES SU PRIMA",
+  "etiqueta": "REVELADO"
+ }
+}

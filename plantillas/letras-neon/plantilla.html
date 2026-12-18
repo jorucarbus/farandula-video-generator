@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../_comun/base.css">
+<script src="../../node_modules/gsap/dist/gsap.min.js"></script><script src="../_comun/comun.js"></script>
+<style>
+.t { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 40px; }
+.marco { position: absolute; inset: 26px 40px; border: 7px solid #fff; border-radius: 34px; box-shadow: 0 0 6px #fff, 0 0 18px var(--neon), 0 0 40px var(--neon), inset 0 0 18px var(--neon); }
+.t { font: 112px/1.05 'Segoe Script'; font-weight: bold; color: #fff; text-shadow: 0 0 5px #fff, 0 0 14px var(--neon), 0 0 30px var(--neon), 0 0 60px var(--neon), 0 0 90px var(--neon); padding: 0 80px; }
+</style></head><body><div class="raiz"><div class="marco"></div><div class="t"></div></div>
+<script>
+const NEON = { rosa: '#ff2d95', azul: '#2dd4ff', verde: '#39ff88', amarillo: '#ffd21f', rojo: '#ff2448' };
+window.armar = d => {
+  document.body.style.setProperty('--neon', NEON[d.color] || NEON.rosa);
+  const t = $('.t'); t.textContent = d.texto || ''; const L = partir(t, 'letras'); ajustar(t.querySelector('.bloque'), d.alto - 90, 44); const r = azar(d.texto), floja = L[Math.floor(r() * L.length)];
+  const bq = t.querySelector('.bloque'); bq.style.display = 'inline-block'; const b = bq.getBoundingClientRect(); Object.assign($('.marco').style, { left: b.left - 40 + 'px', top: b.top - 22 + 'px', width: b.width + 80 + 'px', height: b.height + 44 + 'px', right: 'auto', bottom: 'auto' });
+  const tl = gsap.timeline({ paused: true }); tl.set(['.marco', '.t'], { opacity: 0 }, 0);
+  [[0.08, 1], [0.14, 0.15], [0.22, 1], [0.3, 0.3], [0.5, 1], [0.56, 0.4], [0.62, 1]].forEach(([s, o]) => tl.set('.t', { opacity: o }, s));
+  [[0.3, 1], [0.36, 0.2], [0.44, 1]].forEach(([s, o]) => tl.set('.marco', { opacity: o }, s));
+  if (floja) [[0.9, 0.25], [0.96, 1], [1.2, 0.3], [1.26, 1]].forEach(([s, o]) => tl.set(floja, { opacity: o }, s));
+  tl.fromTo('.raiz', { scale: 0.97 }, { scale: 1, duration: 1.3, ease: 'power1.out' }, 0);
+  return tl;
+};
+</script></body></html>

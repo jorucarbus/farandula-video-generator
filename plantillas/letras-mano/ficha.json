@@ -1,0 +1,23 @@
+{
+ "tipo": "letras",
+ "nombre": "Escrito a mano",
+ "descripcion": "La frase se escribe a mano, como con plumón, y se subraya en rojo. Para lo íntimo: una dedicatoria, una indirecta, «te amo», un mensaje.",
+ "inspiracion": "https://codepen.io/yasingencnet/pen/mdaEGqW",
+ "ancho": 1000,
+ "alto": 380,
+ "ancla": {
+  "x": 0.5,
+  "y": 0.5
+ },
+ "flota": true,
+ "sonidos": [
+  {
+   "t": 0.2,
+   "sonido": "whoosh",
+   "db": -10
+  }
+ ],
+ "ejemplo": {
+  "texto": "te voy a extrañar"
+ }
+}

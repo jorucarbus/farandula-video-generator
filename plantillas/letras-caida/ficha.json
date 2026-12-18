@@ -1,0 +1,23 @@
+{
+ "tipo": "letras",
+ "nombre": "Letras que caen y rebotan",
+ "descripcion": "Las letras caen una a una desde arriba y rebotan al llegar. Más juguetón: para burlas, chismes ligeros, «¡se casan!».",
+ "inspiracion": "https://codepen.io/roberto-rossi-the-reactor/pen/JjMjvqp",
+ "ancho": 1000,
+ "alto": 380,
+ "ancla": {
+  "x": 0.5,
+  "y": 0.5
+ },
+ "flota": true,
+ "sonidos": [
+  {
+   "t": 0.3,
+   "sonido": "pop",
+   "db": -6
+  }
+ ],
+ "ejemplo": {
+  "texto": "¡SE CASAN!"
+ }
+}
