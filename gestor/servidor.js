@@ -931,6 +931,8 @@ app.post('/api/render-publicado', (req, res) => {
     if (!/^[\w.-]+\.mp4$/i.test(n) || !(fs.existsSync(path.join(G.DM, 'renders', n)) || fs.existsSync(path.join(G.DM, 'compilados', comp, n)))) throw new Error('video desconocido');
     const est = leerPublicados(); est[n] = publicado ? { publicado: true, fecha: new Date().toISOString(), linkPost: String(linkPost || '').slice(0, 300) } : { publicado: false };
     require('../edl/respaldoIndice').escribirSeguro(F_PUBLICADOS, est); ok(res, est[n]);
+    // Drive: publicado = a la subcarpeta «archivo» del canal; desmarcado = de vuelta (edl/archivoDrive.js). En segundo plano: Drive no frena la respuesta.
+    const AD = require('../edl/archivoDrive'); (publicado ? AD.archivar : AD.desarchivar)(n).then(r => { if (r.movidos || (r.fallos && r.fallos.length)) console.log(`Drive ${publicado ? 'archivo' : 'desarchivo'} ${n}: ${r.movidos} movido(s)${r.fallos && r.fallos.length ? ' · fallos: ' + r.fallos.join('; ') : ''}`); }).catch(e => console.log(`Drive archivo ${n}: ${String(e.message).slice(0, 120)}`));
   } catch (e) { mal(res, e); }
 });
 // Ficha de publicación de un video listo: lo que se pega en las redes (título, descripción, hashtags) y de dónde salió. Sale del guion guardado junto al render.
