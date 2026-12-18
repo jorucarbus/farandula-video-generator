@@ -7,12 +7,14 @@ const { ubicarCita, textoConMarcas, bloquesDeTexto } = require('./citas');
 const { palabrasDeGuion, normalizar } = require('../edl/tiemposPalabras');
 const VOC = require('./voces'), POD = require('./podcast');
 
-const GANCHO = [1.8, 5.5], CONTEXTO = [4, 13], REMATE = [4, 18], VENTANA = 150;
+const GANCHO = [1.2, 7], CONTEXTO = [4, 13], REMATE = [4, 18], VENTANA = 150;
 const PROMPT = `Eres editor de videos cortos de farándula. Te paso un fragmento de la transcripción de {QUE}; entre « » está la CITA elegida.
 Con ella se arma un video así: GANCHO (clip) → narrador → CONTEXTO (clip) → narrador → REMATE (clip, el video termina ahí).
 Devuelve trozos COPIADOS PALABRA POR PALABRA de la transcripción (sin corregir, sin unir partes separadas, sin las etiquetas [ ]):
 1. "remate": la parte más impactante de la CITA, completa, con la frase entera para que se entienda bien. De 5 a 13 segundos (unas 12 a 35 palabras). Sale de DENTRO de « ».
-2. "ganchos": dos opciones distintas, la mejor primero: lo más fuerte del remate en 2 a 5 segundos (5 a 14 palabras), que salga de DENTRO del remate, de UNA sola persona.
+2. "ganchos": dos opciones distintas, la mejor primero: la frase MÁS CONTUNDENTE del remate (la acusación, la revelación, el golpe o la frase polémica), en 2 a 7 segundos (5 a 18 palabras), que salga de DENTRO del remate, de UNA sola persona.
+   Tiene que ser una idea COMPLETA que se entienda sola y deje con ganas de ver el final: termina en la palabra fuerte, no en una coma ni a media frase.
+   NO sirven: el arranque de la frase («Yo no sé por qué pero…», «mándame un video»), muletillas, ni la preparación antes del golpe. Si el golpe está al final del remate, el gancho es ese final.
    Nunca cortes un «no», una condición («si…»), una pregunta o una broma de modo que parezca otra cosa.
 3. "contexto": otro trozo de 6 a 12 segundos (15 a 35 palabras) que ayude a entender el remate (de quién o de qué habla, cómo empezó), de una idea completa y que hable de LO MISMO. Primero busca en la
    parte de la CITA que no usaste en el remate; si no, justo antes o después. No puede repetir el remate. Cerca en el tiempo no es lo mismo que relacionado: si nada trata del mismo tema, pon "".
@@ -35,23 +37,27 @@ const corteSuave = (P, i) => corteEntre(P, i) || ARRANCA.test(P[i + 1].w);
 
 // Devuelve {a, b} (índices en P) con el gancho corregido si hace falta, o { no: motivo }.
 function revisarGancho(P, a, b) {
-  let i = a; while (!corteEntre(P, i - 1) && a - i < 12) i--;                       // inicio de la frase
+  let i = a; while (!corteSuave(P, i - 1) && a - i < 12) i--;                       // inicio de la frase (también «…amigas | Yo he escuchado»)
   const antes = P.slice(i, a).map(p => p.w.toLowerCase().replace(/[^\p{L}]/gu, '')), enlace = antes.map(w => ENLACE.has(w)).lastIndexOf(true);
   let nueva = -1; for (let k = i; k <= a; k++) if (k > i && (OTRA.test(P[k].w) || (k === a && ENLACE.has(P[k].w.toLowerCase())))) nueva = k - i;
   if (antes.some((w, k) => (CONDICION.has(w) && antes.length - k <= 8) || (CAMBIA.has(w) && k > enlace && k >= nueva))) a = i;
   while (a < b && SOBRA.has(P[a].w.toLowerCase()) && dur(P, a + 1, b) >= GANCHO[0]) a++; // «Porque yo hace 5 años…» arranca en «yo»
   // muy largo: retrocede solo hasta donde empieza otra idea («yo estoy con esa persona | Y punto»), nunca a media frase
+  if (dur(P, a, b) > GANCHO[1]) { let k = a + 1; while (k < b && (dur(P, k, b) > GANCHO[1] || !corteSuave(P, k - 1))) k++; if (k < b && dur(P, k, b) >= GANCHO[0] && corteSuave(P, b)) a = k; }
   if (dur(P, a, b) > GANCHO[1]) { let q = b - 1; while (q > a && (dur(P, a, q) > GANCHO[1] || !(corteEntre(P, q) || OTRA.test(P[q + 1].w)))) q--; if (q > a) b = q; }
   let f = b; while (!corteEntre(P, f) && f - b < 12) f++;                           // fin de la frase
   if (/\?["»”)]*$/.test(P[f].w) && f !== b) b = f;
   if (/\?/.test(P[b].w) && !/^¿/.test(P[a].w)) a = Math.min(a, i);
-  const sigue = plano(P.slice(b + 1, Math.min(P.length, Math.max(f, b + 7) + 1)).filter(p => p.s - P[b].e < 4).map(p => p.w).join(' '));
+  // «Mentira» de OTRA persona es debate, no retractación: solo cuenta lo que sigue diciendo quien habla
+  const quien = P[b].v && P[b].v !== '-' ? P[b].n || P[b].v : null, mismo = p => !quien || !p.v || p.v === '-' || (p.n || p.v) === quien;
+  const sigue = plano(P.slice(b + 1, Math.min(P.length, Math.max(f, b + 7) + 1)).filter(p => p.s - P[b].e < 4 && mismo(p)).map(p => p.w).join(' '));
   if (DESMIENTE.test(sigue)) return { no: 'justo después lo desmiente o era broma' };
   if (/^(si|pero si|aunque|a menos|siempre y cuando|solo si|solo que)\b/.test(sigue) && f > b) return { no: 'deja fuera una condición' };
   if (new Set(P.slice(a, b + 1).filter(p => p.v && p.v !== '-').map(p => p.n || p.v)).size > 1) return { no: 'mezcla a dos personas' };
   // no termina a media frase: se corre hasta la coma, pausa o frase siguiente; si no cabe, retrocede a la anterior
   const acaba = k => corteSuave(P, k) || /[,;:]$/.test(P[k].w) || P[k + 1].s - P[k].e > 0.2 || /^(porque|pero|y|cuando|aunque)$/i.test(P[k + 1].w);
-  let q = b; while (!acaba(q) && dur(P, a, q) <= GANCHO[1]) q++; if (dur(P, a, q) > GANCHO[1]) { q = b; while (q > a && !acaba(q)) q--; } b = q;
+  let q = b; while (!corteSuave(P, q) && dur(P, a, q) <= GANCHO[1]) q++;
+  if (dur(P, a, q) > GANCHO[1]) { q = b; while (!acaba(q) && dur(P, a, q) <= GANCHO[1]) q++; if (dur(P, a, q) > GANCHO[1]) { q = b; while (q > a && !acaba(q)) q--; } } b = q;
   const d = dur(P, a, b); if (d < GANCHO[0] || d > GANCHO[1]) return { no: `dura ${d.toFixed(1)} s` };
   return { a, b };
 }
@@ -75,7 +81,8 @@ TEMA del video: ${tema}. El contexto tiene que tratar de eso y entenderse solo.`
   if (!R || dur(P, R.a, R.b) < 3) R = { a: c0, b: c1 };
   // candidatos a gancho: los del modelo y, de respaldo, las frases del propio remate
   const cand = (Array.isArray(r.ganchos) ? r.ganchos : []).map(t => buscar(t, R.a, R.b, 0.8)).filter(Boolean);
-  for (let i = R.a, k = R.a; i <= R.b; i++) if (corteEntre(P, i) || i === R.b) { cand.push({ a: k, b: i, respaldo: true }); k = i + 1; }
+  const resp = []; for (let i = R.a, k = R.a; i <= R.b; i++) if (corteEntre(P, i) || i === R.b) { resp.push({ a: k, b: i, respaldo: true }); k = i + 1; }
+  cand.push(...resp.reverse().sort((x, y) => cierra(P[y.b].w) - cierra(P[x.b].w)));
   const ganchos = [], pr = VOC.principal(VOC.turnos(P.slice(c0, c1 + 1))), voz = persona && P.slice(c0, c1 + 1).some(p => p.n === persona) ? persona : pr.nombre || pr.voz; // el gancho lo dice quien dice lo principal
   for (const x of cand) {
     const g = revisarGancho(P, x.a, x.b);
