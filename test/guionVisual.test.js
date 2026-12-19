@@ -63,3 +63,11 @@ test('guion visual: no pone CONFIRMADO sobre una frase que niega', () => {
   const r = GV.validar({ momentos: [{ frase: 4, estilo: 'letras-revela', texto: 'no está confirmada', etiqueta: 'CONFIRMADO' }] }, b, [{ id: 'letras-revela' }]);
   assert.equal(r.momentos[0].etiqueta, 'EXCLUSIVO');
 });
+
+test('guion visual: no pone momentos donde el tercio de abajo ya tiene tarjeta (mapa, cifra, cita…)', () => {
+  const b = ['Inicio.', 'Algo pasa en Miami.', 'Otra cosa.', 'Su llegada no está confirmada.'].map(frase => ({ frase }));
+  const r = GV.validar({ momentos: [{ frase: 2, estilo: 'letras-golpe', texto: 'algo pasa' }, { frase: 4, estilo: 'letras-golpe', texto: 'no está confirmada' }] }, b, [{ id: 'letras-golpe' }], undefined, [2]);
+  assert.deepEqual(r.momentos.map(m => m.beat), [4]);
+  const { escenas, cambios } = GV.aplicar(b.map((x, i) => ({ beat: i + 1, principal: i === 3 ? 'mapa' : 'video', extras: [] })), r, b);
+  assert.equal(escenas[3].extras.length, 0); assert.ok(cambios.some(c => /tercio de abajo/.test(c)));
+});

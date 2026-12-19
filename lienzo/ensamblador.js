@@ -167,6 +167,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
   for (let k = 0; k < beats.length; k++) {
     const e = porBeat.get(k); if (!e) continue;
     const der = Boolean(e.muneco && e.muneco.lado === 'der'), slots = (e.muneco && ['mapa', 'cifra', 'lista'].includes(e.principal) ? SLOTS_COMP : (M && ['cifra', 'lista', 'mapa', 'grafico', 'cita'].includes(e.principal)) || e.principal === 'video' ? SLOTS_VIDEO : (SLOTS[e.principal] || SLOTS.muneco).map(p => espejar(p, der))); let s = 0;
+    const cyTercio = alto => { const a = alto / 1920; return Math.min(0.675 + a / 2, 0.97 - a / 2); }; // pedido de ella: las tarjetas de animación van en el tercio inferior de la PANTALLA (no de la tarjeta del video): borde de arriba ≥ 2/3 del alto, nunca sobre las caras
     let nBaja = 0; const cyBaja = () => (e.muneco && !M ? 0.5 : ['cifra', 'lista', 'mapa', 'grafico', 'cita'].includes(e.principal) ? 0.70 : 0.78) - 0.12 * nBaja++; // piezas del último tercio de la frase: la segunda sube un poco
     for (const x of e.extras || []) {
       if (x.tipo === 'insignia' && M && !e.muneco) { // al costado de la tarjeta: 2/3 del ícono por fuera, en el último tercio; se alternan los lados
@@ -184,11 +185,11 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
         if (id) { const datos = { texto: x.texto, ...(x.cambio ? { cambio: x.cambio } : {}), ...(x.etiqueta ? { etiqueta: x.etiqueta } : {}), ...(x.color ? { color: x.color } : {}), ...(x.ambiente ? { ambiente: x.ambiente } : {}) };
           const t0l = tPal(k, x.ancla), t1l = Math.min(fin(k), t0l + 3.2); // un golpe de ~3 s, no la frase entera
           tarjetas.push([t0l, t1l]); // cuenta como tarjeta: las fotos de personas suben y la toma protege las caras
-          elementos.push(PL.pieza({ id, datos: { ...datos, caja: { ancho: 820, alto: (PL.ficha(id) || {}).alto || 380 } }, cx: 0.5, cy: cyBaja(), t0: t0l, t1: t1l })); marca(k, x.ancla); zoomsT.push(t0l); } }
+          const altoL = (PL.ficha(id) || {}).alto || 380; elementos.push(PL.pieza({ id, datos: { ...datos, caja: { ancho: 820, alto: altoL } }, cx: 0.5, cy: cyTercio(altoL), t0: t0l, t1: t1l })); marca(k, x.ancla); zoomsT.push(t0l); } }
       if (x.tipo === 'escena' || x.tipo === 'recorrido') { // GUION VISUAL: tarjeta de ambiente con emojis animados, o el viaje de un lugar a otro
         const id = piel(x.tipo); if (id) { const datos = x.tipo === 'escena' ? { elementos: x.elementos, etiqueta: x.etiqueta || '', ambiente: x.ambiente } : { desde: x.desde, hasta: x.hasta, medio: x.medio, ambiente: x.ambiente };
           const t0l = tPal(k, x.ancla), t1l = Math.min(fin(k) + 0.4, t0l + 4); tarjetas.push([t0l, t1l]);
-          elementos.push(PL.pieza({ id, datos, cx: 0.5, cy: cyBaja(), t0: t0l, t1: t1l })); marca(k, x.ancla); } }
+          elementos.push(PL.pieza({ id, datos, cx: 0.5, cy: cyTercio((PL.ficha(id) || {}).alto || 420), t0: t0l, t1: t1l })); marca(k, x.ancla); } }
       if (x.tipo === 'lupa') { const id = piel('lupa'); if (id) { zoomsT.push(tPal(k, x.ancla)); // como una insignia: al costado de la tarjeta, arriba (donde no hay caras)
         if (M && !e.muneco) { const lado = (nLat++ % 2) ? 'der' : 'izq', R = 0.07 * 1080; const el = PL.pieza({ id, datos: { etiqueta: x.etiqueta }, cx: LAT.cxLateral(lado, R, 1 / 3), cy: LAT.cyArriba(R), t0: tPal(k, x.ancla), t1: fin(k) }); elementos.push(el); laterales.push({ el, lado, zona: 'arriba', alto: 2 * R + 1080 * 0.085 }); }
         else { const p = slots[Math.min(s++, slots.length - 1)]; elementos.push(PL.pieza({ id, datos: { etiqueta: x.etiqueta }, cx: p.cx, cy: p.cy, t0: tPal(k, x.ancla), t1: fin(k) })); }

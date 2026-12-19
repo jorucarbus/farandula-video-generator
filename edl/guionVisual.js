@@ -60,12 +60,13 @@ function textoDeFrase(frase, texto) {
   return String(texto).trim();
 }
 
-function validar(r, beats, lista, extra = { escena: false, recorrido: false }) {
+function validar(r, beats, lista, extra = { escena: false, recorrido: false }, ocupadas = []) {
   const errores = [], ids = new Set(lista.map(e => e.id)), momentos = [], usados = new Map();
   for (const m of Array.isArray(r && r.momentos) ? r.momentos : []) {
     const n = Number(m.frase), b = beats[n - 1], err = x => errores.push(`frase ${m.frase}: ${x}`);
     if (!b) { err('no existe'); continue; }
     if (n === 1) { err('nunca la frase 1'); continue; }
+    if (ocupadas.includes(n)) { err(`frase ${n}: el tercio de abajo ya tiene otra tarjeta`); continue; }
     if (momentos.some(x => Math.abs(x.beat - n) <= 1)) { err('pegado a otro momento'); continue; }
     if (m.estilo === 'escena' && extra.escena) {
       const els = (Array.isArray(m.elementos) ? m.elementos : []).filter(e => ELEMENTOS.some(x => x.id === e)).slice(0, 3);
@@ -97,14 +98,15 @@ function validar(r, beats, lista, extra = { escena: false, recorrido: false }) {
 }
 
 // beats: [{frase}]. Devuelve { momentos, graficos, avisos, origen }. Sin estilos aprobados no llama al modelo.
-async function proponer(beats, { tema = '', llamar = llamarGemini, maxReintentos = 1 } = {}) {
+const BAJAS = ['cifra', 'lista', 'mapa', 'grafico', 'cita']; // principales que ya ocupan el tercio inferior
+async function proponer(beats, { tema = '', llamar = llamarGemini, maxReintentos = 1, ocupadas = [] } = {}) {
   const lista = estilos(), avisos = [], extra = { escena: hay('escena') && ELEMENTOS.length > 0, recorrido: hay('recorrido') };
   if (!lista.length) return { momentos: [], graficos: [], avisos: ['sin estilos de letras aprobados'], origen: 'ninguno' };
-  const mensaje = (tema ? `TEMA: ${tema}\n` : '') + beats.map((b, i) => `${i + 1}. ${b.frase}`).join('\n');
+  const mensaje = (tema ? `TEMA: ${tema}\n` : '') + (ocupadas.length ? `NO elijas momentos en las frases ${ocupadas.join(', ')}: ahí el tercio de abajo ya tiene otra tarjeta.\n` : '') + beats.map((b, i) => `${i + 1}. ${b.frase}`).join('\n');
   let errores = [], mejor = null;
   for (let k = 0; k <= maxReintentos; k++) {
     let r; try { r = await llamar(PROMPT(lista, errores, extra), mensaje); } catch (e) { avisos.push('el modelo falló: ' + String(e.message).slice(0, 100)); break; }
-    const v = validar(r, beats, lista, extra); if (!mejor || v.momentos.length > mejor.momentos.length) mejor = v;
+    const v = validar(r, beats, lista, extra, ocupadas); if (!mejor || v.momentos.length > mejor.momentos.length) mejor = v;
     if (!v.errores.length) break; errores = v.errores.slice(0, 6);
   }
   if (!mejor) return { momentos: [], graficos: [], avisos, origen: 'ninguno' };
@@ -118,7 +120,8 @@ function aplicar(escenas, gv, beats) {
   const out = escenas.map(e => ({ ...e, extras: [...(e.extras || [])] }));
   let ultimaInsignia = -99; const cada = Math.max(3, Math.round(beats.length / 4));
   for (const e of out) {
-    const m = mom.get(e.beat);
+    let m = mom.get(e.beat);
+    if (m && BAJAS.includes(e.principal)) { cambios.push(`frase ${e.beat}: momento «${m.texto || m.estilo}» fuera (el tercio de abajo ya tiene ${e.principal})`); m = null; }
     if (m) {
       const fuera = e.extras.filter(x => ['insignia', 'lupa'].includes(x.tipo)).length; e.extras = e.extras.filter(x => !['insignia', 'lupa'].includes(x.tipo));
       while (e.extras.length >= MAX_EXTRAS) e.extras.pop();
@@ -143,4 +146,4 @@ function aplicar(escenas, gv, beats) {
 
 function guardar(dir, gv, cambios) { try { fs.writeFileSync(path.join(dir, 'guion-visual.json'), JSON.stringify({ ...gv, cambios }, null, 1)); } catch { /* opcional */ } }
 
-module.exports = { ELEMENTOS, MEDIOS, proponer, aplicar, validar, literal, textoDeFrase, guardar, estilos, PROMPT, TONOS, AMBIENTES };
+module.exports = { BAJAS, ELEMENTOS, MEDIOS, proponer, aplicar, validar, literal, textoDeFrase, guardar, estilos, PROMPT, TONOS, AMBIENTES };

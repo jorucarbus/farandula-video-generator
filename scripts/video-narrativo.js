@@ -182,7 +182,7 @@ function sinNegro(ruta, ss) {
   // GUION VISUAL: 3 a 5 momentos elegidos leyendo la historia completa (letras animadas), menos insignias y gráficos solo si el número es la noticia. --sin-guion-visual lo salta.
   if (!process.argv.includes('--sin-llm') && !process.argv.includes('--sin-guion-visual')) {
     try {
-      const GV = require('../edl/guionVisual'), gv = await GV.proponer(g.beats, { tema: g.titulo || '' }), r = GV.aplicar(dir.escenas, gv, g.beats);
+      const GV = require('../edl/guionVisual'), gv = await GV.proponer(g.beats, { tema: g.titulo || '', ocupadas: dir.escenas.filter(e => GV.BAJAS.includes(e.principal)).map(e => e.beat) }), r = GV.aplicar(dir.escenas, gv, g.beats);
       const malas = r.escenas.filter(e => require('../edl/director').validarEscena(e, g.beats, g.hechos, elecciones).length);
       if (!malas.length) dir.escenas = r.escenas; else console.log('GUION VISUAL: no se aplicó (escenas inválidas: ' + malas.map(e => e.beat).join(', ') + ')');
       console.log(`GUION VISUAL (${gv.origen}): ${gv.momentos.length} momento(s)${gv.avisos.length ? ' · ' + gv.avisos.join(' | ') : ''}`); gv.momentos.forEach(m => console.log(`  frase ${m.beat}: ${m.estilo} «${m.texto}» · ${m.motivo}`)); r.cambios.filter(c => !/letras/.test(c)).forEach(c => console.log('  ' + c));
