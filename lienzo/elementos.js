@@ -327,23 +327,28 @@ function mapa({ pais = 'Ecuador', nombrePais, lugar, tPin, cy = 0.5, alto = 0.40
 
 // ── Recuadro vertical redondeado con clip real + marcas a mano encima ───────────────────────────
 // marcas: [{ tipo:'circulo', cx, cy, rx, ry, t, dur? } | { tipo:'subrayado', x0, y0, x1, y1, t, dur? }] en fracciones del recuadro; t ABSOLUTO.
-function ventanaClip({ clip, ss = 0, marcas = [], cy = 0.63, ancho = 0.616, t0, t1 }) {
-  let dir = null, nFrames = 0, WW = 0, HH = 0, fpsClip = 30;
+// cx/ancho/cy: dónde va la tarjeta. completa: el clip llena la pantalla (sin marco). tarjeta: misma caja que el montaje de fondo (lo tapa justo).
+function ventanaClip({ clip, ss = 0, marcas = [], cy = 0.63, cx = 0.5, ancho = 0.616, t0, t1, completa = false, tarjeta = false, salida = false }) {
+  let dir = null, nFrames = 0, WW = 0, HH = 0, fpsClip = 30, CY = cy;
   return {
     t0, t1, tarjetaCy: cy, eventos: [{ t: t0, sonido: 'pop' }, ...marcas.map(m => ({ t: m.t, sonido: 'trazo' }))],
     async preparar({ w, h, fps }) {
       fpsClip = fps; WW = Math.round(w * ancho); HH = Math.round(WW * 16 / 9); nFrames = Math.ceil((t1 - t0) * fps);
+      if (completa) { WW = w; HH = h; CY = 0.5; }
+      else if (tarjeta && h > w) { CY = 0.54; WW = Math.round(w * 0.616); HH = Math.round(WW * 16 / 9); const arriba = h * CY - HH / 2, HHg = Math.round(h * FONDO_MONTAJE - arriba); if (HHg > HH) { HH = HHg; WW = Math.round(HH * 9 / 16); CY = (arriba + HH / 2) / h; } }
+      WW += WW % 2; HH += HH % 2;
       dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ventana-'));
       await new Promise((res, rej) => execFile(process.env.FFMPEG_BIN || require('ffmpeg-static'), ['-y', '-loglevel', 'error', '-ss', String(ss), '-t', String(t1 - t0 + 0.1), '-i', clip, '-an',
         '-vf', `fps=${fps},${require('../edl/varianteGemelo').activa() ? require('../edl/varianteGemelo').filtroToma(WW, HH, ci) : `scale=${WW}:${HH}:force_original_aspect_ratio=increase,crop=${WW}:${HH}`}`, '-q:v', '3', path.join(dir, 'f_%04d.jpg')], { timeout: 120000 }, e => (e ? rej(e) : res())));
     },
     async dibujar(ctx, { t, tAbs, w, h, u, estilo }) {
-      const X = (w - WW) / 2, Y = h * cy - HH / 2, e = pop(t, 0.34), idx = Math.min(nFrames, Math.max(1, Math.floor(t * fpsClip) + 1));
+      const X = completa ? 0 : w * cx - WW / 2, Y = h * CY - HH / 2, e = completa ? 1 : pop(t, 0.34), idx = Math.min(nFrames, Math.max(1, Math.floor(t * fpsClip) + 1)), ccx = X + WW / 2;
       const arch = path.join(dir, `f_${String(idx).padStart(4, '0')}.jpg`);
       const img = fs.existsSync(arch) ? await loadImage(fs.readFileSync(arch)) : null;
-      ctx.save(); ctx.globalAlpha = acotar(t / 0.12); ctx.translate(w / 2, h * cy); ctx.scale(e, e); ctx.translate(-w / 2, -h * cy);
-      B.sombraDeCapa(ctx, u, 0.85, 0.36); ctx.fillStyle = '#fff'; B.rectRedondo(ctx, X - 10, Y - 10, WW + 20, HH + 20, u * 0.06); ctx.fill(); B.sinSombra(ctx);
-      ctx.save(); B.rectRedondo(ctx, X, Y, WW, HH, u * 0.05); ctx.clip(); if (img) ctx.drawImage(img, X, Y, WW, HH); ctx.restore();
+      ctx.save(); ctx.globalAlpha = acotar(t / 0.12) * (salida ? acotar((t1 - tAbs) / 0.15) : 1); ctx.translate(ccx, h * CY); ctx.scale(e, e); ctx.translate(-ccx, -h * CY);
+      if (completa) { if (img) ctx.drawImage(img, 0, 0, w, h); }
+      else { B.sombraDeCapa(ctx, u, 0.85, 0.36); ctx.fillStyle = '#fff'; B.rectRedondo(ctx, X - 10, Y - 10, WW + 20, HH + 20, u * 0.06); ctx.fill(); B.sinSombra(ctx);
+        ctx.save(); B.rectRedondo(ctx, X, Y, WW, HH, u * 0.05); ctx.clip(); if (img) ctx.drawImage(img, X, Y, WW, HH); ctx.restore(); }
       for (const m of marcas) {
         const p = easeOutCubic((tAbs - m.t) / (m.dur || 0.7)); if (p <= 0) continue;
         trazarMarca(ctx, m, { X, Y, WW, HH, tSrc: ss + (tAbs - t0), p, estilo, u });

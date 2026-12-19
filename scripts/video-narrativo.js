@@ -160,12 +160,14 @@ function sinNegro(ruta, ss) {
       elecciones.set(i, { id: c.id, ss: 0, motivo: x.motivo || et.descripcion, nivel: 'exacta', persona: 'el evento', carpeta: x.carpeta }); console.log(`  [evento] frase ${i + 1} ← ${x.archivo} (${x.motivo || ''})`);
     }
   } catch (e) { console.log('momentos del evento: ' + String(e.message).slice(0, 120)); }
-  // TUS LINKS (pausa del guion): el video que pegaste entra en la frase donde lo soltaste. Manda sobre la toma elegida (3 s como máximo, como toda toma ajena).
+  // TUS LINKS (pausa del guion): el tramo del video que elegiste entra en el segundo exacto de su palabra, con su duración (≤ 3 s) y su posición.
+  // No reemplaza la toma de la frase: va encima (en la tarjeta, a pantalla completa o en un recuadro de arriba). Lo arma el ensamblador.
+  const insertosCfg = [];
   try {
-    const dN = path.dirname(arg('--guion', path.join(DM, 'guion-reina.json')));
-    for (const x of await require('../edl/insertos').preparar(g, dN)) {
-      cfgClips[x.id] = { ruta: x.ruta, ...dimensiones(x.ruta), rostro: null, duracion: x.duracion, caras: null };
-      elecciones.set(x.frase, { id: x.id, ss: x.desde, motivo: 'tu link: ' + x.url, nivel: 'exacta', persona: 'tu link', carpeta: 'insertos' }); console.log(`  [tu link] frase ${x.frase + 1} ← ${x.url}${x.desde ? ' desde ' + x.desde + ' s' : ''}`);
+    const IN = require('../edl/insertos'), dN = path.dirname(arg('--guion', path.join(DM, 'guion-reina.json')));
+    for (const x of await IN.preparar(g, dN)) {
+      const t0 = IN.tiempoPara(palabras, x.x);
+      insertosCfg.push({ ruta: x.ruta, ss: x.desde, t0, t1: t0 + x.dura, pos: x.pos }); console.log(`  [tu link] ${t0.toFixed(1)} s · ${x.dura} s · ${x.pos} ← ${x.url} (desde ${x.desde} s)`);
     }
   } catch (e) { console.log('tus links: ' + String(e.message).slice(0, 120)); }
   // qué toma va en cada frase y de quién es (para revisar y depurar: noticias/<video>/tomas.json)
@@ -261,7 +263,7 @@ function sinNegro(ruta, ss) {
   console.log(citas.length ? `CITAS (la protagonista habla): ${citas.map(c => c.t0.toFixed(1) + '-' + c.t1.toFixed(1) + 's').join(', ')}` : 'Sin citas: la protagonista solo reacciona (no hay sincronía labial).');
   const letras = process.argv.includes('--sin-revisar-letras') ? proteccion : LET.crearSesion({ proteccion, log: m => console.log(m) }); // tomas con letras encima: otro momento, otro encuadre o fuera (edl/letrasEnToma.js)
   const proteger = letras ? (info, ss, tarjeta) => { const c = rutaAClip.get(info.ruta) || { carpeta: path.basename(path.dirname(info.ruta)), id: path.basename(info.ruta, '.mp4').replace(/^src_/, '') }, q = (info.caras || []).filter(x => x.t >= ss - 0.3 && x.t <= ss + 3 && x.caras && x.caras.length).map(x => x.caras[0].cx).sort((a, b) => a - b); return letras.toma({ ...c, ruta: info.ruta, ss, tarjeta, centro: info.ancho > info.alto * 0.6 && q.length ? q[q.length >> 1] : 0.5 }); } : null;
-  const { elementos, claves, avisos, rutasUsadas } = ensamblar(escenas, g.beats.slice(0, escenas.length), V, palabras, { ...cab, proteger, serieDe: process.argv.includes('--sin-rostros-locales') ? null : require('../edl/rostrosLocales').serieDensa, cola: hasta > V[V.length - 1].t1 + 0.9 ? { t0: V[V.length - 1].t1 + 0.4, t1: hasta } : null, proporcion: 0.30, clips: cfgClips, relleno, montaje, voz, ajustarSs: sinNegro, lottie: true, alias: aliasProtagonista(protagonista, carpeta, [...(g.personas || []).map(p => p.nombre), ...carpetasDePersonas.flatMap(p => [p.carpeta.replace(/_/g, ' '), ...(p.alias || [])])].filter(x => x && !String(x).toLowerCase().includes(protagonista.toLowerCase()))) });
+  const { elementos, claves, avisos, rutasUsadas } = ensamblar(escenas, g.beats.slice(0, escenas.length), V, palabras, { ...cab, proteger, serieDe: process.argv.includes('--sin-rostros-locales') ? null : require('../edl/rostrosLocales').serieDensa, cola: hasta > V[V.length - 1].t1 + 0.9 ? { t0: V[V.length - 1].t1 + 0.4, t1: hasta } : null, proporcion: 0.30, clips: cfgClips, insertos: insertosCfg, relleno, montaje, voz, ajustarSs: sinNegro, lottie: true, alias: aliasProtagonista(protagonista, carpeta, [...(g.personas || []).map(p => p.nombre), ...carpetasDePersonas.flatMap(p => [p.carpeta.replace(/_/g, ' '), ...(p.alias || [])])].filter(x => x && !String(x).toLowerCase().includes(protagonista.toLowerCase()))) });
   if (proteccion) { try { fs.writeFileSync(path.join(dirGuion, 'proteccion.json'), JSON.stringify(proteccion.hechas, null, 1)); } catch { /* opcional */ } const n = e => proteccion.hechas.filter(h => h.estado === e).length; console.log(`PROTECCIÓN: ${n('normal')} normal(es), ${n('cerca')} más cerca, ${n('sticker')} con sticker, ${n('blur')} difuminada(s), ${n('descartada')} descartada(s)`); }
   if (letras && letras !== proteccion) { try { fs.writeFileSync(path.join(dirGuion, 'letras.json'), JSON.stringify(letras.hechas, null, 1)); } catch { /* opcional */ } const n = e => letras.hechas.filter(h => h.estado === e).length; console.log(`LETRAS: ${n('normal')} toma(s) sin letras, ${n('tramo')} en otro momento, ${n('recorte')} reencuadrada(s), ${n('descartada')} descartada(s)${n('sin medir') ? `, ${n('sin medir')} SIN MEDIR` : ''}`); }
   if (avisos.length) console.log('AVISOS:', avisos.join(' | '));

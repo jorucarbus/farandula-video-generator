@@ -481,6 +481,19 @@ app.post('/api/insertos', (req, res) => {
     g.insertos = require('../edl/insertos').limpiar(req.body.insertos, texto); fs.writeFileSync(f, JSON.stringify(g, null, 2)); ok(res, { insertos: g.insertos });
   } catch (e) { mal(res, e); }
 });
+// El video de un link se baja ya al pegarlo, para elegir en pantalla qué parte va (se guarda en noticias/<video>/insertos/; el armado lo reusa).
+app.post('/api/inserto-bajar', async (req, res) => {
+  try { const t = pendiente(req.body.id), n = path.basename(String(req.body.nombre || '')); if (!(t.nombres || []).includes(n)) throw new Error('ese guion no es de este trabajo');
+    const url = String(req.body.url || '').trim(); if (!/^https?:\/\/\S+$/i.test(url)) throw new Error('ese link no sirve');
+    const b = await require('../edl/insertos').bajarUno(dirNoticia(n), url, { log: m => anotar(m.trim()) });
+    ok(res, { video: `/api/inserto-video?nombre=${encodeURIComponent(n)}&f=${b.archivo}`, duracion: Number(b.duracion) || 0 });
+  } catch (e) { mal(res, e); }
+});
+app.get('/api/inserto-video', (req, res) => {
+  const n = path.basename(String(req.query.nombre || '')), a = String(req.query.f || ''); if (!/^src-[0-9a-f]{10}\.mp4$/.test(a)) return res.status(400).end();
+  const f = path.join(dirNoticia(n), 'insertos', a); if (!fs.existsSync(f)) return res.status(404).end();
+  res.sendFile(path.resolve(f));
+});
 app.get('/api/guion-pendiente', (req, res) => {
   try {
     const t = pendiente(req.query.id, 'guion');

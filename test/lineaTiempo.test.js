@@ -5,6 +5,15 @@ const IN = require('../edl/insertos');
 test('insertos: limpia links, calcula «cerca» y descarta lo que no es link', () => {
   const l = IN.limpiar([{ url: 'https://www.tiktok.com/@x/video/1', palabra: 3, desde: 2 }, { url: 'hola' }, { url: 'https://youtu.be/abc', palabra: 999 }], 'Dalia renovó su contrato con el CNB hasta el 2027.');
   assert.equal(l.length, 2); assert.equal(l[0].cerca, 'contrato con el cnb'); assert.equal(l[0].desde, 2); assert.equal(l[1].palabra, 9);
+  assert.equal(l[0].dura, 2.5); assert.equal(l[0].pos, 'tarjeta'); assert.match(l[0].id, /^link-[0-9a-f]{10}$/);
+  const m = IN.limpiar([{ id: l[0].id, url: 'https://a.com/v', dura: 9, pos: 'completa', desde: -3 }, { url: 'https://a.com/w', dura: 0.1, pos: 'raro' }], 'uno dos');
+  assert.equal(m[0].id, l[0].id); assert.equal(m[0].dura, 3); assert.equal(m[0].pos, 'completa'); assert.equal(m[0].desde, 0); assert.equal(m[1].dura, 0.5); assert.equal(m[1].pos, 'tarjeta');
+});
+test('insertos: el link entra en el segundo exacto de su palabra (la aparición más cercana)', () => {
+  const pals = 'el contrato dice que el contrato vence en agosto'.split(' ').map((palabra, i) => ({ palabra, t0: i * 0.5 }));
+  assert.equal(IN.tiempoPara(pals, { cerca: 'el contrato', palabra: 4 }), 2);
+  assert.equal(IN.tiempoPara(pals, { cerca: 'el contrato', palabra: 0 }), 0);
+  assert.equal(IN.tiempoPara(pals, { cerca: 'no esta', palabra: 8 }), 4);
 });
 test('insertos: el link cae en la frase de sus palabras, aunque el guion se haya editado antes', () => {
   const beats = ['Primera frase de prueba.', 'Dalia renovó su contrato con el CNB.', 'Y se fue a Miami.'].map(frase => ({ frase }));
@@ -15,9 +24,10 @@ test('insertos: preparar baja una vez y no frena el video si un link falla', asy
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ins-')), src = path.join(d, 'bajado.mp4'); let bajadas = 0;
   const g = { beats: [{ frase: 'Hola a todos.' }, { frase: 'Dalia renovó su contrato.' }], insertos: IN.limpiar([{ url: 'https://a.com/v', palabra: 4 }, { url: 'https://b.com/roto', palabra: 0 }], 'Hola a todos. Dalia renovó su contrato.') };
   const bajar = async url => { if (url.includes('roto')) throw new Error('404'); bajadas++; fs.writeFileSync(src, 'x'); return src; };
-  const r = await IN.preparar(g, d, { log: () => {}, bajar, duracionDe: async () => 10 });
-  assert.equal(r.length, 1); assert.equal(r[0].frase, 1); assert.ok(fs.existsSync(r[0].ruta));
-  await IN.preparar(g, d, { log: () => {}, bajar, duracionDe: async () => 10 }); assert.equal(bajadas, 1);
+  const convertir = async (a, b) => fs.copyFileSync(a, b);
+  const r = await IN.preparar(g, d, { log: () => {}, bajar, duracionDe: async () => 10, convertir });
+  assert.equal(r.length, 1); assert.equal(r[0].dura, 2.5); assert.equal(r[0].pos, 'tarjeta'); assert.ok(fs.existsSync(r[0].ruta));
+  await IN.preparar(g, d, { log: () => {}, bajar, duracionDe: async () => 10, convertir }); assert.equal(bajadas, 1);
 });
 
 // ---- edl/vozPrevia.js

@@ -320,6 +320,19 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
     const { lottie, lottiesDeVoz } = require('./lottie');
     for (const x of lottiesDeVoz(palabras)) { elementos.push(lottie(x)); avisos.push(`lottie ${x.archivo} en «${x.palabra}» (${x.t0.toFixed(1)} s)`); }
   }
+  // TUS LINKS (pausa del guion): cada uno entra en su segundo exacto, con el tramo, la duración y la posición que elegiste.
+  // En la tarjeta: justo encima del video de fondo (debajo de las demás piezas); pantalla completa o recuadro: encima de todo.
+  // cfg.insertos = [{ ruta, ss, t0, t1, pos }]
+  for (const x of cfg.insertos || []) {
+    if (!(x.t1 - x.t0 >= 0.3)) continue;
+    const comun = { clip: x.ruta, ss: x.ss, t0: x.t0, t1: x.t1, marcas: [], salida: true };
+    const el = x.pos === 'completa' ? E.ventanaClip({ ...comun, completa: true })
+      : x.pos === 'arriba-izq' || x.pos === 'arriba-der' ? E.ventanaClip({ ...comun, cx: x.pos === 'arriba-izq' ? 0.26 : 0.74, cy: 0.34, ancho: 0.30 })
+      : E.ventanaClip({ ...comun, tarjeta: true });
+    if (x.pos === 'tarjeta' || !x.pos) { let i = -1; elementos.forEach((e, k) => { if (e.tarjetaCy !== undefined && e.t0 < x.t1 && e.t1 > x.t0) i = k; }); delete el.tarjetaCy; elementos.splice(i + 1, 0, el); }
+    else { delete el.tarjetaCy; elementos.push(el); }
+    avisos.push(`tu link (${x.pos || 'tarjeta'}) en ${x.t0.toFixed(1)}–${x.t1.toFixed(1)} s`);
+  }
   return { elementos, claves, avisos, rutasUsadas };
 }
 

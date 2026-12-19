@@ -63,24 +63,36 @@
       .ldt .fin { display:inline-block; padding:0 10px; margin-left:4px; border:1px dashed var(--borde); border-radius:10px; color:var(--suave); font-size:12px; }
       .ldt .ayuda { font-size:12px; color:var(--suave); margin-top:4px; }
       .ldt input[type=text] { flex:1; min-width:200px; } .ldt input[type=number] { width:70px; }
+      .ldt .ed-link { display:flex; flex-wrap:wrap; gap:12px; margin-top:8px; padding:8px; border:2px solid #0e8a5f; border-radius:10px; background:var(--panel); }
+      .ldt .ed-link video.fuente { height:260px; max-width:100%; background:#000; border-radius:8px; }
+      .ldt .ed-link .ctl { flex:1; min-width:230px; display:flex; flex-direction:column; gap:8px; font-size:13px; }
+      .ldt .ed-link .fila { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+      .ldt .ed-link input[type=range] { flex:1; min-width:120px; }
+      .ldt .pos button { font-size:12px; padding:4px 8px; } .ldt .pos button.p { outline:2px solid #0e8a5f; }
+      .ldt .telefono { position:relative; width:126px; height:224px; border-radius:12px; background:#ede8df; overflow:hidden; border:3px solid #222; flex:none; }
+      .ldt .telefono .tarj { position:absolute; left:14.1%; top:23.2%; width:71.8%; height:71.8%; border-radius:6px; background:#bdb6a8; }
+      .ldt .telefono .tit { position:absolute; left:10%; top:6%; width:80%; height:6%; border-radius:3px; background:#2a2a2a; opacity:.5; }
+      .ldt .telefono video { position:absolute; object-fit:cover; background:#000; box-shadow:0 0 0 2px #fff; border-radius:5px; }
+      .ldt .telefono video.completa { box-shadow:none; border-radius:0; }
+      .ldt .telefono .rotulo { position:absolute; bottom:3px; left:0; right:0; text-align:center; font-size:10px; color:#333; }
     ` }));
   }
 
   // opts: { j (trabajo), g (guion de /api/guion-pendiente), ta (textarea), voz (select de la voz), api, el }
   window.lineaDeTiempo = function ({ j, g, ta, voz, api, el }) {
     ponerEstilo();
-    const st = { previa: null, tiempos: [], picos: null, sel: null, links: (g.insertos || []).map(x => ({ url: x.url, palabra: x.palabra, desde: x.desde || 0 })), arrastre: null, timer: null, ultimaVersion: null };
+    const st = { previa: null, tiempos: [], picos: null, sel: null, links: (g.insertos || []).map(x => ({ id: x.id, url: x.url, palabra: x.palabra, desde: x.desde || 0, dura: x.dura || 2.5, pos: x.pos || 'tarjeta' })), linkSel: null, arrastre: null, timer: null, ultimaVersion: null };
     const audio = el('audio', { controls: true, preload: 'auto' }), estado = el('span', { className: 'chip gris' }, 'Voz gratis: preparando…');
     const rehacer = el('button', { className: 'b', style: 'display:none', textContent: '🔁 Escuchar con mis cambios', title: 'La voz gratis lee el texto que tienes ahora (sin aprobarlo todavía)' });
     const eleven = el('button', { className: 'b' }), aviso = el('div', { className: 'ayuda' });
     const lienzo = el('canvas', { width: 900, height: 72, title: 'Clic: escuchar desde ahí · arrastra las banderitas para mover la cita o un link' }), pals = el('div', { className: 'pals' });
-    const url = el('input', { type: 'text', placeholder: 'Pega un link (TikTok, Instagram, YouTube…) para mostrar ese video en una palabra' }), desde = el('input', { type: 'number', min: 0, step: 1, value: 0, title: 'Desde qué segundo del video' });
+    const url = el('input', { type: 'text', placeholder: 'Pega un link (TikTok, Instagram, YouTube…) para mostrar ese video en una palabra' }), editor = el('div');
     const agregar = el('button', { className: 'b', textContent: '＋ Link aquí', title: 'Se pone en la palabra marcada (clic en una palabra) o al comienzo; luego lo puedes arrastrar' });
     const raiz = el('div', { className: 'ldt' },
       el('div', { className: 'barra' }, el('strong', {}, '🎧 Escúchalo antes de seguir'), estado, rehacer, eleven),
       el('div', { className: 'barra' }, audio), lienzo, pals,
-      el('div', { className: 'barra', style: 'margin-top:6px' }, url, el('span', { style: 'font-size:12px;color:var(--suave)' }, 'desde s'), desde, agregar),
-      el('div', { className: 'ayuda' }, 'Arrastra las marcas de la cita o tus links (🔗) sobre otra palabra: quedan justo antes de ella. Clic en una palabra: escuchas desde ahí. Nada de esto es obligatorio.'), aviso);
+      el('div', { className: 'barra', style: 'margin-top:6px' }, url, agregar), editor,
+      el('div', { className: 'ayuda' }, 'Arrastra las marcas de la cita o tus links (🔗) sobre otra palabra: quedan justo antes de ella. Clic en un link: eliges qué parte de su video va, cuánto dura y dónde sale en pantalla. En la onda, el borde derecho de la franja verde cambia la duración. Nada de esto es obligatorio.'), aviso);
 
     // ---- voz: gratis (ya está) o ElevenLabs (se hace al aprobar)
     const pintarEleven = () => { const v = voz ? voz.value : g.voz; eleven.textContent = v === 'eleven' ? '✨ Saldrá con ElevenLabs · volver a la gratis' : '✨ Me gusta: hacerla con ElevenLabs'; eleven.className = 'b' + (v === 'eleven' ? ' p' : ''); };
@@ -113,13 +125,14 @@
     const dur = () => (st.previa && st.previa.duracion) || audio.duration || 1;
     const tDePalabra = k => { const t = st.tiempos; if (!t.length) return null; return k >= t.length ? t[t.length - 1].e : t[k].s; };
     const banderas = () => { if (!st.tiempos.length) return []; const L = leer(ta.value), out = L.marcas.map((m, i) => ({ tipo: m.tipo, i, k: m.k, t: tDePalabra(m.k), color: COLOR[m.tipo], txt: NOMBRE[m.tipo] }));
-      st.links.forEach((x, i) => out.push({ tipo: 'LINK', i, k: x.palabra, t: tDePalabra(x.palabra), color: COLOR.LINK, txt: '🔗' })); return out; };
+      st.links.forEach((x, i) => out.push({ tipo: 'LINK', i, k: x.palabra, t: tDePalabra(x.palabra), dura: x.dura, color: COLOR.LINK, txt: '🔗' + (i + 1) })); return out; };
     function dibujar() {
       const c = lienzo, W = c.width = Math.max(300, Math.round(c.clientWidth * devicePixelRatio)), H = c.height = Math.round(72 * devicePixelRatio), x = c.getContext('2d'), css = getComputedStyle(document.body);
       x.clearRect(0, 0, W, H); const D = dur();
       if (st.picos) { x.fillStyle = css.getPropertyValue('--suave') || '#888'; const n = st.picos.length; for (let i = 0; i < n; i++) { const h = Math.max(1, st.picos[i] * (H - 22)); x.fillRect(i / n * W, (H + 10 - h) / 2, Math.max(1, W / n - 1), h); } }
       else { x.fillStyle = css.getPropertyValue('--suave'); x.font = `${12 * devicePixelRatio}px sans-serif`; x.fillText(st.previa && st.previa.estado === 'lista' ? 'cargando la onda…' : 'la onda aparece cuando la voz esté lista', 10, H / 2); }
-      for (const b of banderas()) { if (b.t == null) continue; const px = (st.arrastre && st.arrastre.b.tipo === b.tipo && st.arrastre.b.i === b.i ? st.arrastre.x : b.t / D * W);
+      for (const b of banderas()) { if (b.t == null) continue; const px = (st.arrastre && st.arrastre.b && st.arrastre.b.tipo === b.tipo && st.arrastre.b.i === b.i ? st.arrastre.x : b.t / D * W);
+        if (b.tipo === 'LINK') { const pw = b.dura / D * W; x.fillStyle = st.linkSel === b.i ? 'rgba(14,138,95,.38)' : 'rgba(14,138,95,.22)'; x.fillRect(px, 16 * devicePixelRatio, pw, H - 16 * devicePixelRatio); x.fillStyle = b.color; x.fillRect(px + pw - 3 * devicePixelRatio, 22 * devicePixelRatio, 6 * devicePixelRatio, H - 34 * devicePixelRatio); }
         x.fillStyle = b.color; x.fillRect(px - 1.5 * devicePixelRatio, 0, 3 * devicePixelRatio, H); x.font = `bold ${11 * devicePixelRatio}px sans-serif`; const tw = x.measureText(b.txt).width + 10 * devicePixelRatio;
         const lx = px + tw > W ? px - tw : px; x.fillRect(lx, 0, tw, 16 * devicePixelRatio); x.fillStyle = '#fff'; x.fillText(b.txt, lx + 5 * devicePixelRatio, 12 * devicePixelRatio); }
       const ph = audio.currentTime / D * W; x.fillStyle = css.getPropertyValue('--amarillo') || '#c98a00'; x.fillRect(ph - devicePixelRatio, 0, 2 * devicePixelRatio, H);
@@ -131,10 +144,14 @@
       for (let k = 0; k <= T.length; k++) { const tk = k === T.length ? T[T.length - 1].e : T[k].s, dd = Math.abs(tk - t), hueco = k === 0 || k === T.length ? 1 : T[k].s - T[k - 1].e, fin = k === 0 || k === T.length || /[.?!:;…»"]$/.test((P[k - 1] || {}).w || '');
         if (dd < d) { d = dd; mejor = k; } if (hueco >= 0.12 && dd <= 0.7 && dd < dp) { dp = dd; pausa = k; } if (fin && dd <= 1.2 && dd < df) { df = dd; frase = k; } }
       return frase >= 0 ? frase : pausa >= 0 ? pausa : mejor; };
-    lienzo.onpointerdown = ev => { const px = pxDe(ev), W = lienzo.width, D = dur(); const b = banderas().find(b => b.t != null && Math.abs(b.t / D * W - px) < 10 * devicePixelRatio);
-      if (b) { st.arrastre = { b, x: px }; lienzo.setPointerCapture(ev.pointerId); } else if (st.previa && st.previa.estado === 'lista') { audio.currentTime = px / W * D; dibujar(); } };
-    lienzo.onpointermove = ev => { if (!st.arrastre) return; st.arrastre.x = pxDe(ev); dibujar(); };
-    lienzo.onpointerup = ev => { if (!st.arrastre) return; const { b, x } = st.arrastre; st.arrastre = null; const k = palabraEn(x / lienzo.width * dur()); mover(b.tipo === 'LINK' ? { tipo: 'link', i: b.i } : { tipo: 'marca', i: b.i }, k); };
+    const palabraCercana = t => { const T = st.tiempos; let mejor = 0, d = Infinity; for (let k = 0; k < T.length; k++) { const dd = Math.abs(T[k].s - t); if (dd < d) { d = dd; mejor = k; } } return mejor; };
+    lienzo.onpointerdown = ev => { const px = pxDe(ev), W = lienzo.width, D = dur(), bs = banderas();
+      const fin = bs.find(b => b.tipo === 'LINK' && b.t != null && Math.abs((b.t + b.dura) / D * W - px) < 8 * devicePixelRatio);
+      if (fin) { st.arrastre = { dura: fin.i }; st.linkSel = fin.i; lienzo.setPointerCapture(ev.pointerId); pintarEditor(); return; }
+      const b = bs.find(b => b.t != null && Math.abs(b.t / D * W - px) < 10 * devicePixelRatio);
+      if (b) { st.arrastre = { b, x: px }; if (b.tipo === 'LINK') { st.linkSel = b.i; pintarEditor(); } lienzo.setPointerCapture(ev.pointerId); } else if (st.previa && st.previa.estado === 'lista') { audio.currentTime = px / W * D; dibujar(); } };
+    lienzo.onpointermove = ev => { if (!st.arrastre) return; if (st.arrastre.dura != null) { const x = st.links[st.arrastre.dura], t = tDePalabra(x.palabra) || 0; x.dura = Math.round(Math.max(0.5, Math.min(3, pxDe(ev) / lienzo.width * dur() - t)) * 10) / 10; dibujar(); pintarEditor(true); return; } st.arrastre.x = pxDe(ev); dibujar(); };
+    lienzo.onpointerup = ev => { if (!st.arrastre) return; if (st.arrastre.dura != null) { st.arrastre = null; guardarLinks(); return; } const { b, x } = st.arrastre; st.arrastre = null; const t = x / lienzo.width * dur(); mover(b.tipo === 'LINK' ? { tipo: 'link', i: b.i } : { tipo: 'marca', i: b.i }, b.tipo === 'LINK' ? palabraCercana(t) : palabraEn(t)); };
 
     // ---- palabras (con las marcas y los links entre ellas)
     function mover(que, k) {
@@ -144,17 +161,17 @@
     }
     // arrastre propio con el puntero (mouse, trackpad o dedo): la palabra bajo el puntero se marca y al soltar la marca/link queda antes de ella
     const bajo = ev => { const e = document.elementFromPoint(ev.clientX, ev.clientY); return e && e.closest && e.closest('.ldt .p, .ldt .fin'); };
-    const chip = (txt, color, datos, quitar, titulo) => { const c = el('span', { className: 'chip-m', title: titulo || 'Arrástralo a otra palabra', style: `background:${color};touch-action:none` }, txt);
-      c.onpointerdown = ev => { if (ev.target.tagName === 'B') return; ev.preventDefault(); c.setPointerCapture(ev.pointerId); const fant = c.cloneNode(true); Object.assign(fant.style, { position: 'fixed', pointerEvents: 'none', opacity: '.85', zIndex: 99, left: ev.clientX + 8 + 'px', top: ev.clientY - 10 + 'px' }); document.body.append(fant); let ant = null;
+    const chip = (txt, color, datos, quitar, titulo, alClic) => { const c = el('span', { className: 'chip-m', title: titulo || 'Arrástralo a otra palabra', style: `background:${color};touch-action:none` }, txt);
+      c.onpointerdown = ev => { if (ev.target.tagName === 'B') return; ev.preventDefault(); c.setPointerCapture(ev.pointerId); const fant = c.cloneNode(true); Object.assign(fant.style, { position: 'fixed', pointerEvents: 'none', opacity: '.85', zIndex: 99, left: ev.clientX + 8 + 'px', top: ev.clientY - 10 + 'px' }); document.body.append(fant); let ant = null; const x0 = ev.clientX, y0 = ev.clientY;
         c.onpointermove = e2 => { fant.style.left = e2.clientX + 8 + 'px'; fant.style.top = e2.clientY - 10 + 'px'; const b = bajo(e2); if (ant && ant !== b) ant.classList.remove('encima'); if (b) b.classList.add('encima'); ant = b; };
-        c.onpointerup = e2 => { c.onpointermove = c.onpointerup = null; fant.remove(); if (ant) ant.classList.remove('encima'); const b = bajo(e2); if (b && b.dataset.k != null) mover(datos, Number(b.dataset.k)); }; };
+        c.onpointerup = e2 => { c.onpointermove = c.onpointerup = null; fant.remove(); if (ant) ant.classList.remove('encima'); if (alClic && Math.abs(e2.clientX - x0) + Math.abs(e2.clientY - y0) < 6) { alClic(); return; } const b = bajo(e2); if (b && b.dataset.k != null) mover(datos, Number(b.dataset.k)); }; };
       if (quitar) c.append(el('b', { title: 'Quitar', onclick: ev => { ev.stopPropagation(); quitar(); } }, '✕')); return c; };
     const soltable = (nodo, k) => { nodo.dataset.k = k; };
     function pintar() {
       const L = leer(ta.value); st.tiempos = st.previa && st.previa.estado === 'lista' ? alinear(L.pals, st.previa.palabras || []) : [];
       const frag = [];
       const antes = k => { L.marcas.forEach((m, i) => { if (m.k === k) frag.push(chip(NOMBRE[m.tipo] + (m.tipo === 'CITA' ? '' : ' de la cita'), COLOR[m.tipo], { tipo: 'marca', i }, null, m.texto.replace(/^\[|\]$/g, ''))); });
-        st.links.forEach((x, i) => { if (Math.min(x.palabra, L.pals.length) === k) frag.push(chip('🔗 ' + (x.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]) + (x.desde ? ` · ${x.desde}s` : ''), COLOR.LINK, { tipo: 'link', i }, () => { st.links.splice(i, 1); guardarLinks(); pintar(); }, x.url)); }); };
+        st.links.forEach((x, i) => { if (Math.min(x.palabra, L.pals.length) === k) frag.push(chip(`🔗${i + 1} ` + (x.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]) + ` · ${x.dura} s`, COLOR.LINK, { tipo: 'link', i }, () => quitarLink(i), 'Clic: editar este link · arrástralo a otra palabra', () => { st.linkSel = i; pintarEditor(); dibujar(); })); }); };
       L.pals.forEach((p, k) => { antes(k); const s = el('span', { className: 'p' + (st.sel === k ? ' sel' : ''), title: st.tiempos[k] ? fmt(st.tiempos[k].s) : '' }, p.w); s.dataset.k = k;
         s.onclick = () => { st.sel = k; if (st.tiempos[k] && audio.src) { audio.currentTime = st.tiempos[k].s; audio.play().catch(() => {}); } pintar(); }; soltable(s, k); frag.push(s, ' '); });
       antes(L.pals.length); const fin = el('span', { className: 'fin' }, 'al final'); soltable(fin, L.pals.length); frag.push(fin);
@@ -163,19 +180,72 @@
     // la palabra que suena se resalta (como la edición por texto de Premiere)
     let ultima = -1; const seguir = () => { const t = audio.currentTime, T = st.tiempos; let k = -1; for (let i = 0; i < T.length; i++) if (T[i].s <= t + 0.03) k = i; else break;
       if (k !== ultima && st.spans) { if (st.spans[ultima]) st.spans[ultima].classList.remove('ahora'); if (st.spans[k]) { st.spans[k].classList.add('ahora'); const r = st.spans[k].offsetTop - pals.offsetTop; if (r < pals.scrollTop || r > pals.scrollTop + pals.clientHeight - 30) pals.scrollTop = r - 40; } ultima = k; }
-      dibujar(); if (!audio.paused) requestAnimationFrame(seguir); };
-    audio.onplay = () => requestAnimationFrame(seguir); audio.onseeked = seguir; audio.onloadedmetadata = dibujar;
+      if (st.links.length && st.linkSel != null) telefonoEn(t, !audio.paused); dibujar(); if (!audio.paused) requestAnimationFrame(seguir); };
+    audio.onplay = () => requestAnimationFrame(seguir); audio.onseeked = seguir; audio.onloadedmetadata = dibujar; audio.onpause = () => { if (st.linkSel != null) telefonoEn(audio.currentTime, false); };
 
-    // ---- tus links (se guardan al momento)
+    // ---- tus links: se guardan al momento; el video se baja ya, para elegir qué parte va, cuánto dura y dónde sale
+    const POSICIONES = [['tarjeta', '▣ En la tarjeta del video'], ['completa', '⬛ Pantalla completa'], ['arriba-izq', '◰ Recuadro arriba izq.'], ['arriba-der', '◳ Recuadro arriba der.']];
+    const CAJA = { tarjeta: [14.1, 23.2, 71.8, 71.8], completa: [0, 0, 100, 100], 'arriba-izq': [11, 19, 30, 30], 'arriba-der': [59, 19, 30, 30] }; // % de la pantalla 9:16: izq, arriba, ancho, alto
     let tGuardar = null;
     function guardarLinks() { clearTimeout(tGuardar); tGuardar = setTimeout(() => { const L = leer(ta.value);
-      api('/api/insertos', { id: j.id, nombre: g.nombre, guion: ta.value, insertos: st.links.map(x => ({ ...x, cerca: L.pals.slice(x.palabra, x.palabra + 4).map(p => p.w).join(' ') })) }).then(() => { aviso.textContent = st.links.length ? `🔗 ${st.links.length} link(s) guardado(s): se bajan al hacer el video y salen en esa palabra (máx. 3 s cada uno).` : ''; }).catch(e => { aviso.textContent = '⚠ ' + e.message; }); }, 400); }
+      api('/api/insertos', { id: j.id, nombre: g.nombre, guion: ta.value, insertos: st.links.map(x => ({ id: x.id, url: x.url, palabra: x.palabra, desde: x.desde, dura: x.dura, pos: x.pos, cerca: L.pals.slice(x.palabra, x.palabra + 4).map(p => p.w).join(' ') })) })
+        .then(r => { (r.insertos || []).forEach((y, i) => { if (st.links[i]) st.links[i].id = y.id; }); aviso.textContent = st.links.length ? `🔗 ${st.links.length} link(s) guardado(s): salen en su palabra, con la parte, la duración y la posición que elegiste.` : ''; }).catch(e => { aviso.textContent = '⚠ ' + e.message; }); }, 400); }
+    function bajar(x) { if (x.video || x.bajando) return; x.bajando = true; x.error = null; pintarEditor();
+      api('/api/inserto-bajar', { id: j.id, nombre: g.nombre, url: x.url }).then(r => { x.video = r.video; x.duracion = r.duracion; }).catch(e => { x.error = e.message; }).finally(() => { x.bajando = false; pintarEditor(); }); }
+    function quitarLink(i) { st.links.splice(i, 1); if (st.linkSel === i) st.linkSel = null; else if (st.linkSel > i) st.linkSel--; guardarLinks(); pintar(); pintarEditor(); }
     agregar.onclick = () => { const u = url.value.trim(); if (!/^https?:\/\/\S+$/i.test(u)) { aviso.textContent = '⚠ Pega un link que empiece con https://'; return; }
-      st.links.push({ url: u, palabra: st.sel == null ? 0 : st.sel, desde: Math.max(0, Number(desde.value) || 0) }); url.value = ''; desde.value = 0; guardarLinks(); pintar(); };
+      const x = { url: u, palabra: st.sel == null ? 0 : st.sel, desde: 0, dura: 2.5, pos: 'tarjeta' }; st.links.push(x); st.linkSel = st.links.length - 1; url.value = ''; guardarLinks(); bajar(x); pintar(); pintarEditor(); };
+
+    // teléfono de muestra: dónde sale el link; al reproducir la voz, muestra el link activo en su segundo
+    const telVid = el('video', { muted: true, playsInline: true, preload: 'auto' }), telRot = el('div', { className: 'rotulo' });
+    const telefono = el('div', { className: 'telefono', title: 'Así se ubica en el video (al reproducir la voz se ve en su momento)' }, el('div', { className: 'tit' }), el('div', { className: 'tarj' }), telVid, telRot);
+    telVid.muted = true; let telActivo = -1;
+    const ubicar = pos => { const c = CAJA[pos] || CAJA.tarjeta; Object.assign(telVid.style, { left: c[0] + '%', top: c[1] + '%', width: c[2] + '%', height: c[3] + '%' }); telVid.className = pos === 'completa' ? 'completa' : ''; };
+    function telefonoEn(t, sonando) {
+      let k = -1; st.links.forEach((x, i) => { const a = tDePalabra(x.palabra); if (a != null && x.video && t >= a && t < a + x.dura) k = i; });
+      if (sonando && k < 0) { telVid.style.display = 'none'; telVid.pause(); telActivo = -1; telRot.textContent = ''; return; }
+      const i = k >= 0 ? k : st.linkSel, x = st.links[i]; if (!x || !x.video) { telVid.style.display = 'none'; telRot.textContent = x ? 'bajando…' : ''; return; }
+      if (!telVid.src.endsWith(x.video)) telVid.src = x.video;
+      ubicar(x.pos); telVid.style.display = ''; telRot.textContent = '🔗' + (i + 1);
+      const a = tDePalabra(x.palabra) || 0, quiere = x.desde + (k >= 0 ? t - a : 0);
+      if (k >= 0 && sonando) { if (telActivo !== k || Math.abs(telVid.currentTime - quiere) > 0.3) telVid.currentTime = quiere; if (telVid.paused) telVid.play().catch(() => {}); }
+      else { telVid.pause(); if (Math.abs(telVid.currentTime - quiere) > 0.05) telVid.currentTime = quiere; }
+      telActivo = k;
+    }
+
+    // editor del link elegido: parte del video (desde), duración, palabra donde entra y posición
+    let fuente = null, finTramo = null;
+    function pintarEditor(soloNumeros) {
+      const i = st.linkSel, x = st.links[i]; if (!x) { editor.replaceChildren(); return; }
+      if (soloNumeros && editor.firstChild) { const d = editor.querySelector('.v-dura'), r = editor.querySelector('input[type=range]'); if (d) d.textContent = x.dura + ' s'; if (r) r.value = x.dura; telefonoEn(audio.currentTime, !audio.paused); return; }
+      const L = leer(ta.value), pal = L.pals[Math.min(x.palabra, L.pals.length - 1)], t = tDePalabra(x.palabra);
+      if (!x.video && !x.bajando && !x.error) bajar(x);
+      fuente = x.video ? el('video', { className: 'fuente', src: x.video, controls: true, preload: 'auto', playsInline: true }) : el('div', { className: 'fuente', style: 'width:146px;height:260px;display:flex;align-items:center;justify-content:center;text-align:center;background:#222;color:#ddd;border-radius:8px;font-size:12px;padding:8px' }, x.error ? '⚠ ' + x.error : 'Bajando el video del link…');
+      if (x.video) { fuente.onloadedmetadata = () => { if (fuente.currentTime < 0.01) fuente.currentTime = x.desde; }; fuente.ontimeupdate = () => { if (finTramo != null && fuente.currentTime >= finTramo) { fuente.pause(); finTramo = null; } }; }
+      const desdeIn = el('input', { type: 'number', min: 0, step: 0.1, value: x.desde, title: 'Segundo del video del link donde empieza la parte que va' });
+      desdeIn.onchange = () => { x.desde = Math.max(0, Math.round((Number(desdeIn.value) || 0) * 10) / 10); if (x.duracion) x.desde = Math.min(x.desde, Math.max(0, x.duracion - 0.5)); desdeIn.value = x.desde; if (fuente.currentTime != null) fuente.currentTime = x.desde; guardarLinks(); telefonoEn(audio.currentTime, false); };
+      const marcar = el('button', { className: 'b', textContent: '⏺ Empieza aquí', title: 'La parte que va empieza donde está el video ahora (páusalo en el momento justo)', onclick: () => { if (!x.video) return; desdeIn.value = Math.round(fuente.currentTime * 10) / 10; desdeIn.onchange(); } });
+      const verTramo = el('button', { className: 'b', textContent: '▶ Ver la parte', onclick: () => { if (!x.video) return; fuente.currentTime = x.desde; finTramo = x.desde + x.dura; fuente.play().catch(() => {}); } });
+      const rango = el('input', { type: 'range', min: 0.5, max: 3, step: 0.1, value: x.dura }), vd = el('strong', { className: 'v-dura' }, x.dura + ' s');
+      rango.oninput = () => { x.dura = Number(rango.value); vd.textContent = x.dura + ' s'; dibujar(); }; rango.onchange = () => guardarLinks();
+      const correr = d => { x.palabra = Math.max(0, Math.min(L.pals.length - 1, x.palabra + d)); guardarLinks(); pintar(); pintarEditor(); };
+      const probar = el('button', { className: 'b p', textContent: '▶ Probar con la voz', title: 'Suena la voz un poco antes y el teléfono muestra cómo entra', onclick: () => { if (t == null || !audio.src) return; audio.currentTime = Math.max(0, t - 2); audio.play().catch(() => {}); } });
+      editor.replaceChildren(el('div', { className: 'ed-link' },
+        fuente,
+        el('div', { className: 'ctl' },
+          el('div', { className: 'fila' }, el('strong', {}, `🔗${i + 1} `), el('a', { href: x.url, target: '_blank', rel: 'noopener', style: 'font-size:12px;word-break:break-all' }, x.url.slice(0, 70))),
+          el('div', { className: 'fila' }, 'Parte del video: desde', desdeIn, 's', marcar, verTramo, x.duracion ? el('span', { className: 'ayuda' }, `(dura ${x.duracion.toFixed(1)} s)`) : ''),
+          el('div', { className: 'fila' }, 'Cuánto dura:', rango, vd, el('span', { className: 'ayuda' }, 'máx. 3 s (clip ajeno)')),
+          el('div', { className: 'fila' }, 'Entra en:', el('button', { className: 'b', textContent: '◀', title: 'Una palabra antes', onclick: () => correr(-1) }), el('strong', {}, '«' + (pal ? pal.w : '—') + '»'), el('button', { className: 'b', textContent: '▶', title: 'Una palabra después', onclick: () => correr(1) }), el('span', { className: 'ayuda' }, t != null ? fmt(t) + (t % 1 ? '.' + Math.floor((t % 1) * 10) : '') : ''), el('span', { className: 'ayuda' }, '(o arrastra el 🔗 a otra palabra)')),
+          el('div', { className: 'fila pos' }, 'Posición:', ...POSICIONES.map(([v, txt]) => el('button', { className: 'b' + (x.pos === v ? ' p' : ''), textContent: txt, onclick: () => { x.pos = v; guardarLinks(); pintarEditor(); } }))),
+          el('div', { className: 'fila' }, probar, el('button', { className: 'b', textContent: '✕ Quitar link', onclick: () => quitarLink(i) }), el('button', { className: 'b', textContent: 'Cerrar', onclick: () => { st.linkSel = null; pintarEditor(); dibujar(); } }))),
+        telefono));
+      telefonoEn(audio.currentTime, !audio.paused);
+    }
 
     let tTexto = null; ta.addEventListener('input', () => { clearTimeout(tTexto); tTexto = setTimeout(() => { revisarCambios(); pintar(); }, 250); });
     window.addEventListener('resize', dibujar);
-    pintar(); mirar();
+    pintar(); mirar(); st.links.forEach(bajar);
     return raiz;
   };
   window.lineaDeTiempo.interno = { leer, moverMarca, alinear, narracion };
