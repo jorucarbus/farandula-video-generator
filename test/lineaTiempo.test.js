@@ -75,3 +75,34 @@ test('letras: un link que ella eligió no se descarta por letras encima', () => 
   assert.equal(LET.exenta('insertos'), true);
   assert.equal(LET.exenta('Dalia_Bucaram'), false);
 });
+
+// ---- edl/citaLink.js (la cita que pegas por link)
+const CL = require('../edl/citaLink');
+const habla = (txt, t = 0, paso = 0.4) => txt.split(' ').map((w, i) => ({ w, s: t + i * paso, e: t + i * paso + 0.3 }));
+test('cita por link: si todo lo hablado cabe se toma entero; si no, el tramo que más se parece al guion', () => {
+  const corto = habla('yo no renuncio a mi corona');
+  assert.deepEqual(CL.elegirTramo(corto, 'x'), { t0: 0, t1: corto[corto.length - 1].e });
+  const largo = [...habla('hoy desayuné con mi familia y luego fui al gimnasio con mis amigas.', 0), ...habla('mi contrato con el concurso sigue vigente hasta agosto.', 30)];
+  const t = CL.elegirTramo(largo, 'Dalia dijo que su contrato con el concurso sigue vigente', 10);
+  assert.equal(t.t0, 30); assert.ok(t.t1 <= 40);
+});
+test('cita por link: la marca va tras la oración que más se parece', () => {
+  const g = 'Dalia habló en TikTok. Dijo que su contrato sigue vigente. Nadie lo esperaba.';
+  const c = CL.lugarEnTexto(g, 'mi contrato sigue vigente hasta agosto');
+  assert.equal(CL.ponerMarca(g, c), 'Dalia habló en TikTok. Dijo que su contrato sigue vigente. [CITA] Nadie lo esperaba.');
+  assert.equal(CL.lugarEnTexto(g, 'nada que ver'), 'Dalia habló en TikTok.'.length);
+});
+test('cita por link: tramo a mano dentro del video, mínimo 1 s', () => {
+  assert.deepEqual(CL.limpiarTramo(-2, 8.456, 7), { t0: 0, t1: 7 });
+  assert.throws(() => CL.limpiarTramo(3, 3.5, 10));
+  assert.equal(CL.rotulo('https://www.tiktok.com/@dalia/video/1'), 'TIKTOK · @dalia');
+});
+test('cita por link: con voces deja la carpeta como la de un en vivo; sin voces no hay cita', async () => {
+  const DM = fs.mkdtempSync(path.join(os.tmpdir(), 'cl-')), src = path.join(DM, 'b.mp4');
+  const bajar = async () => { fs.writeFileSync(src, 'x'); return src; }, convertir = async (a, b) => fs.copyFileSync(a, b);
+  const r = await CL.preparar(DM, 'https://www.tiktok.com/@dalia/video/1', { bajar, convertir, escuchar: async () => ({ duracion: 5, palabras: habla('mi contrato sigue vigente hasta agosto') }) });
+  assert.equal(r.habla, true); const c = JSON.parse(fs.readFileSync(path.join(DM, 'en-vivos', r.dir, 'citas.json'), 'utf8')).citas[0];
+  assert.equal(c.id, 'cita-link'); assert.match(c.texto, /contrato/); assert.ok(fs.existsSync(path.join(DM, 'en-vivos', r.dir, 'video.mp4')));
+  const r2 = await CL.preparar(DM, 'https://www.tiktok.com/@dalia/video/2', { bajar, convertir, escuchar: async () => ({ duracion: 5, palabras: habla('uy') }) });
+  assert.equal(r2.habla, false); assert.ok(!fs.existsSync(path.join(DM, 'en-vivos', r2.dir, 'citas.json')));
+});

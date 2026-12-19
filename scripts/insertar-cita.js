@@ -31,7 +31,9 @@ if (g.cita.partes) {
   }).filter(Boolean);
 } else {
   if (!grabacion || !fs.existsSync(grabacion)) sinVideo();
-  const p = NC.puntoDeInsercion(g.script, cita);
+  const p = NC.puntoDeInsercion(g.script, { ...cita, caracter: g.cita.caracter }); // donde dejaste la marca [CITA] (si no la moviste: tras los dos puntos o la frase más parecida)
+  const tm = g.cita.tramo && g.cita.tramo.t1 > g.cita.tramo.t0 ? g.cita.tramo : null; // el tramo que elegiste en la línea de tiempo (agrandada o achicada)
+  if (tm) { cita.t0 = tm.t0; cita.t1 = tm.t1; cita.libreAntes = tm.t0; cita.libreDespues = tm.t1; console.log(`  tramo elegido a mano: ${tm.t0.toFixed(1)}–${tm.t1.toFixed(1)} s`); }
   piezas = [{ tipo: 'cita', motivo: p.motivo, t0: cita.t0, t1: cita.t1, libreAntes: cita.libreAntes, libreDespues: cita.libreDespues, grabacion, base, tc: NC.tiempoDeCorte(g.script, voz, p.palabrasAntes) }];
 }
 

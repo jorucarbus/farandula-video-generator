@@ -92,4 +92,4 @@ async function preparar(g, dirNoticia, { log = console.log, bajar = null, duraci
   return out;
 }
 
-module.exports = { limpiar, frasePara, tiempoPara, indicePara, preparar, bajarUno, archivoDe, idDe, palabras, POS, DURA_MAX, DURA_MIN, DURA_DEF };
+module.exports = { limpiar, frasePara, tiempoPara, indicePara, preparar, bajarUno, archivoDe, idDe, palabras, aH264, POS, DURA_MAX, DURA_MIN, DURA_DEF };

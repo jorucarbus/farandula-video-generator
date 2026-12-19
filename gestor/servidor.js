@@ -489,6 +489,53 @@ app.post('/api/inserto-bajar', async (req, res) => {
     ok(res, { video: `/api/inserto-video?nombre=${encodeURIComponent(n)}&f=${b.archivo}`, duracion: Number(b.duracion) || 0 });
   } catch (e) { mal(res, e); }
 });
+// LA CITA POR LINK (edl/citaLink.js): pegas el link del video que hace noticia; con voces entra como cita (la locución se pausa),
+// solo imágenes va como toma sobre la voz. Bajar y escuchar tarda ≈1 min: la pantalla espera la respuesta.
+const textoCita = (g, dE) => { try { const t = JSON.parse(fs.readFileSync(path.join(dE, 'transcripcion.json'), 'utf8')), c = (JSON.parse(fs.readFileSync(path.join(dE, 'citas.json'), 'utf8')).citas || []).find(x => x.id === g.cita.id) || {}, tm = g.cita.tramo || c; return { tr: t, t0: tm.t0, t1: tm.t1 }; } catch { return null; } };
+app.post('/api/cita-link', async (req, res) => {
+  try { const t = pendiente(req.body.id, 'guion'), n = path.basename(String(req.body.nombre || '')); if (!(t.nombres || []).includes(n)) throw new Error('ese guion no es de este trabajo');
+    const url = String(req.body.url || '').trim(); if (!/^https?:\/\/\S+$/i.test(url)) throw new Error('ese link no sirve');
+    const f = path.join(dirNoticia(n), 'guion.json'), g = leerJ(f); if (!g) throw new Error('no encuentro el guion');
+    if (g.cita && !/^link-/.test(String(g.cita.envivo || ''))) throw new Error('este video ya tiene la cita de un en vivo o podcast');
+    const CL = require('../edl/citaLink'), NC = require('../envivo/noticiaCita'), texto = typeof req.body.guion === 'string' ? req.body.guion : (g.borrador || NC.guionMarcado(g));
+    const r = await CL.preparar(G.DM, url, { script: g.script, log: m => anotar(m) });
+    if (!r.habla) { // solo imágenes: va como toma sobre la voz, en la frase que más se parece (luego la mueves)
+      const IN = require('../edl/insertos'), limpio = NC.leerGuionMarcado(texto, g.cita).script, car = CL.lugarEnTexto(limpio, (g.titulo || '') + ' ' + g.script.slice(0, 200)), palabra = IN.palabras(limpio.slice(0, car)).length;
+      g.insertos = IN.limpiar([...(g.insertos || []), { url, palabra: Math.max(0, palabra - 1), dura: 3, pos: 'tarjeta' }], limpio); fs.writeFileSync(f, JSON.stringify(g, null, 2));
+      return ok(res, { habla: false, insertos: g.insertos, aviso: 'Ese video no tiene voces: va como toma en la tarjeta, sobre la locución (máx. 3 s). Muévelo o cámbiale la parte.' });
+    }
+    const sinCita = String(texto).replace(/\s*\[CITA\]\s*/gi, ' ').replace(/[ \t]+/g, ' ').trim(), marcado = CL.ponerMarca(sinCita, CL.lugarEnTexto(sinCita, r.texto));
+    g.cita = { envivo: r.dir, id: 'cita-link', persona: r.fuente.nombre, texto: r.texto, duracion: +(r.tramo.t1 - r.tramo.t0).toFixed(2), tramo: r.tramo, link: url, caracter: CL.lugarEnTexto(g.script, r.texto) };
+    if (g.borrador) g.borrador = marcado; fs.writeFileSync(f, JSON.stringify(g, null, 2));
+    ok(res, { habla: true, marcado, visto: g.borrador || NC.guionMarcado(g), cita: g.cita });
+  } catch (e) { mal(res, e); }
+});
+app.get('/api/cita-info', (req, res) => {
+  try { const n = path.basename(String(req.query.nombre || '')), g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g || !g.cita) return ok(res, { cita: null });
+    const dE = path.join(G.DM, 'en-vivos', path.basename(String(g.cita.envivo || ''))), x = textoCita(g, dE); if (!x) return ok(res, { cita: { persona: g.cita.persona, partes: Boolean(g.cita.partes) } });
+    const pal = (x.tr.palabras || []).filter(p => p.s >= x.t0 - 90 && p.e <= x.t1 + 90), v = require('../envivo/podcast').videoDeCita(dE, g.cita.id), mp4 = v && /\.mp4$/i.test(v.ruta) && v.base === 0;
+    ok(res, { cita: { persona: g.cita.persona, link: g.cita.link || null, partes: Boolean(g.cita.partes), t0: x.t0, t1: x.t1, duracion: x.tr.duracion || null, palabras: pal, video: mp4 ? `/api/cita-video?nombre=${encodeURIComponent(n)}` : null, deLink: /^link-/.test(g.cita.envivo) } });
+  } catch (e) { mal(res, e); }
+});
+app.get('/api/cita-video', (req, res) => {
+  const n = path.basename(String(req.query.nombre || '')), g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g || !g.cita) return res.status(404).end();
+  const v = require('../envivo/podcast').videoDeCita(path.join(G.DM, 'en-vivos', path.basename(String(g.cita.envivo || ''))), g.cita.id); if (!v || !/\.mp4$/i.test(v.ruta)) return res.status(404).end();
+  res.sendFile(path.resolve(v.ruta));
+});
+// Agrandar o achicar la cita: el tramo se guarda en el guion (cita.tramo); la cita original del en vivo no se toca.
+app.post('/api/cita-tramo', (req, res) => {
+  try { const t = pendiente(req.body.id, 'guion'), n = path.basename(String(req.body.nombre || '')); if (!(t.nombres || []).includes(n)) throw new Error('ese guion no es de este trabajo');
+    const f = path.join(dirNoticia(n), 'guion.json'), g = leerJ(f); if (!g || !g.cita) throw new Error('este guion no tiene cita'); if (g.cita.partes) throw new Error('esta cita va en partes (gancho, contexto, remate): su tramo aún no se cambia aquí');
+    const x = textoCita(g, path.join(G.DM, 'en-vivos', path.basename(String(g.cita.envivo || '')))), tm = require('../edl/citaLink').limpiarTramo(req.body.t0, req.body.t1, x && x.tr.duracion);
+    g.cita = { ...g.cita, tramo: tm, duracion: +(tm.t1 - tm.t0).toFixed(2), texto: x ? require('../edl/citaLink').textoDe(x.tr.palabras || [], tm.t0, tm.t1) : g.cita.texto }; fs.writeFileSync(f, JSON.stringify(g, null, 2)); ok(res, { tramo: tm, texto: g.cita.texto });
+  } catch (e) { mal(res, e); }
+});
+app.post('/api/cita-quitar', (req, res) => {
+  try { const t = pendiente(req.body.id, 'guion'), n = path.basename(String(req.body.nombre || '')); if (!(t.nombres || []).includes(n)) throw new Error('ese guion no es de este trabajo');
+    const f = path.join(dirNoticia(n), 'guion.json'), g = leerJ(f); if (!g || !g.cita || !/^link-/.test(String(g.cita.envivo || ''))) throw new Error('solo se quita aquí una cita que pegaste por link');
+    delete g.cita; if (g.borrador) g.borrador = g.borrador.replace(/\s*\[CITA\]\s*/gi, ' ').replace(/[ \t]+/g, ' ').trim(); fs.writeFileSync(f, JSON.stringify(g, null, 2)); ok(res, { visto: g.borrador || g.script });
+  } catch (e) { mal(res, e); }
+});
 app.get('/api/inserto-video', (req, res) => {
   const n = path.basename(String(req.query.nombre || '')), a = String(req.query.f || ''); if (!/^src-[0-9a-f]{10}\.mp4$/.test(a)) return res.status(400).end();
   const f = path.join(dirNoticia(n), 'insertos', a); if (!fs.existsSync(f)) return res.status(404).end();

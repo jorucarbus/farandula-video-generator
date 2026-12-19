@@ -81,18 +81,18 @@
   // opts: { j (trabajo), g (guion de /api/guion-pendiente), ta (textarea), voz (select de la voz), api, el }
   window.lineaDeTiempo = function ({ j, g, ta, voz, api, el }) {
     ponerEstilo();
-    const st = { previa: null, tiempos: [], picos: null, sel: null, links: (g.insertos || []).map(x => ({ id: x.id, url: x.url, palabra: x.palabra, desde: x.desde || 0, dura: x.dura || 2.5, pos: x.pos || 'tarjeta' })), linkSel: null, arrastre: null, timer: null, ultimaVersion: null };
+    const st = { previa: null, tiempos: [], picos: null, sel: null, links: (g.insertos || []).map(x => ({ id: x.id, url: x.url, palabra: x.palabra, desde: x.desde || 0, dura: x.dura || 2.5, pos: x.pos || 'tarjeta' })), linkSel: null, editando: null, cita: null, arrastre: null, timer: null, ultimaVersion: null };
     const audio = el('audio', { controls: true, preload: 'auto' }), estado = el('span', { className: 'chip gris' }, 'Voz gratis: preparando…');
     const rehacer = el('button', { className: 'b', style: 'display:none', textContent: '🔁 Escuchar con mis cambios', title: 'La voz gratis lee el texto que tienes ahora (sin aprobarlo todavía)' });
     const eleven = el('button', { className: 'b' }), aviso = el('div', { className: 'ayuda' });
     const lienzo = el('canvas', { width: 900, height: 72, title: 'Clic: escuchar desde ahí · arrastra las banderitas para mover la cita o un link' }), pals = el('div', { className: 'pals' });
-    const url = el('input', { type: 'text', placeholder: 'Pega un link (TikTok, Instagram, YouTube…) para mostrar ese video en una palabra' }), editor = el('div');
-    const agregar = el('button', { className: 'b', textContent: '＋ Link aquí', title: 'Se pone en la palabra marcada (clic en una palabra) o al comienzo; luego lo puedes arrastrar' });
+    const url = el('input', { type: 'text', placeholder: 'Pega el link de la cita (TikTok, Instagram, YouTube…): con voces pausa la locución; si son solo imágenes va sobre la voz' }), editor = el('div');
+    const agregar = el('button', { className: 'b p', textContent: '＋ Agregar cita', title: 'Se baja y se escucha (≈1 min). Yo la ubico donde mejor calza; luego la mueves y la agrandas' });
     const raiz = el('div', { className: 'ldt' },
       el('div', { className: 'barra' }, el('strong', {}, '🎧 Escúchalo antes de seguir'), estado, rehacer, eleven),
       el('div', { className: 'barra' }, audio), lienzo, pals,
       el('div', { className: 'barra', style: 'margin-top:6px' }, url, agregar), editor,
-      el('div', { className: 'ayuda' }, 'Arrastra las marcas de la cita o tus links (🔗) sobre otra palabra: quedan justo antes de ella. Clic en un link: eliges qué parte de su video va, cuánto dura y dónde sale en pantalla. En la onda, el borde derecho de la franja verde cambia la duración. Nada de esto es obligatorio.'), aviso);
+      el('div', { className: 'ayuda' }, 'La cita (roja) entra donde está su marca y la locución se pausa mientras suena: arrástrala a otra palabra. Clic en la cita: la agrandas o achicas (más o menos de lo que dice). Las tomas sin sonido (🔗, verde) salen sobre la voz: clic para elegir la parte, la duración y la posición. Nada de esto es obligatorio.'), aviso);
 
     // ---- voz: gratis (ya está) o ElevenLabs (se hace al aprobar)
     const pintarEleven = () => { const v = voz ? voz.value : g.voz; eleven.textContent = v === 'eleven' ? '✨ Saldrá con ElevenLabs · volver a la gratis' : '✨ Me gusta: hacerla con ElevenLabs'; eleven.className = 'b' + (v === 'eleven' ? ' p' : ''); };
@@ -123,19 +123,25 @@
       } catch (e) { aviso.textContent = '(no pude dibujar la onda: ' + e.message + ')'; }
     }
     const dur = () => (st.previa && st.previa.duracion) || audio.duration || 1;
+    // Línea de tiempo del video: la voz se corta donde está la marca [CITA], suena la cita y la voz sigue. xDe: segundo de la voz → px; tDe: px → segundo de la voz.
+    const corte = () => { if (!st.cita || !st.cita.t1 || !st.tiempos.length) return null; const m = leer(ta.value).marcas.find(x => x.tipo === 'CITA'); if (!m) return null; const tc = tDePalabra(m.k); return tc == null ? null : { tc, cd: st.cita.t1 - st.cita.t0 }; };
+    const xDe = t => { const W = lienzo.width, c = corte(), T = dur() + (c ? c.cd : 0); return (c && t >= c.tc - 1e-6 ? t + c.cd : t) / T * W; };
+    const tDe = px => { const W = lienzo.width, c = corte(), T = dur() + (c ? c.cd : 0), u = px / W * T; return !c || u < c.tc ? u : u < c.tc + c.cd ? c.tc : u - c.cd; };
+    const xBandera = b => xDe(b.tipo === 'CITA' ? b.t - 0.001 : b.t); // la cita se dibuja desde donde corta la voz
     const tDePalabra = k => { const t = st.tiempos; if (!t.length) return null; return k >= t.length ? t[t.length - 1].e : t[k].s; };
     const banderas = () => { if (!st.tiempos.length) return []; const L = leer(ta.value), out = L.marcas.map((m, i) => ({ tipo: m.tipo, i, k: m.k, t: tDePalabra(m.k), color: COLOR[m.tipo], txt: NOMBRE[m.tipo] }));
       st.links.forEach((x, i) => out.push({ tipo: 'LINK', i, k: x.palabra, t: tDePalabra(x.palabra), dura: x.dura, color: COLOR.LINK, txt: '🔗' + (i + 1) })); return out; };
     function dibujar() {
       const c = lienzo, W = c.width = Math.max(300, Math.round(c.clientWidth * devicePixelRatio)), H = c.height = Math.round(72 * devicePixelRatio), x = c.getContext('2d'), css = getComputedStyle(document.body);
       x.clearRect(0, 0, W, H); const D = dur();
-      if (st.picos) { x.fillStyle = css.getPropertyValue('--suave') || '#888'; const n = st.picos.length; for (let i = 0; i < n; i++) { const h = Math.max(1, st.picos[i] * (H - 22)); x.fillRect(i / n * W, (H + 10 - h) / 2, Math.max(1, W / n - 1), h); } }
+      if (st.picos) { x.fillStyle = css.getPropertyValue('--suave') || '#888'; const n = st.picos.length; const c = corte(), ancho = W / n * D / (D + (c ? c.cd : 0)); for (let i = 0; i < n; i++) { const h = Math.max(1, st.picos[i] * (H - 22)); x.fillRect(xDe(i / n * D), (H + 10 - h) / 2, Math.max(1, ancho - 0.5), h); } }
       else { x.fillStyle = css.getPropertyValue('--suave'); x.font = `${12 * devicePixelRatio}px sans-serif`; x.fillText(st.previa && st.previa.estado === 'lista' ? 'cargando la onda…' : 'la onda aparece cuando la voz esté lista', 10, H / 2); }
-      for (const b of banderas()) { if (b.t == null) continue; const px = (st.arrastre && st.arrastre.b && st.arrastre.b.tipo === b.tipo && st.arrastre.b.i === b.i ? st.arrastre.x : b.t / D * W);
-        if (b.tipo === 'LINK') { const pw = b.dura / D * W; x.fillStyle = st.linkSel === b.i ? 'rgba(14,138,95,.38)' : 'rgba(14,138,95,.22)'; x.fillRect(px, 16 * devicePixelRatio, pw, H - 16 * devicePixelRatio); x.fillStyle = b.color; x.fillRect(px + pw - 3 * devicePixelRatio, 22 * devicePixelRatio, 6 * devicePixelRatio, H - 34 * devicePixelRatio); }
+      for (const b of banderas()) { if (b.t == null) continue; const px = (st.arrastre && st.arrastre.b && st.arrastre.b.tipo === b.tipo && st.arrastre.b.i === b.i ? st.arrastre.x : xBandera(b));
+        if (b.tipo === 'CITA' && st.cita && st.cita.t1) { const c = corte(), pw = c ? xDe(c.tc + 0.001) - xDe(c.tc - 0.001) : 0; x.fillStyle = st.editando === 'cita' ? 'rgba(229,23,63,.55)' : 'rgba(229,23,63,.38)'; x.fillRect(px, 16 * devicePixelRatio, pw, H - 16 * devicePixelRatio); x.fillStyle = '#e5173f'; x.font = `${10 * devicePixelRatio}px sans-serif`; x.fillStyle = '#fff'; x.fillText(`🎤 cita ${(st.cita.t1 - st.cita.t0).toFixed(1)} s (la voz se pausa)`, px + 5 * devicePixelRatio, H - 5 * devicePixelRatio); }
+        if (b.tipo === 'LINK') { const pw = xDe(b.t + b.dura) - xDe(b.t); x.fillStyle = st.linkSel === b.i ? 'rgba(14,138,95,.38)' : 'rgba(14,138,95,.22)'; x.fillRect(px, 16 * devicePixelRatio, pw, H - 16 * devicePixelRatio); x.fillStyle = b.color; x.fillRect(px + pw - 3 * devicePixelRatio, 22 * devicePixelRatio, 6 * devicePixelRatio, H - 34 * devicePixelRatio); }
         x.fillStyle = b.color; x.fillRect(px - 1.5 * devicePixelRatio, 0, 3 * devicePixelRatio, H); x.font = `bold ${11 * devicePixelRatio}px sans-serif`; const tw = x.measureText(b.txt).width + 10 * devicePixelRatio;
         const lx = px + tw > W ? px - tw : px; x.fillRect(lx, 0, tw, 16 * devicePixelRatio); x.fillStyle = '#fff'; x.fillText(b.txt, lx + 5 * devicePixelRatio, 12 * devicePixelRatio); }
-      const ph = audio.currentTime / D * W; x.fillStyle = css.getPropertyValue('--amarillo') || '#c98a00'; x.fillRect(ph - devicePixelRatio, 0, 2 * devicePixelRatio, H);
+      const ph = xDe(audio.currentTime); x.fillStyle = css.getPropertyValue('--amarillo') || '#c98a00'; x.fillRect(ph - devicePixelRatio, 0, 2 * devicePixelRatio, H);
     }
     // arrastrar banderitas en la onda (pegan a la palabra más cercana); clic suelto = escuchar desde ahí
     const pxDe = ev => { const r = lienzo.getBoundingClientRect(); return (ev.clientX - r.left) * devicePixelRatio; };
@@ -146,12 +152,12 @@
       return frase >= 0 ? frase : pausa >= 0 ? pausa : mejor; };
     const palabraCercana = t => { const T = st.tiempos; let mejor = 0, d = Infinity; for (let k = 0; k < T.length; k++) { const dd = Math.abs(T[k].s - t); if (dd < d) { d = dd; mejor = k; } } return mejor; };
     lienzo.onpointerdown = ev => { const px = pxDe(ev), W = lienzo.width, D = dur(), bs = banderas();
-      const fin = bs.find(b => b.tipo === 'LINK' && b.t != null && Math.abs((b.t + b.dura) / D * W - px) < 8 * devicePixelRatio);
+      const fin = bs.find(b => b.tipo === 'LINK' && b.t != null && Math.abs(xDe(b.t + b.dura) - px) < 8 * devicePixelRatio);
       if (fin) { st.arrastre = { dura: fin.i }; st.linkSel = fin.i; lienzo.setPointerCapture(ev.pointerId); pintarEditor(); return; }
-      const b = bs.find(b => b.t != null && Math.abs(b.t / D * W - px) < 10 * devicePixelRatio);
-      if (b) { st.arrastre = { b, x: px }; if (b.tipo === 'LINK') { st.linkSel = b.i; pintarEditor(); } lienzo.setPointerCapture(ev.pointerId); } else if (st.previa && st.previa.estado === 'lista') { audio.currentTime = px / W * D; dibujar(); } };
-    lienzo.onpointermove = ev => { if (!st.arrastre) return; if (st.arrastre.dura != null) { const x = st.links[st.arrastre.dura], t = tDePalabra(x.palabra) || 0; x.dura = Math.round(Math.max(0.5, Math.min(3, pxDe(ev) / lienzo.width * dur() - t)) * 10) / 10; dibujar(); pintarEditor(true); return; } st.arrastre.x = pxDe(ev); dibujar(); };
-    lienzo.onpointerup = ev => { if (!st.arrastre) return; if (st.arrastre.dura != null) { st.arrastre = null; guardarLinks(); return; } const { b, x } = st.arrastre; st.arrastre = null; const t = x / lienzo.width * dur(); mover(b.tipo === 'LINK' ? { tipo: 'link', i: b.i } : { tipo: 'marca', i: b.i }, b.tipo === 'LINK' ? palabraCercana(t) : palabraEn(t)); };
+      const b = bs.find(b => b.t != null && Math.abs(xBandera(b) - px) < 10 * devicePixelRatio);
+      if (b) { st.arrastre = { b, x: px }; if (b.tipo === 'LINK') { st.linkSel = b.i; st.editando = 'link'; pintarEditor(); } else if (b.tipo === 'CITA') abrirCita(); lienzo.setPointerCapture(ev.pointerId); } else if (st.previa && st.previa.estado === 'lista') { audio.currentTime = tDe(px); dibujar(); } };
+    lienzo.onpointermove = ev => { if (!st.arrastre) return; if (st.arrastre.dura != null) { const x = st.links[st.arrastre.dura], t = tDePalabra(x.palabra) || 0; x.dura = Math.round(Math.max(0.5, Math.min(3, tDe(pxDe(ev)) - t)) * 10) / 10; dibujar(); pintarEditor(true); return; } st.arrastre.x = pxDe(ev); dibujar(); };
+    lienzo.onpointerup = ev => { if (!st.arrastre) return; if (st.arrastre.dura != null) { st.arrastre = null; guardarLinks(); return; } const { b, x } = st.arrastre; st.arrastre = null; const t = tDe(x); mover(b.tipo === 'LINK' ? { tipo: 'link', i: b.i } : { tipo: 'marca', i: b.i }, b.tipo === 'LINK' ? palabraCercana(t) : palabraEn(t)); };
 
     // ---- palabras (con las marcas y los links entre ellas)
     function mover(que, k) {
@@ -170,8 +176,8 @@
     function pintar() {
       const L = leer(ta.value); st.tiempos = st.previa && st.previa.estado === 'lista' ? alinear(L.pals, st.previa.palabras || []) : [];
       const frag = [];
-      const antes = k => { L.marcas.forEach((m, i) => { if (m.k === k) frag.push(chip(NOMBRE[m.tipo] + (m.tipo === 'CITA' ? '' : ' de la cita'), COLOR[m.tipo], { tipo: 'marca', i }, null, m.texto.replace(/^\[|\]$/g, ''))); });
-        st.links.forEach((x, i) => { if (Math.min(x.palabra, L.pals.length) === k) frag.push(chip(`🔗${i + 1} ` + (x.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]) + ` · ${x.dura} s`, COLOR.LINK, { tipo: 'link', i }, () => quitarLink(i), 'Clic: editar este link · arrástralo a otra palabra', () => { st.linkSel = i; pintarEditor(); dibujar(); })); }); };
+      const antes = k => { L.marcas.forEach((m, i) => { if (m.k === k) frag.push(chip(NOMBRE[m.tipo] + (m.tipo === 'CITA' ? (st.cita && st.cita.t1 ? ` · ${(st.cita.t1 - st.cita.t0).toFixed(1)} s` : '') : ' de la cita'), COLOR[m.tipo], { tipo: 'marca', i }, null, m.tipo === 'CITA' ? 'Clic: agrandar o achicar la cita · arrástrala a otra palabra' : m.texto.replace(/^\[|\]$/g, ''), m.tipo === 'CITA' ? abrirCita : null)); });
+        st.links.forEach((x, i) => { if (Math.min(x.palabra, L.pals.length) === k) frag.push(chip(`🔗${i + 1} ` + (x.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]) + ` · ${x.dura} s`, COLOR.LINK, { tipo: 'link', i }, () => quitarLink(i), 'Clic: editar esta toma · arrástrala a otra palabra', () => { st.linkSel = i; st.editando = 'link'; pintarEditor(); dibujar(); })); }); };
       L.pals.forEach((p, k) => { antes(k); const s = el('span', { className: 'p' + (st.sel === k ? ' sel' : ''), title: st.tiempos[k] ? fmt(st.tiempos[k].s) : '' }, p.w); s.dataset.k = k;
         s.onclick = () => { st.sel = k; if (st.tiempos[k] && audio.src) { audio.currentTime = st.tiempos[k].s; audio.play().catch(() => {}); } pintar(); }; soltable(s, k); frag.push(s, ' '); });
       antes(L.pals.length); const fin = el('span', { className: 'fin' }, 'al final'); soltable(fin, L.pals.length); frag.push(fin);
@@ -193,8 +199,40 @@
     function bajar(x) { if (x.video || x.bajando) return; x.bajando = true; x.error = null; pintarEditor();
       api('/api/inserto-bajar', { id: j.id, nombre: g.nombre, url: x.url }).then(r => { x.video = r.video; x.duracion = r.duracion; }).catch(e => { x.error = e.message; }).finally(() => { x.bajando = false; pintarEditor(); }); }
     function quitarLink(i) { st.links.splice(i, 1); if (st.linkSel === i) st.linkSel = null; else if (st.linkSel > i) st.linkSel--; guardarLinks(); pintar(); pintarEditor(); }
-    agregar.onclick = () => { const u = url.value.trim(); if (!/^https?:\/\/\S+$/i.test(u)) { aviso.textContent = '⚠ Pega un link que empiece con https://'; return; }
-      const x = { url: u, palabra: st.sel == null ? 0 : st.sel, desde: 0, dura: 2.5, pos: 'tarjeta' }; st.links.push(x); st.linkSel = st.links.length - 1; url.value = ''; guardarLinks(); bajar(x); pintar(); pintarEditor(); };
+    agregar.onclick = async () => { const u = url.value.trim(); if (!/^https?:\/\/\S+$/i.test(u)) { aviso.textContent = '⚠ Pega un link que empiece con https://'; return; }
+      agregar.disabled = true; aviso.textContent = '⏳ Bajando y escuchando el video de la cita (≈1 min)…';
+      try { const r = await api('/api/cita-link', { id: j.id, nombre: g.nombre, url: u, guion: ta.value }); url.value = '';
+        if (r.habla) { ta.value = r.marcado; g.script = r.visto; ta.dispatchEvent(new Event('input')); aviso.textContent = '✔ Cita lista: la ubiqué donde mejor calza. Muévela o agrándala si quieres.'; await cargarCita(); abrirCita(); }
+        else { st.links = r.insertos.map(x => ({ id: x.id, url: x.url, palabra: x.palabra, desde: x.desde, dura: x.dura, pos: x.pos })); st.linkSel = st.links.length - 1; st.editando = 'link'; st.links.forEach(bajar); aviso.textContent = '✔ ' + r.aviso; pintar(); pintarEditor(); }
+      } catch (e) { aviso.textContent = '⚠ ' + e.message; } finally { agregar.disabled = false; } };
+
+    // ---- la cita: su tramo (agrandar o achicar = más o menos de lo que dice), escucharla, quitarla
+    async function cargarCita() { try { const r = await api('/api/cita-info?nombre=' + encodeURIComponent(g.nombre)); st.cita = r.cita; } catch { st.cita = null; } pintar(); }
+    function abrirCita() { st.editando = 'cita'; st.linkSel = null; pintarEditor(); dibujar(); }
+    let tCita = null, citaVid = null, finCita = null;
+    const guardarTramo = () => { clearTimeout(tCita); tCita = setTimeout(() => api('/api/cita-tramo', { id: j.id, nombre: g.nombre, t0: st.cita.t0, t1: st.cita.t1 }).then(r => { st.cita.texto = r.texto; aviso.textContent = `✔ Cita de ${(st.cita.t1 - st.cita.t0).toFixed(1)} s guardada.`; }).catch(e => { aviso.textContent = '⚠ ' + e.message; }), 400); };
+    function pintarCita() {
+      const c = st.cita; if (!c) { editor.replaceChildren(el('div', { className: 'ed-link', style: 'border-color:#e5173f' }, 'Cargando la cita…')); cargarCita().then(() => st.editando === 'cita' && st.cita && pintarCita()); return; }
+      if (c.partes || !c.palabras) { editor.replaceChildren(el('div', { className: 'ed-link', style: 'border-color:#e5173f' }, c.partes ? 'Esta cita va en partes (gancho, contexto, remate): muévelas con sus marcas. Su largo todavía no se cambia aquí.' : 'No encuentro la grabación de esta cita para cambiar su largo.', el('button', { className: 'b', textContent: 'Cerrar', onclick: () => { st.editando = null; pintarEditor(); } }))); return; }
+      const P = c.palabras, dentro = p => (p.s + p.e) / 2 >= c.t0 && (p.s + p.e) / 2 <= c.t1, iIni = P.findIndex(dentro), iFin = P.length - 1 - [...P].reverse().findIndex(dentro);
+      const fijar = (a, b) => { if (b - a < 1) return; c.t0 = +Math.max(0, a).toFixed(2); c.t1 = +b.toFixed(2); guardarTramo(); pintarCita(); pintar(); };
+      const paso = (cual, d) => { if (cual === 'ini') { const k = Math.max(0, Math.min(iFin, iIni + d)); fijar(P[k].s, c.t1); } else { const k = Math.min(P.length - 1, Math.max(iIni, iFin + d)); fijar(c.t0, P[k].e); } };
+      const palabrasFuente = el('div', { className: 'pals', style: 'max-height:170px' }, ...P.flatMap((p, k) => { const s = el('span', { className: 'p', title: fmt(p.s), style: dentro(p) ? 'background:rgba(229,23,63,.18);font-weight:600' : 'color:var(--suave)' }, p.w);
+        s.onclick = () => { if (p.e <= c.t0) fijar(p.s, c.t1); else if (p.s >= c.t1) fijar(c.t0, p.e); else if (Math.abs(p.s - c.t0) < Math.abs(c.t1 - p.e)) fijar(p.s, c.t1); else fijar(c.t0, p.e); }; return [s, ' ']; }));
+      citaVid = c.video ? el('video', { className: 'fuente', src: c.video, controls: true, preload: 'auto', playsInline: true }) : el('div', { className: 'fuente', style: 'width:146px;height:260px;display:flex;align-items:center;justify-content:center;text-align:center;background:#222;color:#ddd;border-radius:8px;font-size:12px;padding:8px' }, 'Sin video para ver aquí (se usa igual al armar)');
+      if (c.video) { citaVid.onloadedmetadata = () => { citaVid.currentTime = c.t0; }; citaVid.ontimeupdate = () => { if (finCita != null && citaVid.currentTime >= finCita) { citaVid.pause(); finCita = null; } }; }
+      const escuchar = el('button', { className: 'b p', textContent: '▶ Escuchar la cita', onclick: () => { if (!c.video) return; audio.pause(); citaVid.currentTime = c.t0; finCita = c.t1; citaVid.play().catch(() => {}); } });
+      const soloImg = c.deLink ? el('button', { className: 'b', textContent: '🔇 Usar solo sus imágenes', title: 'Quita la cita con su audio y pone el video como toma sin sonido sobre la voz', onclick: async () => { try { const v = await api('/api/cita-quitar', { id: j.id, nombre: g.nombre }); g.script = v.visto; ta.value = ta.value.replace(/\s*\[CITA\]\s*/gi, ' ').replace(/[ \t]+/g, ' ').trim(); st.cita = null; st.links.push({ url: c.link, palabra: st.sel || 0, desde: c.t0, dura: 3, pos: 'tarjeta' }); guardarLinks(); bajar(st.links[st.links.length - 1]); st.linkSel = st.links.length - 1; st.editando = 'link'; ta.dispatchEvent(new Event('input')); pintarEditor(); } catch (e) { aviso.textContent = '⚠ ' + e.message; } } }) : '';
+      const quitar = c.deLink ? el('button', { className: 'b', textContent: '✕ Quitar la cita', onclick: async () => { try { const v = await api('/api/cita-quitar', { id: j.id, nombre: g.nombre }); g.script = v.visto; ta.value = ta.value.replace(/\s*\[CITA\]\s*/gi, ' ').replace(/[ \t]+/g, ' ').trim(); st.cita = null; st.editando = null; ta.dispatchEvent(new Event('input')); pintarEditor(); } catch (e) { aviso.textContent = '⚠ ' + e.message; } } }) : '';
+      editor.replaceChildren(el('div', { className: 'ed-link', style: 'border-color:#e5173f' }, citaVid,
+        el('div', { className: 'ctl' },
+          el('div', { className: 'fila' }, el('strong', { style: 'color:#e5173f' }, '🎤 Cita'), el('span', {}, c.persona || ''), c.link ? el('a', { href: c.link, target: '_blank', rel: 'noopener', style: 'font-size:12px;word-break:break-all' }, c.link.slice(0, 60)) : ''),
+          el('div', { className: 'fila' }, 'Dura:', el('strong', {}, (c.t1 - c.t0).toFixed(1) + ' s'), el('span', { className: 'ayuda' }, `(del ${fmt(c.t0)} al ${fmt(c.t1)} del video) · la locución se pausa mientras suena`)),
+          el('div', { className: 'fila' }, 'Empieza:', el('button', { className: 'b', textContent: '◀ antes', onclick: () => paso('ini', -1) }), el('button', { className: 'b', textContent: 'después ▶', onclick: () => paso('ini', 1) }), ' Termina:', el('button', { className: 'b', textContent: '◀ antes', onclick: () => paso('fin', -1) }), el('button', { className: 'b', textContent: 'después ▶', onclick: () => paso('fin', 1) })),
+          el('div', { className: 'ayuda' }, 'Lo que dice (en rojo, lo que entra). Clic en una palabra de afuera: la cita se agranda hasta ahí. Clic adentro: se achica hasta ahí.'), palabrasFuente,
+          el('div', { className: 'fila' }, escuchar, soloImg, quitar, el('button', { className: 'b', textContent: 'Cerrar', onclick: () => { st.editando = null; if (citaVid && citaVid.pause) citaVid.pause(); pintarEditor(); dibujar(); } })))));
+      const r = palabrasFuente.querySelector('[style*="font-weight"]'); if (r) palabrasFuente.scrollTop = Math.max(0, r.offsetTop - palabrasFuente.offsetTop - 30);
+    }
 
     // teléfono de muestra: dónde sale el link; al reproducir la voz, muestra el link activo en su segundo
     const telVid = el('video', { muted: true, playsInline: true, preload: 'auto' }), telRot = el('div', { className: 'rotulo' });
@@ -216,6 +254,7 @@
     // editor del link elegido: parte del video (desde), duración, palabra donde entra y posición
     let fuente = null, finTramo = null;
     function pintarEditor(soloNumeros) {
+      if (st.editando === 'cita') { if (!soloNumeros) pintarCita(); return; }
       const i = st.linkSel, x = st.links[i]; if (!x) { editor.replaceChildren(); return; }
       if (soloNumeros && editor.firstChild) { const d = editor.querySelector('.v-dura'), r = editor.querySelector('input[type=range]'); if (d) d.textContent = x.dura + ' s'; if (r) r.value = x.dura; telefonoEn(audio.currentTime, !audio.paused); return; }
       const L = leer(ta.value), pal = L.pals[Math.min(x.palabra, L.pals.length - 1)], t = tDePalabra(x.palabra);
@@ -245,7 +284,7 @@
 
     let tTexto = null; ta.addEventListener('input', () => { clearTimeout(tTexto); tTexto = setTimeout(() => { revisarCambios(); pintar(); }, 250); });
     window.addEventListener('resize', dibujar);
-    pintar(); mirar(); st.links.forEach(bajar);
+    pintar(); mirar(); st.links.forEach(bajar); if (/\[CITA\]/i.test(ta.value)) cargarCita();
     return raiz;
   };
   window.lineaDeTiempo.interno = { leer, moverMarca, alinear, narracion };
