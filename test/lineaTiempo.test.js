@@ -1,0 +1,67 @@
+const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), os = require('os'), path = require('path'), vm = require('vm');
+
+// ---- edl/insertos.js (tus links)
+const IN = require('../edl/insertos');
+test('insertos: limpia links, calcula «cerca» y descarta lo que no es link', () => {
+  const l = IN.limpiar([{ url: 'https://www.tiktok.com/@x/video/1', palabra: 3, desde: 2 }, { url: 'hola' }, { url: 'https://youtu.be/abc', palabra: 999 }], 'Dalia renovó su contrato con el CNB hasta el 2027.');
+  assert.equal(l.length, 2); assert.equal(l[0].cerca, 'contrato con el cnb'); assert.equal(l[0].desde, 2); assert.equal(l[1].palabra, 9);
+});
+test('insertos: el link cae en la frase de sus palabras, aunque el guion se haya editado antes', () => {
+  const beats = ['Primera frase de prueba.', 'Dalia renovó su contrato con el CNB.', 'Y se fue a Miami.'].map(frase => ({ frase }));
+  assert.equal(IN.frasePara(beats, { cerca: 'contrato con el cnb', palabra: 0 }), 1);
+  assert.equal(IN.frasePara(beats, { cerca: 'no existe esto', palabra: 12 }), 2);
+});
+test('insertos: preparar baja una vez y no frena el video si un link falla', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ins-')), src = path.join(d, 'bajado.mp4'); let bajadas = 0;
+  const g = { beats: [{ frase: 'Hola a todos.' }, { frase: 'Dalia renovó su contrato.' }], insertos: IN.limpiar([{ url: 'https://a.com/v', palabra: 4 }, { url: 'https://b.com/roto', palabra: 0 }], 'Hola a todos. Dalia renovó su contrato.') };
+  const bajar = async url => { if (url.includes('roto')) throw new Error('404'); bajadas++; fs.writeFileSync(src, 'x'); return src; };
+  const r = await IN.preparar(g, d, { log: () => {}, bajar, duracionDe: async () => 10 });
+  assert.equal(r.length, 1); assert.equal(r[0].frase, 1); assert.ok(fs.existsSync(r[0].ruta));
+  await IN.preparar(g, d, { log: () => {}, bajar, duracionDe: async () => 10 }); assert.equal(bajadas, 1);
+});
+
+// ---- edl/vozPrevia.js
+const VP = require('../edl/vozPrevia');
+test('voz previa: preparar fuerza la voz gratis y terminar la deja lista', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'vp-')); fs.writeFileSync(path.join(d, 'guion.json'), JSON.stringify({ canal: 'Chismex', script: 'Un guion de prueba bastante largo para leer.', voz: 'eleven' }));
+  const p = VP.preparar(d); assert.equal(JSON.parse(fs.readFileSync(VP.rutas(d).guion, 'utf8')).voz, 'gratis'); assert.equal(VP.estado(d).estado, 'haciendo');
+  fs.writeFileSync(p.args[p.args.indexOf('--audio') + 1], 'mp3'); fs.writeFileSync(p.args[p.args.indexOf('--palabras') + 1], JSON.stringify({ duracion: 3, palabras: [{ w: 'Un', s: 0, e: 0.2 }] }));
+  assert.ok(VP.terminar(d, true)); const e = VP.estado(d, 'Un guion de prueba bastante largo para leer.'); assert.equal(e.estado, 'lista'); assert.equal(e.actual, true); assert.equal(e.duracion, 3);
+});
+test('voz previa: se usa en el video solo si toca voz gratis y el guion es el mismo', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'vp-')), script = 'Un guion de prueba bastante largo para leer.'; fs.writeFileSync(path.join(d, 'guion.json'), JSON.stringify({ canal: 'Chismex', script }));
+  const p = VP.preparar(d); fs.writeFileSync(p.args[p.args.indexOf('--audio') + 1], 'mp3'); fs.writeFileSync(p.args[p.args.indexOf('--palabras') + 1], '{"duracion":1,"palabras":[]}'); VP.terminar(d, true);
+  const audio = path.join(d, 'final.mp3'), palabras = path.join(d, 'palabras.json');
+  assert.equal(await VP.promover(d, { script }, { toca: false, audio, palabras }), false);
+  assert.equal(await VP.promover(d, { script: 'otro texto distinto' }, { toca: true, audio, palabras }), false);
+  assert.equal(await VP.promover(d, { script }, { toca: true, audio, palabras }), true); assert.ok(fs.existsSync(audio) && fs.existsSync(palabras));
+});
+test('voz previa: la de un intento fallido no se usa', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'vp-')), script = 'Un guion de prueba bastante largo para leer.'; fs.writeFileSync(path.join(d, 'guion.json'), JSON.stringify({ script }));
+  VP.preparar(d); VP.terminar(d, false, 'la voz local leyó mal'); assert.equal(VP.estado(d).estado, 'error');
+  assert.equal(await VP.promover(d, { script }, { toca: true, audio: path.join(d, 'a.mp3'), palabras: path.join(d, 'p.json') }), false);
+});
+
+// ---- gestor/public/lineaTiempo.js (la parte sin pantalla)
+const ctx = { window: {}, document: {}, console }; vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gestor', 'public', 'lineaTiempo.js'), 'utf8'), ctx);
+const LT = ctx.window.lineaDeTiempo.interno;
+test('línea de tiempo: lee marcas y palabras de la narración', () => {
+  const L = LT.leer('Dalia habló claro.\n\n[GANCHO: «no voy a renunciar»]\n\nY luego se fue.');
+  assert.equal(L.marcas.length, 1); assert.equal(L.marcas[0].tipo, 'GANCHO'); assert.equal(L.marcas[0].k, 3); assert.deepEqual(L.pals.map(p => p.w), ['Dalia', 'habló', 'claro.', 'Y', 'luego', 'se', 'fue.']);
+});
+test('línea de tiempo: mover una marca la deja antes de la palabra elegida sin tocar la narración', () => {
+  const t = 'Dalia habló claro.\n\n[GANCHO: «no voy a renunciar»]\n\nY luego se fue.', n = LT.moverMarca(t, 0, 5);
+  assert.equal(LT.leer(n).marcas[0].k, 5); assert.equal(LT.narracion(n), LT.narracion(t));
+  const c = LT.moverMarca('Uno dos tres [CITA] cuatro.', 0, 1); assert.equal(c, 'Uno [CITA] dos tres cuatro.');
+  assert.equal(LT.leer(LT.moverMarca(t, 0, 99)).marcas[0].k, 7);
+});
+test('línea de tiempo: alinea palabras con la voz aunque la voz diga los números distinto', () => {
+  const pals = LT.leer('Hasta el 2027 sigue firme.').pals, voz = [['Hasta', 0, .3], ['el', .3, .4], ['dos', .4, .6], ['mil', .6, .8], ['veintisiete', .8, 1.2], ['sigue', 1.3, 1.6], ['firme.', 1.6, 2]].map(([w, s, e]) => ({ w, s, e }));
+  const t = LT.alinear(pals, voz); assert.equal(t.length, 5); assert.equal(t[0].s, 0); assert.equal(t[3].s, 1.3); assert.equal(t[4].s, 1.6); assert.ok(t.every(x => x && x.e >= x.s));
+});
+
+test('letras: un link que ella eligió no se descarta por letras encima', () => {
+  const LET = require('../edl/letrasEnToma');
+  assert.equal(LET.exenta('insertos'), true);
+  assert.equal(LET.exenta('Dalia_Bucaram'), false);
+});

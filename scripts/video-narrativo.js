@@ -160,6 +160,14 @@ function sinNegro(ruta, ss) {
       elecciones.set(i, { id: c.id, ss: 0, motivo: x.motivo || et.descripcion, nivel: 'exacta', persona: 'el evento', carpeta: x.carpeta }); console.log(`  [evento] frase ${i + 1} ← ${x.archivo} (${x.motivo || ''})`);
     }
   } catch (e) { console.log('momentos del evento: ' + String(e.message).slice(0, 120)); }
+  // TUS LINKS (pausa del guion): el video que pegaste entra en la frase donde lo soltaste. Manda sobre la toma elegida (3 s como máximo, como toda toma ajena).
+  try {
+    const dN = path.dirname(arg('--guion', path.join(DM, 'guion-reina.json')));
+    for (const x of await require('../edl/insertos').preparar(g, dN)) {
+      cfgClips[x.id] = { ruta: x.ruta, ...dimensiones(x.ruta), rostro: null, duracion: x.duracion, caras: null };
+      elecciones.set(x.frase, { id: x.id, ss: x.desde, motivo: 'tu link: ' + x.url, nivel: 'exacta', persona: 'tu link', carpeta: 'insertos' }); console.log(`  [tu link] frase ${x.frase + 1} ← ${x.url}${x.desde ? ' desde ' + x.desde + ' s' : ''}`);
+    }
+  } catch (e) { console.log('tus links: ' + String(e.message).slice(0, 120)); }
   // qué toma va en cada frase y de quién es (para revisar y depurar: noticias/<video>/tomas.json)
   try { fs.writeFileSync(path.join(path.dirname(arg('--guion', path.join(DM, 'guion-reina.json'))), 'tomas.json'), JSON.stringify([...elecciones].sort((a, b) => a[0] - b[0]).map(([i, c]) => ({ frase: i + 1, clip: c.id, carpeta: c.carpeta || carpeta, persona: c.persona || null, nivel: c.nivel || 'exacta', motivo: c.motivo })), null, 1)); } catch { /* opcional */ }
   const SIN_MUNECO = process.argv.includes('--sin-muneco'); // sin personajes: tomas reales + motion graphics

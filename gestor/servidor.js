@@ -250,7 +250,7 @@ async function bombear() {
     }
     t.paso = null;
     if (t.cancelar) { descartar(t); fallo = true; }
-    if (!fallo) { t.fase++; if (f.pausa) { t.estado = 'por aprobar'; t.pausa = f.pausa; } else t.estado = t.fase >= t.fases.length ? 'listo' : 'en cola'; }
+    if (!fallo) { t.fase++; if (f.pausa) { t.estado = 'por aprobar'; t.pausa = f.pausa; if (f.pausa === 'guion') try { previaDeTrabajo(t); } catch (e) { anotar('Voz previa:', e.message); } } else t.estado = t.fase >= t.fases.length ? 'listo' : 'en cola'; }
   } catch (e) { t.estado = 'falló'; t.paso = null; t.log += String(e); }
   if (t.estado === 'listo' || t.estado === 'falló') { t.fin = new Date().toISOString(); try { const d = path.join(G.DM, 'gestor', 'logs'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `trabajo-${t.id}.log`), t.log); } catch { /* opcional */ } }
   corriendo = false; guardarTrabajos(); bombear();
@@ -403,7 +403,7 @@ app.post('/api/atras', (req, res) => {
     t.log += `
 ← Volviste a revisar: ${{ guion: 'el guion', carpetas: 'las carpetas', distribucion: 'la distribución', compilado: 'el guion del compilado' }[a.pausa] || a.pausa}
 `;
-    guardarTrabajos(); ok(res, { id: t.id, pausa: a.pausa });
+    guardarTrabajos(); if (a.pausa === 'guion') try { previaDeTrabajo(t, 'volviste al guion'); } catch { /* opcional */ } ok(res, { id: t.id, pausa: a.pausa });
   } catch (e) { mal(res, e); }
 });
 app.get('/api/salud', (req, res) => ok(res, { ok: true, corriendo, trabajos: trabajos.length, pid: process.pid }));
@@ -426,11 +426,66 @@ app.post('/api/voz', (req, res) => {
     ok(res, { voz, nombres: ns });
   } catch (e) { mal(res, e); }
 });
+// VOZ PREVIA: la voz gratis lee el guion apenas queda esperando tu aprobación, para escucharlo antes de decidir (gratis o ElevenLabs).
+// Corre en su propia cola (una a la vez) y no frena los videos. Lista: se manda también a Telegram para oírla lejos de la PC.
+const VP = require('../edl/vozPrevia');
+const colaPrevia = require('./vozPreviaCola').crearCola({ RAIZ, dirNoticia, log: (...a) => anotar(...a), alTerminar: (n, ok) => avisarPrevia(n, ok) });
+const esperaGuion = n => trabajos.find(x => x.estado === 'por aprobar' && x.pausa === 'guion' && (x.nombres || []).includes(n));
+function previaDeTrabajo(t, motivo = '') { if (process.env.SIN_VOZ_PREVIA === '1' || process.env.NODE_TEST_CONTEXT) return; if (t && t.estado === 'por aprobar' && t.pausa === 'guion' && Array.isArray(t.nombres)) for (const n of t.nombres) colaPrevia.encolar(n, { motivo }); }
+async function avisarPrevia(n, ok) {
+  const t = esperaGuion(n); if (!ok || !t || !botTG) return; const e = VP.estado(dirNoticia(n)), g = leerJ(path.join(dirNoticia(n), 'guion.json')) || {};
+  if (e.actual === false) return;
+  try { await botTG.enviar('sendAudio', { caption: `🎧 #${t.id} · voz gratis del guion · ${g.canal || ''}\n${(g.titulo || '').slice(0, 200)}`.slice(0, 1000), title: (g.titulo || n).slice(0, 60), performer: g.canal || 'Voz gratis', _archivo: { campo: 'audio', ruta: VP.rutas(dirNoticia(n)).audio } }); anotar(`Voz previa ${n}: enviada a Telegram para escucharla`); } catch (err) { anotar('Voz previa a Telegram:', err.message); }
+}
+app.get('/api/voz-previa', (req, res) => {
+  try { const n = path.basename(String(req.query.nombre || '')), g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro ese guion');
+    const e = VP.estado(dirNoticia(n), String(g.script || '').trim()), pend = colaPrevia.pendiente(n);
+    ok(res, { nombre: n, ...e, estado: pend && e.estado !== 'haciendo' ? 'en cola' : e.estado, audio: e.estado === 'lista' ? `/api/voz-previa-audio?nombre=${encodeURIComponent(n)}&v=${encodeURIComponent(e.version || '')}` : null });
+  } catch (e) { mal(res, e); }
+});
+// «Escuchar con mis cambios»: la voz gratis lee el texto que tienes en pantalla (sin guardarlo todavía).
+app.post('/api/voz-previa', (req, res) => {
+  try { const t = pendiente(req.body.id), n = path.basename(String(req.body.nombre || '')); if (!(t.nombres || []).includes(n)) throw new Error('ese guion no es de este trabajo');
+    const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro ese guion');
+    const texto = typeof req.body.guion === 'string' ? require('../envivo/noticiaCita').leerGuionMarcado(req.body.guion, g.cita).script : null;
+    if (texto !== null && (texto.length < 80 || texto.length > 3500)) throw new Error('el guion debe tener entre 80 y 3500 letras');
+    ok(res, colaPrevia.encolar(n, { script: texto && texto !== String(g.script || '').trim() ? texto : null, motivo: texto ? 'con tus cambios' : 'pedida' }));
+  } catch (e) { mal(res, e); }
+});
+app.get('/api/voz-previa-audio', (req, res) => { const n = path.basename(String(req.query.nombre || '')), f = VP.rutas(dirNoticia(n)).audio; if (!/^[\w-]+$/.test(n) || !fs.existsSync(f)) return res.status(404).end(); res.sendFile(f, { headers: { 'cache-control': 'no-store' } }); });
+// CAMBIAR DE CANAL antes de hacer el video (en cualquier aprobación): se conservan el guion, tu edición y la voz previa;
+// cambian el logo y colores, la carpeta de Drive y la regla de voz del canal (si no elegiste una a mano).
+app.post('/api/cambiar-canal', (req, res) => {
+  try {
+    const t = trabajos.find(x => x.id === Number(req.body.id)); if (!t || !t.fases || t.estado !== 'por aprobar' || t.corregir || t.compilado) throw new Error('solo se cambia el canal de un video nuevo que espera tu aprobación');
+    const n = path.basename(String(req.body.nombre || '')); if (!(t.nombres || []).includes(n)) throw new Error('ese video no es de este trabajo');
+    const ficha = canales.obtener(req.body.canal); if (!ficha) throw new Error('canal desconocido');
+    const f = path.join(dirNoticia(n), 'guion.json'), g = leerJ(f); if (!g) throw new Error('no encuentro el guion');
+    if (fs.existsSync(path.join(dirNoticia(n), 'palabras.json'))) throw new Error('la voz de ese video ya está hecha');
+    const antes = g.canal; if (antes === ficha.nombre) return ok(res, { canal: antes, voz: vozDe(g) });
+    g.canal = ficha.nombre; g.canalAntes = antes; fs.writeFileSync(f, JSON.stringify(g, null, 2));
+    for (const fase of t.fases) for (const p of fase.pasos || []) { if (!Array.isArray(p.args)) continue; const iN = p.args.indexOf('--nombre'), deN = (iN >= 0 && p.args[iN + 1] === n) || p.args[1] === n, iC = p.args.indexOf('--canal');
+      if (deN && iC >= 0 && p.args[iC + 1] === antes) { p.args[iC + 1] = ficha.nombre; if (p.titulo) p.titulo = p.titulo.split(antes).join(ficha.nombre); } }
+    const i = t.nombres.indexOf(n); if (Array.isArray(t.canales)) t.canales[i] = ficha.nombre; t.titulo = String(t.titulo || '').split(antes).join(ficha.nombre);
+    const otro = (t.canales || []).filter((c, k) => k !== i).includes(ficha.nombre), menciona = new RegExp(String(antes).split(' ')[0], 'i').test(g.script || '');
+    const avisos = [otro ? `el otro video de este trabajo ya es de ${ficha.nombre}` : '', menciona ? `el guion nombra a "${antes}": cámbialo en el texto` : ''].filter(Boolean);
+    t.log += `\n⇄ ${n}: pasa de ${antes} a ${ficha.nombre} (se conservan el guion y la voz previa)${avisos.length ? ' · ⚠ ' + avisos.join(' · ') : ''}\n`; guardarTrabajos();
+    ok(res, { canal: ficha.nombre, voz: vozDe(g), avisos });
+  } catch (e) { mal(res, e); }
+});
+// TUS LINKS: videos que pegaste y soltaste sobre una palabra del guion (edl/insertos.js). Se guardan al momento; se bajan al hacer el video.
+app.post('/api/insertos', (req, res) => {
+  try { const t = pendiente(req.body.id), n = path.basename(String(req.body.nombre || '')); if (!(t.nombres || []).includes(n)) throw new Error('ese guion no es de este trabajo');
+    const f = path.join(dirNoticia(n), 'guion.json'), g = leerJ(f); if (!g) throw new Error('no encuentro el guion');
+    const texto = typeof req.body.guion === 'string' ? require('../envivo/noticiaCita').leerGuionMarcado(req.body.guion, g.cita).script : g.script;
+    g.insertos = require('../edl/insertos').limpiar(req.body.insertos, texto); fs.writeFileSync(f, JSON.stringify(g, null, 2)); ok(res, { insertos: g.insertos });
+  } catch (e) { mal(res, e); }
+});
 app.get('/api/guion-pendiente', (req, res) => {
   try {
     const t = pendiente(req.query.id, 'guion');
     ok(res, { id: t.id, titulo: t.titulo, guiones: t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g) throw new Error('no encuentro el guion de ' + n); const c = g.control || {};
-      return { nombre: n, canal: g.canal, titulo: g.titulo, voz: vozDe(g), direccion: DG.ver(dirNoticia(n)), script: g.borrador || require('../envivo/noticiaCita').guionMarcado(g), cita: g.cita ? { persona: g.cita.persona, texto: g.cita.texto, duracion: g.cita.duracion } : null, palabras: g.palabras, datosCubiertosPct: c.datosCubiertosPct, faltan: c.faltan || [], posiblesInventos: c.posiblesInventos || [], cambiosRevision: (g.cambiosRevision || []).length }; }) });
+      return { nombre: n, canal: g.canal, canalAntes: g.canalAntes || null, insertos: g.insertos || [], titulo: g.titulo, voz: vozDe(g), direccion: DG.ver(dirNoticia(n)), script: g.borrador || require('../envivo/noticiaCita').guionMarcado(g), cita: g.cita ? { persona: g.cita.persona, texto: g.cita.texto, duracion: g.cita.duracion } : null, palabras: g.palabras, datosCubiertosPct: c.datosCubiertosPct, faltan: c.faltan || [], posiblesInventos: c.posiblesInventos || [], cambiosRevision: (g.cambiosRevision || []).length }; }) });
   } catch (e) { mal(res, e); }
 });
 // guiones: { nombre: textoDelGuion }. Si el texto cambió se rehacen las frases con su rol (1 llamada barata) para que las tomas sigan el guion nuevo; la voz aún no se ha pagado.
@@ -1039,6 +1094,7 @@ const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.
   setInterval(() => compartir.limpiar(), 6 * 3600e3).unref();
   const despachoEV = () => { try { const r = despacharEV(); if (r.borradas.length || r.mb) anotar(`Despacho: ${r.borradas.length} en vivos, ${r.mb} MB liberados`); } catch (e) { anotar('Despacho:', e.message); } };
   setTimeout(despachoEV, 120e3).unref(); setInterval(despachoEV, 3600e3).unref();
+  setTimeout(() => { for (const t of trabajos) try { previaDeTrabajo(t, 'al abrir el gestor'); } catch { /* opcional */ } }, 20e3).unref();
   const srv = app.listen(PUERTO, '127.0.0.1', () => console.log(`Superapp lista: http://127.0.0.1:${PUERTO}  (Selector en http://127.0.0.1:8765)`));
   srv.on('error', e => { anotar('No pude abrir el puerto', PUERTO, e); console.error(e.code === 'EADDRINUSE' ? `El puerto ${PUERTO} ya está ocupado: ¿hay otro gestor abierto?` : e); process.exit(1); });
   return srv; };

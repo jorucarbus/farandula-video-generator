@@ -7,7 +7,7 @@ const DM = process.env.DATA_MOTOR_DIR || path.join(__dirname, '..', 'data-motor'
 const VERSION = 2, LARGO = 3.1, ANCHO_MIN = 416, AIRE = 0.008, CAMBIOS = ['usar', 'descartar']; // 416 px = la tarjeta (665 px) ampliada 1,6×, el tope de calidadClip
 const leer = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const archivo = c => path.join(BIB, `${c}.letras.json`), carpetaOk = c => typeof c === 'string' && /^[\p{L}\p{N}_ .-]+$/u.test(c);
-const exenta = c => /^_episodio-/.test(c || ''); // el propio programa que se cita: su logo es la fuente
+const exenta = c => /^_episodio-/.test(c || '') || c === 'insertos'; // el propio programa que se cita (su logo es la fuente) o un link que ella misma eligió para esa palabra
 const datos = c => leer(archivo(c), {});
 function guardar(c, cambios) { const d = { ...datos(c), ...cambios }; fs.mkdirSync(BIB, { recursive: true }); fs.writeFileSync(archivo(c) + '.tmp', JSON.stringify(d)); fs.renameSync(archivo(c) + '.tmp', archivo(c)); return d; }
 const vale = m => Boolean(m && m.v === VERSION);

@@ -15,6 +15,7 @@ if (require('../edl/horas').horasEnGuion(g)) { fs.writeFileSync(arg('--guion'), 
     console.log('voz local (gratis):', g.script.length, 'caracteres');
     const r = await VL.narrar(DICHO, AUDIO); r.palabras = PR.devolver(r.palabras); fs.writeFileSync(PAL, JSON.stringify(r, null, 1)); console.log('audio', AUDIO, r.duracion.toFixed(1) + ' s,', r.palabras.length, 'palabras'); return;
   }
+  if (process.env.SOLO_VOZ_GRATIS === '1') throw new Error('voz previa: solo se permite la voz gratis (no se gasta ElevenLabs sin aprobar)');
   const el = require('../elevenlabs'), modelo = require('../ajustes').obtener().modeloVoz;
   console.log('voz:', g.script.length, 'caracteres, modelo', modelo);
   const { pago: a, local } = await VL.conRespaldo(() => el.generarAudioConTiempos(DICHO, modelo), DICHO, AUDIO);

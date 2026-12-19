@@ -307,6 +307,7 @@ ${citaPedido.instruccion}
   const audio = arg('--audio', path.join(DM, 'audios', voces.length && !rehacer ? voces[voces.length - 1] : `${new Date().toISOString().slice(0, 10)} ${nombre}.mp3`));
   const correr = (script, a) => { const r = spawnSync(process.execPath, [path.join(__dirname, script), ...a], { stdio: 'inherit', cwd: RAIZ, env: { ...process.env, ...(ficha && ficha.vozId ? { ELEVENLABS_VOICE_ID: ficha.vozId } : {}) } }); if (r.status !== 0) throw new Error(`${script} falló (código ${r.status})`); };
   if (fs.existsSync(audio) && fs.existsSync(fPal) && !rehacer) log('Voz ya generada; se reutiliza');
+  else if (!rehacer && await require('../edl/vozPrevia').promover(dir, g, { canal, audio, palabras: fPal, toca: require('../vozLocal').toca(g, canal), log })) log('Voz: se usa la voz gratis que escuchaste al aprobar el guion (no se lee dos veces)');
   else { log(`Voz: ${g.script.length} caracteres…`); correr('noticia-voz.js', ['--canal', canal, '--guion', fGuion, '--audio', audio, '--palabras', fPal]); }
 
   // Gemelos: la portada del otro canal NO debe usar la misma foto. `render.json` recuerda de cuál video se hizo el gemelo (`desde`) para que también valga al re-renderizar.
