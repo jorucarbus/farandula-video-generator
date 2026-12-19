@@ -141,8 +141,15 @@ if (require.main === module) (async () => {
   }
   const graficos = GC.construir(grafSel || [], { palabras });
   log(`GRÁFICOS: ${graficos.length} → ${graficos.map(g => `${g.tipo}@noticia ${g.noticia + 1} (${g.t0.toFixed(1)}–${g.t1.toFixed(1)} s)`).join(', ') || 'ninguno'}`);
+  // PIEZAS LATERALES (pedido de ella, 16:9): la foto en círculo de las otras personas cuando se las nombra, como en el vertical. Solo con su círculo ya listo (no se busca nada nuevo aquí).
+  let laterales = []; if (!bandera('--sin-laterales')) { const PE = require('../edl/personas'), EL = require('../lienzo/elementos');
+    const nots = segmentos.map((s, si) => { if (s.tipo !== 'noticia' || !s.fuente) return null; const prot = norm((carpetaDe(s.fuente) || '').replace(/_/g, ' '));
+      const personas = (s.fuente.personas || []).filter(n => !prot || !prot.includes(norm(n))) /* la carpeta puede ser «Gerardo_Moran_elmas_querido» */.map(n => ({ nombre: n, foto: path.join(PE.DIR, PE.slug(n) + '_circulo.jpg'), alias: PE.normalizar(n).split(' ').filter(w => w.length >= 4) })).filter(p => p.alias.length && fs.existsSync(p.foto));
+      return { si, t0: s.t0, t1: s.t1, personas }; }).filter(Boolean);
+    laterales = CP.lateralesDePersonas(nots, palabras).map(l => ({ ...l, r: 0.09, el: EL.retrato({ foto: l.foto, nombre: l.nombre, cx: 0, cy: 0, r: 0.09, t0: l.t0, t1: l.t1 }) }));
+    log(`LATERALES: ${laterales.map(l => `${l.nombre} (${l.t0.toFixed(1)} s)`).join(', ') || 'ninguna'}`); }
   const extras = segmentos.flatMap(s => [s.titular, s.dato]).join(' ').split(/\s+/).filter(Boolean);
-  const escena = CP.crearEscena({ cortes, segmentos, marca: { paleta, logo: paleta.logo }, fecha: fechaTxt, estilo, t1: dur, graficos }), subtitulos = CP.crearSubtitulos({ palabras, estilo, extras, acento: paleta.acento, columna: t => escena.layout(t).anim });
+  const escena = CP.crearEscena({ cortes, segmentos, marca: { paleta, logo: paleta.logo }, fecha: fechaTxt, estilo, t1: dur, graficos, laterales }), subtitulos = CP.crearSubtitulos({ palabras, estilo, extras, acento: paleta.acento, columna: t => escena.layout(t).anim });
   const salida = arg('--salida', path.join(dir, `${nombre}.mp4`)), ini = Date.now();
   await require('../lienzo/render').renderizar({ w: CP.W, h: CP.H, fps: 30, duracion: dur, audio: fVoz, musica: fondo && fondo.listo, salida, estilo, subtitulos, elementos: [escena], alCuadro: (i, n) => process.stdout.write(`\r${i}/${n}  `) });
   log(`\nLISTO ${salida} (${Math.round((Date.now() - ini) / 1000)} s de render)\nTítulo: ${g.titulo}\nDescripción: ${g.descripcion}`);

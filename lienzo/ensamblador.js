@@ -271,9 +271,13 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
         if (pr === null || (pr && pr.estado === 'otra')) { if (pr === null) for (const c of colas.values()) { c.ids = c.ids.filter(x => x !== id); for (let j; (j = c.pool.indexOf(id)) >= 0;) c.pool.splice(j, 1); } else colaDe(claveBeat(beatEn(cur))).pool.push(id); continue; }
         const cerca = pr && pr.estado === 'cerca';
         if (!cerca && pedido && pedido.marca && (pedido.marca.segura || marcaConSentido(info, pedido.marca.ancla, cfg.alias))) {
-          const cara = info.rostro && info.ancho ? rostroEnVentana(info.rostro, info.ancho, info.alto) : null;
+          const ob = pedido.marca.objeto && info.ancho ? rostroEnVentana({ cx: pedido.marca.objeto.cx, cy: pedido.marca.objeto.cy, r: Math.max(pedido.marca.objeto.w, pedido.marca.objeto.h * info.alto / info.ancho) / 2 }, info.ancho, info.alto) : null;
+          if (ob) { // un OBJETO (edl/objetoEnClip.js): trazo fijo, ajustado a su tamaño; si no cabe en el video, sin marca
+            const tm = Math.min(cur + dur - 0.6, Math.max(cur + 0.3, tPal(pedido.k, pedido.marca.ancla))), rx = Math.max(0.07, ob.r * 1.25), mk = [nMarca % 2 ? 'cuadro' : 'circulo', 'circulo'].map(f => ({ tipo: f, cx: ob.cx, cy: ob.cy, rx, ry: rx * (9 / 16) * Math.max(0.8, Math.min(1.8, pedido.marca.objeto.h * info.alto / (pedido.marca.objeto.w * info.ancho))), lado: ob.cx < 0.5 ? 'der' : 'izq', t: tm, semilla: 23 + pedido.k })).find(cabeMarca);
+            if (mk) { nMarca++; marcas.push(mk); marca(pedido.k, pedido.marca.ancla); avisos.push(`resalte del objeto «${pedido.marca.ancla}» (${tm.toFixed(1)} s)`); }
+          } else { const cara = info.rostro && info.ancho ? rostroEnVentana(info.rostro, info.ancho, info.alto) : null;
           if (cara) { const tm = Math.min(cur + dur - 0.6, Math.max(cur + 0.3, tPal(pedido.k, pedido.marca.ancla))); marcas.push(marcaDeRostro(info, cara, ss, dur, tm, pedido.k, FORMAS_MARCA[nMarca++ % FORMAS_MARCA.length], cfg.serieDe)); marca(pedido.k, pedido.marca.ancla); }
-          else avisos.push('frase ' + (pedido.k + 1) + ': sin coordenadas del rostro; la toma va sin círculo');
+          else avisos.push('frase ' + (pedido.k + 1) + ': sin coordenadas del rostro; la toma va sin círculo'); }
         } else if (!cerca && !pedido && cfg.alias && cfg.alias.length && claveBeat(beatEn(cur)) === 'protagonista' && info.rostro && info.rostro.r >= 0.17 && info.ancho && marcasAuto < MARCAS_AUTO_MAX && cur - ultMarca >= 8) {
           // RESALTE AUTOMÁTICO (pedido 2026-11-25): la toma es suya, su cara se ve grande y la voz la NOMBRA mientras sale: se marca su cara
           // en esa palabra (círculo, cuadro o flecha, que siguen la cara). Pocas por video y separadas, para que no sea plantilla.

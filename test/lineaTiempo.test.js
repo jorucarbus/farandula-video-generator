@@ -128,3 +128,11 @@ test('modo trama: pide las conexiones y deja entrar hasta 10 hechos, incluida la
   const r = await I.investigarHechos([{ texto: 'Eli Segovia y Gerardo Morán aparecieron juntos.' }], { trama: true, buscar });
   assert.equal(pedido.trama, true); assert.ok(r.nuevos.length > I.MAX_NUEVOS && r.nuevos.length <= I.MAX_TRAMA);
 });
+
+test('resaltar objeto: la frase nombra el objeto y solo se marca si se ve quieto en los dos cuadros', () => {
+  const O = require('../edl/objetoEnClip');
+  assert.equal(O.objetoDeFrase('Le regaló un anillo de diamantes.'), 'anillo'); assert.equal(O.objetoDeFrase('Nadie lo esperaba.'), null);
+  assert.ok(O.cajaFirme({ hay: true, cajas: [{ x: 0.4, y: 0.5, w: 0.1, h: 0.08 }, { x: 0.41, y: 0.51, w: 0.1, h: 0.08 }] }));
+  assert.equal(O.cajaFirme({ hay: true, cajas: [{ x: 0.1, y: 0.5, w: 0.1, h: 0.08 }, { x: 0.5, y: 0.5, w: 0.1, h: 0.08 }] }), null); // se movió
+  assert.equal(O.cajaFirme({ hay: false }), null);
+});

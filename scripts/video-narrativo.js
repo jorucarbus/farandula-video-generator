@@ -234,6 +234,11 @@ function sinNegro(ruta, ss) {
   // marca roja sobre la persona de la escena (una sola, grande y de frente: lo decidió envivo/episodio.js); sigue al rostro
   for (const e of dir.escenas) { const c = elecciones.get(e.beat - 1); if (e.principal === 'clip' && c && c.carpeta && c.carpeta.startsWith('_episodio-')) { if (c.senalar) e.clip.marca = { tipo: 'circulo', ancla: g.beats[e.beat - 1].frase.split(/\s+/)[0], segura: true }; else delete e.clip.marca; } }
   const errores = validarDireccion(dir.escenas, g.beats, g.hechos, elecciones); if (errores.length) throw new Error('dirección inválida: ' + errores.join('; '));
+  // RESALTE DE OBJETO: si la frase nombra un objeto (el anillo, el carro…) y la toma lo muestra quieto y claro, se marca como la cara. Máx. 2 por video.
+  if (!process.argv.includes('--sin-objetos')) { const OB = require('../edl/objetoEnClip'); let n = 0, ultimo = -9;
+    for (const e of dir.escenas) { if (n >= 2) break; const k = e.beat - 1, o = e.principal === 'clip' && e.clip && k - ultimo >= 3 && OB.objetoDeFrase(g.beats[k] && g.beats[k].frase), info = o && cfgClips[e.clip.id]; if (!info || !info.ruta) continue;
+      const caja = await OB.ubicar(info.ruta, e.clip.ss || 0, o); if (!caja) { console.log(`  objeto «${o}» (frase ${k + 1}): no se ve claro en la toma, sin marca`); continue; }
+      e.clip.marca = { tipo: 'circulo', ancla: o, segura: true, objeto: caja }; n++; ultimo = k; console.log(`  objeto «${o}» (frase ${k + 1}): marcado en ${caja.cx.toFixed(2)},${caja.cy.toFixed(2)}`); } }
   // El plan final (con lo que cambió el revisor) queda junto al guion: sirve para comparar después qué secuencias visuales funcionan (ver edl/exitos.js).
   try { fs.writeFileSync(path.join(path.dirname(arg('--guion', path.join(DM, 'guion-reina.json'))), 'plan.json'), JSON.stringify({ escenas: dir.escenas.map(({ beat, principal, extras }) => ({ beat, principal, extras: (extras || []).map(x => x.tipo) })), origen: dir.origen, revisor: revisionPlan ? { aplicados: revisionPlan.aplicados, descartados: revisionPlan.descartados } : null, fecha: new Date().toISOString() }, null, 1)); } catch { /* opcional */ }
   // montaje de fondo: clips de la protagonista con rostro, primero los de acción y luego por tamaño del rostro (cada uno se usa una sola vez).

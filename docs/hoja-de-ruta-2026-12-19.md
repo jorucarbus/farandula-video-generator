@@ -22,7 +22,7 @@ Reemplaza la del 17. Ya están hechas: guion visual, kit de luz, escenas con emo
 | 6 | **Modo trama:** de un párrafo, investigar las conexiones (pareja, ex, familia) y lo que dijeron, y armar la historia completa sin inventar. | hecho: con un párrafo de fuente (o la casilla «modo trama») investiga pareja, ex y familia y lo que dijo cada uno; probado con Eli Segovia y Gerardo Morán |
 | 7 | **Ideas repetidas:** medir en los últimos guiones si quedan frases casi iguales y fusionarlas. | hecho: 2 de 88 guiones tenían una frase casi igual; ahora se quita sola al final |
 | 8 | **Catálogo de técnicas compacto:** probarlo con Gemini (ahorro de tokens). | comprobado: ya corre a diario con Gemini (motor «grafo») desde el 14 de diciembre |
-| 9 | **Resaltar un objeto dentro del clip** (círculo, flecha) y **piezas laterales en 16:9** para los compilados. | por hacer |
+| 9 | **Resaltar un objeto dentro del clip** (círculo, flecha) y **piezas laterales en 16:9** para los compilados. | hecho: si la frase nombra un objeto (anillo, corona, carro…) y la toma lo muestra quieto, Gemini lo ubica y se marca con círculo o cuadro (máx. 2 por video); en el compilado, la foto en círculo de quien se nombra va bajo el titular |
 
 ## Lo que necesita de ti
 

@@ -47,7 +47,7 @@ function distribucion(segmentos, tAbs) {
 
 // segmentos: [{ tipo:'intro'|'noticia'|'cierre', n, de, titular, dato, t0, t1 }]; marca: { paleta (de lienzo/portada.paletaDe), logo (ruta png) }; fecha: texto "27 DE NOVIEMBRE"
 // graficos: [{ t0, t1, noticia (0-based), el }] con los componentes animados de lienzo/elementos.js (cifra, cita, lista, mapa); se dibujan en la columna de animaciones (y flotan).
-function crearEscena({ cortes, segmentos, marca, fecha = '', estilo, t1, graficos = [] }) {
+function crearEscena({ cortes, segmentos, marca, fecha = '', estilo, t1, graficos = [], laterales = [] }) {
   let dir = null, fps = 30; const cuadros = [], memo = new Map(); let logo = null;
   const pal = marca.paleta, num = estilo.tipografia.numero, txt = estilo.tipografia.texto;
   const chica = createCanvas(24, 42), cch = chica.getContext('2d'); // el fondo desenfocado: el cuadro reducido a 24×42 y estirado con suavizado
@@ -70,6 +70,7 @@ function crearEscena({ cortes, segmentos, marca, fecha = '', estilo, t1, grafico
         execFile(ffmpeg, ['-y', '-loglevel', 'error', '-ss', String(c.ss || 0), '-t', String(dur), '-i', c.clip, '-an', '-vf', `fps=${fps},scale=${WW}:${WH}:force_original_aspect_ratio=increase,crop=${WW}:${WH}`, '-q:v', '5', path.join(dir, `c${ci}_%04d.jpg`)], { timeout: 120000 }, e => (e ? rej(e) : res())); });
       let i = 0; await Promise.all(Array.from({ length: 4 }, async () => { while (i < cortes.length) { const ci = i++; await hacer(cortes[ci], ci); } }));
       for (const g of graficos) if (g.el.preparar) await g.el.preparar({ w: PW, h: PH, fps });
+      for (const l of laterales) if (l.el.preparar) await l.el.preparar({ w: W, h: H, fps });
     },
     async dibujar(ctx, { tAbs, w, h }) {
       let ci = 0; for (let k = 0; k < cortes.length; k++) if (cortes[k].t0 <= tAbs) ci = k;
@@ -103,6 +104,13 @@ function crearEscena({ cortes, segmentos, marca, fecha = '', estilo, t1, grafico
         ctx.font = `66px ${num}`; envolver(ctx, t2x, LW).slice(0, 2).forEach((l, i) => rotulo(ctx, l, LX, 330 + l1.length * 118 + 30 + i * 74, 66, num, pal.resalte, 6));
       }
       ctx.restore();
+      // 3b) PIEZAS LATERALES (foto en círculo de quien se nombra): del lado del título, en el último tercio de la ventana del video.
+      //     Si el video está en la columna del centro, el círculo monta 1/3 sobre la ventana; si está a la derecha, queda en la columna del título (nunca sobre el lettering).
+      for (const l of laterales) { if (tAbs < l.t0 || tAbs >= l.t1) continue;
+        const R = 1080 * l.r * 1.09, izq = V.cx - WW / 2, cx = izq < COL + 120 ? izq - R / 3 : COL - R - 24;
+        let lineas = 0; if (S.tipo === 'noticia') { ctx.font = `124px ${num}`; lineas = Math.min(5, envolver(ctx, String(S.titular || '').toUpperCase(), LW).length); }
+        const piso = lineas ? 390 + (lineas - 1) * 118 + 24 : 0, cy = Math.min(h - 12 - R - 95 /* su nombre va debajo, sin tocar la barra */, Math.max(VY - WH / 2 + WH * 2 / 3 + R * 1.12, piso + R + 10)); // debajo del titular
+        ctx.save(); ctx.translate(cx, cy); ctx.globalAlpha = acotar((l.t1 - tAbs) / 0.2); await l.el.dibujar(ctx, { t: tAbs - l.t0, tAbs, w, h, u: 1080, estilo }); ctx.restore(); }
       // 4) ANIMACIONES (columna que toque): gráfico del momento arriba; el lettering de los subtítulos va debajo (lo dibuja crearSubtitulos con la misma distribución)
       const A = D.anim, gAct = graficos.find(x => tAbs >= x.t0 && tAbs < x.t1), hay = S.tipo === 'noticia' && graficos.some(x => x.noticia === S.n - 1), fg = flote(tAbs, 2.1, 9, 0.5);
       if (gAct) { // cifra con conteo, cita, lista o mapa, con flote suave
@@ -132,6 +140,17 @@ function crearEscena({ cortes, segmentos, marca, fecha = '', estilo, t1, grafico
 const sinTildes = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ]/g, '');
 const FOND = 1040; // borde inferior de la tarjeta
 const SIGNOS = /[.,;:!?…»)]+$/;
+// laterales del compilado: de cada noticia, las personas que se NOMBRAN (no la protagonista) y que ya tienen su círculo listo; la primera vez que suena su nombre.
+// noticias: [{ si, t0, t1, personas:[{nombre, foto, alias:[...]}] }]; palabras: [{palabra,t0}] → [{ t0, t1, nombre, foto }] (máx. 2 por noticia, separadas ≥ 4 s, nunca en el cruce de columnas)
+function lateralesDePersonas(noticias, palabras, { norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ]/g, '') } = {}) {
+  const out = [];
+  for (const n of noticias) { let k = 0, ult = -9;
+    for (const p of n.personas) { if (k >= 2) break;
+      const w = palabras.find(x => x.t0 >= n.t0 + CRUCE + 0.2 && x.t0 < n.t1 - 1.2 && p.alias.includes(norm(x.palabra)));
+      if (!w || w.t0 - ult < 4) continue; out.push({ t0: Math.max(n.t0 + CRUCE, w.t0 - 0.15), t1: Math.min(n.t1 - 0.1, w.t0 + 3.4), nombre: p.nombre, foto: p.foto }); k++; ult = w.t0; } }
+  return out.sort((a, b) => a.t0 - b.t0);
+}
+
 function crearSubtitulos({ palabras, estilo, columna, acento = '#F2B01E', extras = [], maxClavesPorBloque = 2, claves: fijas = null, anchoTexto = 520, maxLineas = 4, ajustar = false, sinTarjeta = false }) { // sinTarjeta: letras blancas sueltas con sombra, y las que faltan no se ven; fijas: Set de índices con marcador (sin adivinar); ajustar: tarjeta al ancho del texto
   require('../overlay/animacion').registrarFuentes(estilo); // sin la fuente registrada, measureText mide con otra
   const TAM = 100, LEAD = 0.9 * TAM, ANCHO = anchoTexto, PADX = 38, PADY = 34, GAP = 0.22 * TAM, MAX_LINEAS = maxLineas, TINTA = '#0E0C0A', CREMA = '#F4F1E9';
@@ -198,4 +217,4 @@ function crearSubtitulos({ palabras, estilo, columna, acento = '#F2B01E', extras
   };
 }
 
-module.exports = { planificarTomas, crearEscena, crearSubtitulos, distribucion, MAXC, TRANS, W, H, WW, WH, FOND };
+module.exports = { lateralesDePersonas, planificarTomas, crearEscena, crearSubtitulos, distribucion, MAXC, TRANS, W, H, WW, WH, FOND };
