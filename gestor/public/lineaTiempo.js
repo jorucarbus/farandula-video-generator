@@ -12,7 +12,7 @@
   // El texto en pantalla → marcas (con cuántas palabras de narración hay antes) y palabras de la narración (fuera de las marcas)
   function leer(texto) {
     const marcas = []; let m; RE_MARCA.lastIndex = 0;
-    while ((m = RE_MARCA.exec(texto))) marcas.push({ tipo: m[1].toUpperCase(), texto: m[0], ini: m.index, fin: m.index + m[0].length });
+    while ((m = RE_MARCA.exec(texto))) marcas.push({ tipo: m[1].toUpperCase(), n: Number((m[0].match(/\d/) || [1])[0]), texto: m[0], ini: m.index, fin: m.index + m[0].length });
     const pals = [], re = /\S+/g; let w;
     while ((w = re.exec(texto))) { const ini = w.index, fin = ini + w[0].length; if (marcas.some(x => ini < x.fin && fin > x.ini) || !norm(w[0])) continue; pals.push({ w: w[0], ini, fin }); }
     for (const x of marcas) x.k = pals.filter(p => p.ini < x.ini).length;
@@ -20,6 +20,8 @@
   }
   const narracion = texto => texto.replace(RE_MARCA, ' ').replace(/\s+/g, ' ').trim();
   // Mueve la marca n° i para que quede antes de la palabra k (k = número de palabras: al final si k ≥ total)
+  // quita la marca de la cita n y renumera las de después (igual que el servidor)
+  const renumerar = (t, n) => String(t).replace(/\s*\[CITA(?:\s*(\d))?\]\s*/gi, (m, d) => { const k = Number(d || 1); return k === n ? ' ' : k > n ? ` ${k - 1 === 1 ? '[CITA]' : `[CITA ${k - 1}]`} ` : m; }).replace(/[ \t]+/g, ' ').trim();
   function moverMarca(texto, i, k) {
     const L = leer(texto), mk = L.marcas[i]; if (!mk) return texto;
     const sin = (texto.slice(0, mk.ini).replace(/\s+$/, '') + ' ' + texto.slice(mk.fin).replace(/^\s+/, '')).trim(), L2 = leer(sin), sep = mk.tipo === 'CITA' ? ' ' : '\n\n';
@@ -81,17 +83,17 @@
   // opts: { j (trabajo), g (guion de /api/guion-pendiente), ta (textarea), voz (select de la voz), api, el }
   window.lineaDeTiempo = function ({ j, g, ta, voz, api, el }) {
     ponerEstilo();
-    const st = { previa: null, tiempos: [], picos: null, sel: null, links: (g.insertos || []).map(x => ({ id: x.id, url: x.url, palabra: x.palabra, desde: x.desde || 0, dura: x.dura || 2.5, pos: x.pos || 'tarjeta' })), linkSel: null, editando: null, cita: null, arrastre: null, timer: null, ultimaVersion: null };
+    const st = { previa: null, tiempos: [], picos: null, sel: null, links: (g.insertos || []).map(x => ({ id: x.id, url: x.url, palabra: x.palabra, desde: x.desde || 0, dura: x.dura || 2.5, pos: x.pos || 'tarjeta' })), linkSel: null, editando: null, cita: null, durs: {}, arrastre: null, timer: null, ultimaVersion: null };
     const audio = el('audio', { controls: true, preload: 'auto' }), estado = el('span', { className: 'chip gris' }, 'Voz gratis: preparando…');
     const rehacer = el('button', { className: 'b', style: 'display:none', textContent: '🔁 Escuchar con mis cambios', title: 'La voz gratis lee el texto que tienes ahora (sin aprobarlo todavía)' });
     const eleven = el('button', { className: 'b' }), aviso = el('div', { className: 'ayuda' });
     const lienzo = el('canvas', { width: 900, height: 72, title: 'Clic: escuchar desde ahí · arrastra las banderitas para mover la cita o un link' }), pals = el('div', { className: 'pals' });
-    const url = el('input', { type: 'text', placeholder: 'Pega el link de la cita (TikTok, Instagram, YouTube…): con voces pausa la locución; si son solo imágenes va sobre la voz' }), editor = el('div');
+    const histDiv = el('div'), url = el('input', { type: 'text', placeholder: 'Pega el link de la cita (TikTok, Instagram, YouTube…): con voces pausa la locución; si son solo imágenes va sobre la voz' }), editor = el('div');
     const agregar = el('button', { className: 'b p', textContent: '＋ Agregar cita', title: 'Se baja y se escucha (≈1 min). Yo la ubico donde mejor calza; luego la mueves y la agrandas' });
     const raiz = el('div', { className: 'ldt' },
       el('div', { className: 'barra' }, el('strong', {}, '🎧 Escúchalo antes de seguir'), estado, rehacer, eleven),
       el('div', { className: 'barra' }, audio), lienzo, pals,
-      el('div', { className: 'barra', style: 'margin-top:6px' }, url, agregar), editor,
+      el('div', { className: 'barra', style: 'margin-top:6px' }, url, agregar), histDiv, editor,
       el('div', { className: 'ayuda' }, 'La cita (roja) entra donde está su marca y la locución se pausa mientras suena: arrástrala a otra palabra. Clic en la cita: la agrandas o achicas (más o menos de lo que dice). Las tomas sin sonido (🔗, verde) salen sobre la voz: clic para elegir la parte, la duración y la posición. Nada de esto es obligatorio.'), aviso);
 
     // ---- voz: gratis (ya está) o ElevenLabs (se hace al aprobar)
@@ -124,12 +126,14 @@
     }
     const dur = () => (st.previa && st.previa.duracion) || audio.duration || 1;
     // Línea de tiempo del video: la voz se corta donde está la marca [CITA], suena la cita y la voz sigue. xDe: segundo de la voz → px; tDe: px → segundo de la voz.
-    const corte = () => { if (!st.cita || !st.cita.t1 || !st.tiempos.length) return null; const m = leer(ta.value).marcas.find(x => x.tipo === 'CITA'); if (!m) return null; const tc = tDePalabra(m.k); return tc == null ? null : { tc, cd: st.cita.t1 - st.cita.t0 }; };
-    const xDe = t => { const W = lienzo.width, c = corte(), T = dur() + (c ? c.cd : 0); return (c && t >= c.tc - 1e-6 ? t + c.cd : t) / T * W; };
-    const tDe = px => { const W = lienzo.width, c = corte(), T = dur() + (c ? c.cd : 0), u = px / W * T; return !c || u < c.tc ? u : u < c.tc + c.cd ? c.tc : u - c.cd; };
+    // st.durs[n]: cuánto dura la cita n ([CITA], [CITA 2]…). Cada una corta la voz donde está su marca.
+    const cortes = () => { if (!st.tiempos.length) return []; return leer(ta.value).marcas.filter(x => x.tipo === 'CITA' && st.durs[x.n] > 0).map(m => ({ n: m.n, tc: tDePalabra(m.k), cd: st.durs[m.n] })).filter(c => c.tc != null).sort((a, b) => a.tc - b.tc); };
+    const corte = n => cortes().find(c => c.n === (n || 1)) || null;
+    const xDe = t => { const W = lienzo.width, cs = cortes(), T = dur() + cs.reduce((a, c) => a + c.cd, 0); let u = t; for (const c of cs) if (t >= c.tc - 1e-6) u += c.cd; return u / T * W; };
+    const tDe = px => { const W = lienzo.width, cs = cortes(), T = dur() + cs.reduce((a, c) => a + c.cd, 0); let u = px / W * T; for (const c of cs) { if (u < c.tc) return u; if (u < c.tc + c.cd) return c.tc; u -= c.cd; } return u; };
     const xBandera = b => xDe(b.tipo === 'CITA' ? b.t - 0.001 : b.t); // la cita se dibuja desde donde corta la voz
     const tDePalabra = k => { const t = st.tiempos; if (!t.length) return null; return k >= t.length ? t[t.length - 1].e : t[k].s; };
-    const banderas = () => { if (!st.tiempos.length) return []; const L = leer(ta.value), out = L.marcas.map((m, i) => ({ tipo: m.tipo, i, k: m.k, t: tDePalabra(m.k), color: COLOR[m.tipo], txt: NOMBRE[m.tipo] }));
+    const banderas = () => { if (!st.tiempos.length) return []; const L = leer(ta.value), out = L.marcas.map((m, i) => ({ tipo: m.tipo, n: m.n, i, k: m.k, t: tDePalabra(m.k), color: COLOR[m.tipo], txt: NOMBRE[m.tipo] }));
       st.links.forEach((x, i) => out.push({ tipo: 'LINK', i, k: x.palabra, t: tDePalabra(x.palabra), dura: x.dura, color: COLOR.LINK, txt: '🔗' + (i + 1) })); return out; };
     function dibujar() {
       const c = lienzo, W = c.width = Math.max(300, Math.round(c.clientWidth * devicePixelRatio)), H = c.height = Math.round(72 * devicePixelRatio), x = c.getContext('2d'), css = getComputedStyle(document.body);
@@ -137,7 +141,7 @@
       if (st.picos) { x.fillStyle = css.getPropertyValue('--suave') || '#888'; const n = st.picos.length; const c = corte(), ancho = W / n * D / (D + (c ? c.cd : 0)); for (let i = 0; i < n; i++) { const h = Math.max(1, st.picos[i] * (H - 22)); x.fillRect(xDe(i / n * D), (H + 10 - h) / 2, Math.max(1, ancho - 0.5), h); } }
       else { x.fillStyle = css.getPropertyValue('--suave'); x.font = `${12 * devicePixelRatio}px sans-serif`; x.fillText(st.previa && st.previa.estado === 'lista' ? 'cargando la onda…' : 'la onda aparece cuando la voz esté lista', 10, H / 2); }
       for (const b of banderas()) { if (b.t == null) continue; const px = (st.arrastre && st.arrastre.b && st.arrastre.b.tipo === b.tipo && st.arrastre.b.i === b.i ? st.arrastre.x : xBandera(b));
-        if (b.tipo === 'CITA' && st.cita && st.cita.t1) { const c = corte(), pw = c ? xDe(c.tc + 0.001) - xDe(c.tc - 0.001) : 0; x.fillStyle = st.editando === 'cita' ? 'rgba(229,23,63,.55)' : 'rgba(229,23,63,.38)'; x.fillRect(px, 16 * devicePixelRatio, pw, H - 16 * devicePixelRatio); x.fillStyle = '#e5173f'; x.font = `${10 * devicePixelRatio}px sans-serif`; x.fillStyle = '#fff'; x.fillText(`🎤 cita ${(st.cita.t1 - st.cita.t0).toFixed(1)} s (la voz se pausa)`, px + 5 * devicePixelRatio, H - 5 * devicePixelRatio); }
+        if (b.tipo === 'CITA' && st.durs[b.n]) { const c = corte(b.n), pw = c ? xDe(c.tc + 0.001) - xDe(c.tc - 0.001) : 0; x.fillStyle = st.editando === 'cita' && st.cita && st.cita.cual === b.n ? 'rgba(229,23,63,.55)' : 'rgba(229,23,63,.38)'; x.fillRect(px, 16 * devicePixelRatio, pw, H - 16 * devicePixelRatio); x.fillStyle = '#e5173f'; x.font = `${10 * devicePixelRatio}px sans-serif`; x.fillStyle = '#fff'; x.fillText(`🎤 cita${b.n > 1 ? ' ' + b.n : ''} ${st.durs[b.n].toFixed(1)} s (la voz se pausa)`, px + 5 * devicePixelRatio, H - 5 * devicePixelRatio); }
         if (b.tipo === 'LINK') { const pw = xDe(b.t + b.dura) - xDe(b.t); x.fillStyle = st.linkSel === b.i ? 'rgba(14,138,95,.38)' : 'rgba(14,138,95,.22)'; x.fillRect(px, 16 * devicePixelRatio, pw, H - 16 * devicePixelRatio); x.fillStyle = b.color; x.fillRect(px + pw - 3 * devicePixelRatio, 22 * devicePixelRatio, 6 * devicePixelRatio, H - 34 * devicePixelRatio); }
         x.fillStyle = b.color; x.fillRect(px - 1.5 * devicePixelRatio, 0, 3 * devicePixelRatio, H); x.font = `bold ${11 * devicePixelRatio}px sans-serif`; const tw = x.measureText(b.txt).width + 10 * devicePixelRatio;
         const lx = px + tw > W ? px - tw : px; x.fillRect(lx, 0, tw, 16 * devicePixelRatio); x.fillStyle = '#fff'; x.fillText(b.txt, lx + 5 * devicePixelRatio, 12 * devicePixelRatio); }
@@ -155,7 +159,7 @@
       const fin = bs.find(b => b.tipo === 'LINK' && b.t != null && Math.abs(xDe(b.t + b.dura) - px) < 8 * devicePixelRatio);
       if (fin) { st.arrastre = { dura: fin.i }; st.linkSel = fin.i; lienzo.setPointerCapture(ev.pointerId); pintarEditor(); return; }
       const b = bs.find(b => b.t != null && Math.abs(xBandera(b) - px) < 10 * devicePixelRatio);
-      if (b) { st.arrastre = { b, x: px }; if (b.tipo === 'LINK') { st.linkSel = b.i; st.editando = 'link'; pintarEditor(); } else if (b.tipo === 'CITA') abrirCita(); lienzo.setPointerCapture(ev.pointerId); } else if (st.previa && st.previa.estado === 'lista') { audio.currentTime = tDe(px); dibujar(); } };
+      if (b) { st.arrastre = { b, x: px }; if (b.tipo === 'LINK') { st.linkSel = b.i; st.editando = 'link'; pintarEditor(); } else if (b.tipo === 'CITA') abrirCita(null, b.n); lienzo.setPointerCapture(ev.pointerId); } else if (st.previa && st.previa.estado === 'lista') { audio.currentTime = tDe(px); dibujar(); } };
     lienzo.onpointermove = ev => { if (!st.arrastre) return; if (st.arrastre.dura != null) { const x = st.links[st.arrastre.dura], t = tDePalabra(x.palabra) || 0; x.dura = Math.round(Math.max(0.5, Math.min(3, tDe(pxDe(ev)) - t)) * 10) / 10; dibujar(); pintarEditor(true); return; } st.arrastre.x = pxDe(ev); dibujar(); };
     lienzo.onpointerup = ev => { if (!st.arrastre) return; if (st.arrastre.dura != null) { st.arrastre = null; guardarLinks(); return; } const { b, x } = st.arrastre; st.arrastre = null; const t = tDe(x); mover(b.tipo === 'LINK' ? { tipo: 'link', i: b.i } : { tipo: 'marca', i: b.i }, b.tipo === 'LINK' ? palabraCercana(t) : palabraEn(t)); };
 
@@ -176,7 +180,7 @@
     function pintar() {
       const L = leer(ta.value); st.tiempos = st.previa && st.previa.estado === 'lista' ? alinear(L.pals, st.previa.palabras || []) : [];
       const frag = [];
-      const antes = k => { L.marcas.forEach((m, i) => { if (m.k === k) frag.push(chip(NOMBRE[m.tipo] + (m.tipo === 'CITA' ? (st.cita && st.cita.t1 ? ` · ${(st.cita.t1 - st.cita.t0).toFixed(1)} s` : '') : ' de la cita'), COLOR[m.tipo], { tipo: 'marca', i }, null, m.tipo === 'CITA' ? 'Clic: agrandar o achicar la cita · arrástrala a otra palabra' : m.texto.replace(/^\[|\]$/g, '') + ' · clic: agrandar o achicar esta parte', m.tipo === 'CITA' ? abrirCita : () => abrirCita(m.tipo.toLowerCase()))); });
+      const antes = k => { L.marcas.forEach((m, i) => { if (m.k === k) frag.push(chip(NOMBRE[m.tipo] + (m.tipo === 'CITA' ? (m.n > 1 ? ' ' + m.n : '') + (st.durs[m.n] ? ` · ${st.durs[m.n].toFixed(1)} s` : '') : ' de la cita'), COLOR[m.tipo], { tipo: 'marca', i }, null, m.tipo === 'CITA' ? 'Clic: agrandar o achicar la cita · arrástrala a otra palabra' : m.texto.replace(/^\[|\]$/g, '') + ' · clic: agrandar o achicar esta parte', m.tipo === 'CITA' ? () => abrirCita(null, m.n) : () => abrirCita(m.tipo.toLowerCase()))); });
         st.links.forEach((x, i) => { if (Math.min(x.palabra, L.pals.length) === k) frag.push(chip(`🔗${i + 1} ` + (x.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]) + ` · ${x.dura} s`, COLOR.LINK, { tipo: 'link', i }, () => quitarLink(i), 'Clic: editar esta toma · arrástrala a otra palabra', () => { st.linkSel = i; st.editando = 'link'; pintarEditor(); dibujar(); })); }); };
       L.pals.forEach((p, k) => { antes(k); const s = el('span', { className: 'p' + (st.sel === k ? ' sel' : ''), title: st.tiempos[k] ? fmt(st.tiempos[k].s) : '' }, p.w); s.dataset.k = k;
         s.onclick = () => { st.sel = k; if (st.tiempos[k] && audio.src) { audio.currentTime = st.tiempos[k].s; audio.play().catch(() => {}); } pintar(); }; soltable(s, k); frag.push(s, ' '); });
@@ -199,18 +203,20 @@
     function bajar(x) { if (x.video || x.bajando) return; x.bajando = true; x.error = null; pintarEditor();
       api('/api/inserto-bajar', { id: j.id, nombre: g.nombre, url: x.url }).then(r => { x.video = r.video; x.duracion = r.duracion; }).catch(e => { x.error = e.message; }).finally(() => { x.bajando = false; pintarEditor(); }); }
     function quitarLink(i) { st.links.splice(i, 1); if (st.linkSel === i) st.linkSel = null; else if (st.linkSel > i) st.linkSel--; guardarLinks(); pintar(); pintarEditor(); }
-    agregar.onclick = async () => { const u = url.value.trim(); if (!/^https?:\/\/\S+$/i.test(u)) { aviso.textContent = '⚠ Pega un link que empiece con https://'; return; }
-      agregar.disabled = true; aviso.textContent = '⏳ Bajando y escuchando el video de la cita (≈1 min)…';
-      try { const r = await api('/api/cita-link', { id: j.id, nombre: g.nombre, url: u, guion: ta.value }); url.value = '';
-        if (r.habla) { ta.value = r.marcado; g.script = r.visto; ta.dispatchEvent(new Event('input')); aviso.textContent = '✔ Cita lista: la ubiqué donde mejor calza. Muévela o agrándala si quieres.'; await cargarCita(); abrirCita(); }
+    agregar.onclick = () => agregarCita({ url: url.value.trim() });
+    async function agregarCita({ url: u, archivo }) { if (!archivo && !/^https?:\/\/\S+$/i.test(u || '')) { aviso.textContent = '⚠ Pega un link que empiece con https://'; return; }
+      agregar.disabled = true; aviso.textContent = archivo ? '⏳ Escuchando la historia (≈30 s)…' : '⏳ Bajando y escuchando el video de la cita (≈1 min)…';
+      try { const r = await api('/api/cita-link', { id: j.id, nombre: g.nombre, ...(archivo ? { archivo } : { url: u }), guion: ta.value }); if (!archivo) url.value = '';
+        if (r.habla) { ta.value = r.marcado; g.script = r.visto; ta.dispatchEvent(new Event('input')); aviso.textContent = `✔ Cita${r.cual > 1 ? ' ' + r.cual : ''} lista: la ubiqué donde mejor calza. Muévela o agrándala si quieres.`; st.cita = null; await cargarDuraciones(); abrirCita(null, r.cual || 1); }
         else { st.links = r.insertos.map(x => ({ id: x.id, url: x.url, palabra: x.palabra, desde: x.desde, dura: x.dura, pos: x.pos })); st.linkSel = st.links.length - 1; st.editando = 'link'; st.links.forEach(bajar); aviso.textContent = '✔ ' + r.aviso; pintar(); pintarEditor(); }
       } catch (e) { aviso.textContent = '⚠ ' + e.message; } finally { agregar.disabled = false; } };
 
     // ---- la cita: su tramo (agrandar o achicar = más o menos de lo que dice), escucharla, quitarla
-    async function cargarCita(parte) { try { const r = await api('/api/cita-info?nombre=' + encodeURIComponent(g.nombre) + (parte ? '&parte=' + parte : '')); st.cita = r.cita; } catch { st.cita = null; } pintar(); }
-    async function abrirCita(parte) { st.editando = 'cita'; st.linkSel = null; if (typeof parte === 'string' && st.cita && st.cita.partes && st.cita.parte !== parte) { st.cita = null; pintarEditor(); await cargarCita(parte); } pintarEditor(); dibujar(); }
+    async function cargarCita(parte, cual) { cual = cual || st.abriendo || (st.cita && st.cita.cual) || 1; try { const r = await api('/api/cita-info?nombre=' + encodeURIComponent(g.nombre) + '&cual=' + cual + (parte ? '&parte=' + parte : '')); st.cita = r.cita; if (r.cita && r.cita.t1 && !r.cita.partes) st.durs[cual] = r.cita.t1 - r.cita.t0; } catch { st.cita = null; } pintar(); }
+    async function cargarDuraciones() { st.durs = {}; const ns = [...new Set(leer(ta.value).marcas.filter(m => m.tipo === 'CITA').map(m => m.n))]; for (const n of ns.filter(n => n > 1)) await cargarCita(null, n); if (ns.includes(1) || /\[(GANCHO|CONTEXTO|REMATE)\]/i.test(ta.value)) await cargarCita(null, 1); dibujar(); }
+    async function abrirCita(parte, cual) { st.editando = 'cita'; st.linkSel = null; cual = cual || 1; st.abriendo = cual; if (!st.cita || st.cita.cual !== cual || (typeof parte === 'string' && st.cita.partes && st.cita.parte !== parte)) { st.cita = null; pintarEditor(); await cargarCita(typeof parte === 'string' ? parte : null, cual); } pintarEditor(); dibujar(); }
     let tCita = null, citaVid = null, finCita = null;
-    const guardarTramo = () => { clearTimeout(tCita); tCita = setTimeout(() => api('/api/cita-tramo', { id: j.id, nombre: g.nombre, t0: st.cita.t0, t1: st.cita.t1, parte: st.cita.parte || undefined }).then(r => { st.cita.texto = r.texto; aviso.textContent = `✔ Cita de ${(st.cita.t1 - st.cita.t0).toFixed(1)} s guardada.`; }).catch(e => { aviso.textContent = '⚠ ' + e.message; }), 400); };
+    const guardarTramo = () => { clearTimeout(tCita); tCita = setTimeout(() => api('/api/cita-tramo', { id: j.id, nombre: g.nombre, t0: st.cita.t0, t1: st.cita.t1, parte: st.cita.parte || undefined, cual: st.cita.cual }).then(r => { st.cita.texto = r.texto; if (!st.cita.partes) st.durs[st.cita.cual] = st.cita.t1 - st.cita.t0; aviso.textContent = `✔ Cita de ${(st.cita.t1 - st.cita.t0).toFixed(1)} s guardada.`; }).catch(e => { aviso.textContent = '⚠ ' + e.message; }), 400); };
     function pintarCita() {
       const c = st.cita; if (!c) { editor.replaceChildren(el('div', { className: 'ed-link', style: 'border-color:#e5173f' }, 'Cargando la cita…')); cargarCita().then(() => st.editando === 'cita' && st.cita && pintarCita()); return; }
       if (!c.palabras) { editor.replaceChildren(el('div', { className: 'ed-link', style: 'border-color:#e5173f' }, 'No encuentro la grabación de esta cita para cambiar su largo.', el('button', { className: 'b', textContent: 'Cerrar', onclick: () => { st.editando = null; pintarEditor(); } }))); return; }
@@ -222,12 +228,12 @@
       citaVid = c.video ? el('video', { className: 'fuente', src: c.video, controls: true, preload: 'auto', playsInline: true }) : el('div', { className: 'fuente', style: 'width:146px;height:260px;display:flex;align-items:center;justify-content:center;text-align:center;background:#222;color:#ddd;border-radius:8px;font-size:12px;padding:8px' }, 'Sin video para ver aquí (se usa igual al armar)');
       if (c.video) { citaVid.onloadedmetadata = () => { citaVid.currentTime = c.t0; }; citaVid.ontimeupdate = () => { if (finCita != null && citaVid.currentTime >= finCita) { citaVid.pause(); finCita = null; } }; }
       const escuchar = el('button', { className: 'b p', textContent: '▶ Escuchar la cita', onclick: () => { if (!c.video) return; audio.pause(); citaVid.currentTime = c.t0; finCita = c.t1; citaVid.play().catch(() => {}); } });
-      const soloImg = c.deLink ? el('button', { className: 'b', textContent: '🔇 Usar solo sus imágenes', title: 'Quita la cita con su audio y pone el video como toma sin sonido sobre la voz', onclick: async () => { try { const v = await api('/api/cita-quitar', { id: j.id, nombre: g.nombre }); g.script = v.visto; ta.value = ta.value.replace(/\s*\[CITA\]\s*/gi, ' ').replace(/[ \t]+/g, ' ').trim(); st.cita = null; st.links.push({ url: c.link, palabra: st.sel || 0, desde: c.t0, dura: 3, pos: 'tarjeta' }); guardarLinks(); bajar(st.links[st.links.length - 1]); st.linkSel = st.links.length - 1; st.editando = 'link'; ta.dispatchEvent(new Event('input')); pintarEditor(); } catch (e) { aviso.textContent = '⚠ ' + e.message; } } }) : '';
-      const quitar = c.deLink ? el('button', { className: 'b', textContent: '✕ Quitar la cita', onclick: async () => { try { const v = await api('/api/cita-quitar', { id: j.id, nombre: g.nombre }); g.script = v.visto; ta.value = ta.value.replace(/\s*\[CITA\]\s*/gi, ' ').replace(/[ \t]+/g, ' ').trim(); st.cita = null; st.editando = null; ta.dispatchEvent(new Event('input')); pintarEditor(); } catch (e) { aviso.textContent = '⚠ ' + e.message; } } }) : '';
+      const soloImg = c.deLink ? el('button', { className: 'b', textContent: '🔇 Usar solo sus imágenes', title: 'Quita la cita con su audio y pone el video como toma sin sonido sobre la voz', onclick: async () => { try { const v = await api('/api/cita-quitar', { id: j.id, nombre: g.nombre, cual: c.cual }); g.script = v.visto; ta.value = renumerar(ta.value, c.cual); st.cita = null; await cargarDuraciones(); st.links.push({ url: c.link, palabra: st.sel || 0, desde: c.t0, dura: 3, pos: 'tarjeta' }); guardarLinks(); bajar(st.links[st.links.length - 1]); st.linkSel = st.links.length - 1; st.editando = 'link'; ta.dispatchEvent(new Event('input')); pintarEditor(); } catch (e) { aviso.textContent = '⚠ ' + e.message; } } }) : '';
+      const quitar = c.deLink ? el('button', { className: 'b', textContent: '✕ Quitar la cita', onclick: async () => { try { const v = await api('/api/cita-quitar', { id: j.id, nombre: g.nombre, cual: c.cual }); g.script = v.visto; ta.value = renumerar(ta.value, c.cual); st.cita = null; st.editando = null; await cargarDuraciones(); ta.dispatchEvent(new Event('input')); pintarEditor(); } catch (e) { aviso.textContent = '⚠ ' + e.message; } } }) : '';
       editor.replaceChildren(el('div', { className: 'ed-link', style: 'border-color:#e5173f' }, citaVid,
         el('div', { className: 'ctl' },
           c.lista ? el('div', { className: 'fila' }, 'Parte:', ...c.lista.map(p => el('button', { className: 'b' + (p === c.parte ? ' p' : ''), textContent: { gancho: 'Gancho (abre)', contexto: 'Contexto (a la mitad)', remate: 'Remate (cierra)' }[p], onclick: () => abrirCita(p) }))) : '',
-          el('div', { className: 'fila' }, el('strong', { style: 'color:#e5173f' }, '🎤 Cita'), el('span', {}, c.persona || ''), c.link ? el('a', { href: c.link, target: '_blank', rel: 'noopener', style: 'font-size:12px;word-break:break-all' }, c.link.slice(0, 60)) : ''),
+          el('div', { className: 'fila' }, el('strong', { style: 'color:#e5173f' }, '🎤 Cita' + (c.cual > 1 ? ' ' + c.cual : '')), el('span', {}, c.persona || ''), c.link ? el('a', { href: c.link, target: '_blank', rel: 'noopener', style: 'font-size:12px;word-break:break-all' }, c.link.slice(0, 60)) : ''),
           el('div', { className: 'fila' }, 'Dura:', el('strong', {}, (c.t1 - c.t0).toFixed(1) + ' s'), el('span', { className: 'ayuda' }, `(del ${fmt(c.t0)} al ${fmt(c.t1)} del video) · la locución se pausa mientras suena`)),
           el('div', { className: 'fila' }, 'Empieza:', el('button', { className: 'b', textContent: '◀ antes', onclick: () => paso('ini', -1) }), el('button', { className: 'b', textContent: 'después ▶', onclick: () => paso('ini', 1) }), ' Termina:', el('button', { className: 'b', textContent: '◀ antes', onclick: () => paso('fin', -1) }), el('button', { className: 'b', textContent: 'después ▶', onclick: () => paso('fin', 1) })),
           el('div', { className: 'ayuda' }, 'Lo que dice (en rojo, lo que entra). Clic en una palabra de afuera: la cita se agranda hasta ahí. Clic adentro: se achica hasta ahí.'), palabrasFuente,
@@ -285,7 +291,13 @@
 
     let tTexto = null; ta.addEventListener('input', () => { clearTimeout(tTexto); tTexto = setTimeout(() => { revisarCambios(); pintar(); }, 250); });
     window.addEventListener('resize', dibujar);
-    pintar(); mirar(); st.links.forEach(bajar); if (/\[(CITA|GANCHO|CONTEXTO|REMATE)\]/i.test(ta.value)) cargarCita();
+    // Historias de Instagram que el vigía ya guardó de las personas del guion: un clic y entran como cita (o como toma si no hablan)
+    api('/api/historias-guardadas?nombre=' + encodeURIComponent(g.nombre)).then(r => { if (!r.historias.length) return;
+      histDiv.replaceChildren(el('div', { className: 'ayuda', style: 'margin:6px 0 3px' }, (r.menciona ? '📸 La noticia habla de una historia. ' : '📸 ') + 'Historias guardadas de las personas del guion (clic para usarla como cita):'),
+        el('div', { style: 'display:flex;gap:6px;overflow-x:auto;padding-bottom:4px' }, ...r.historias.map(h => { const v = el('video', { src: h.video + '#t=0.5', preload: 'metadata', muted: true, playsInline: true, style: 'height:110px;border-radius:6px;background:#111' });
+          v.onmouseenter = () => v.play().catch(() => {}); v.onmouseleave = () => v.pause();
+          return el('div', { title: 'Usar esta historia como cita', style: 'cursor:pointer;text-align:center;font-size:11px;flex:none', onclick: () => agregarCita({ archivo: h.f }) }, v, el('div', {}, '@' + h.usuario), el('div', { style: 'color:var(--suave)' }, new Date(h.hora).toLocaleString('es-EC', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))); }))); }).catch(() => {});
+    pintar(); mirar(); st.links.forEach(bajar); if (/\[(CITA|GANCHO|CONTEXTO|REMATE)\b/i.test(ta.value)) cargarDuraciones();
     return raiz;
   };
   window.lineaDeTiempo.interno = { leer, moverMarca, alinear, narracion };

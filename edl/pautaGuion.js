@@ -113,6 +113,17 @@ function repetidos(script) {
   return out;
 }
 
+// Último recurso, sin modelo: si tras los reintentos queda una frase igual o casi igual (80 % de sus palabras clave) a otra anterior,
+// se quita la de después. Las preguntas y lo que va entre comillas no se tocan. Devuelve { script, quitadas }.
+function quitarDuplicadas(script) {
+  const fr = partir(script), vistas = [], quitadas = [], quedan = [];
+  for (const f of fr) {
+    const k = new Set(clave(f)), igual = vistas.some(v => { if (v.size < 3 || k.size < 3) return false; const c = [...k].filter(w => v.has(w)).length; return c / new Set([...k, ...v]).size >= 0.8; });
+    if (igual && !/[?«»"“]/.test(f)) { quitadas.push(f); continue; } vistas.push(k); quedan.push(f);
+  }
+  return { script: quitadas.length ? quedan.join(' ') : String(script), quitadas };
+}
+
 // Relleno: frases afirmativas (no preguntas ni citas) cuyas palabras clave casi no aparecen en NINGÚN dato de la noticia.
 function relleno(script, hechos) {
   const dat = new Set(hechos.flatMap(h => clave(h.texto)));
@@ -148,4 +159,4 @@ function notaDeCorreccion(p) {
   return `CORRECCIÓN: el intento anterior de este guion tuvo estos problemas: ${p.lista.join('; ')}. Escríbelo de nuevo incluyendo TODOS los DATOS OBLIGATORIOS, sin ninguna cifra ni nombre que no esté en ellos, y conservando el tono de chisme. LA LONGITUD NO CAMBIA: respeta el número de palabras pedido; para que quepan los datos, sé más conciso con cada uno.`;
 }
 
-module.exports = { largas, BIO, biograficos, repetidos, relleno, extraerHechos, bloqueMaterial, cobertura, inventados, problemas, notaDeCorreccion, aDigitos, PICANTE, PROMPT_HECHOS };
+module.exports = { quitarDuplicadas, largas, BIO, biograficos, repetidos, relleno, extraerHechos, bloqueMaterial, cobertura, inventados, problemas, notaDeCorreccion, aDigitos, PICANTE, PROMPT_HECHOS };

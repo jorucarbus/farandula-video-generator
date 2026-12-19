@@ -243,6 +243,7 @@ ${citaPedido.instruccion}
         const r2 = GEM.parecido(s2, evitar, lectura.hechos), p2 = pauta.problemas(s2, lectura.hechos, base, { maxPalabras: Math.round(maxPalabras * 1.3), corto }), DU = require('../edl/duracionEstimada');
         const largoOk = !partes || DU.estimar(s2) + require('../envivo/partesCita').segundosClips(partes) >= Math.min(64, DU.estimar(script) + require('../envivo/partesCita').segundosClips(partes) - 2);
         if (r2.length < raz.length && largoOk && p2.inventados.numeros.length + p2.inventados.nombres.length === 0) { script = s2; log(`  reescrito${r2.length ? ' (aún: ' + r2.join('; ') + ')' : ': ya no se parece'}`); } else log(`  se conserva el anterior (el nuevo ${!largoOk ? 'acortaba el video' : r2.length >= raz.length ? 'se parecía igual' : 'inventaba'})`); } }
+    { const d = pauta.quitarDuplicadas(script); if (d.quitadas.length) { script = d.script; log(`  frase repetida quitada: ${d.quitadas.map(x => '«' + x.slice(0, 60) + '»').join(' · ')}`); } }
     const final = pauta.problemas(script, lectura.hechos, base, { maxPalabras, corto });
     // 3d) frases con rol y hechos para el director
     const { guionABeats } = require('../edl/guionABeats'), b = await guionABeats(script, cronica, { hechosDados: lectura.hechos });

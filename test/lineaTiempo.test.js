@@ -106,3 +106,18 @@ test('cita por link: con voces deja la carpeta como la de un en vivo; sin voces 
   const r2 = await CL.preparar(DM, 'https://www.tiktok.com/@dalia/video/2', { bajar, convertir, escuchar: async () => ({ duracion: 5, palabras: habla('uy') }) });
   assert.equal(r2.habla, false); assert.ok(!fs.existsSync(path.join(DM, 'en-vivos', r2.dir, 'citas.json')));
 });
+
+test('varias citas por link: [CITA] y [CITA 2] se marcan y se leen en su lugar', () => {
+  const NC = require('../envivo/noticiaCita');
+  const g = { script: 'Uno dos tres. Cuatro cinco seis. Siete ocho nueve.', cita: { caracter: 14, texto: '' }, citasExtra: [{ caracter: 32, texto: '' }] };
+  const m = NC.guionMarcado(g); assert.equal(m, 'Uno dos tres. [CITA] Cuatro cinco seis. [CITA 2] Siete ocho nueve.');
+  const r = NC.leerGuionMarcado(m.replace(' [CITA 2]', '') + ' [CITA 2]', g.cita, g.citasExtra);
+  assert.equal(r.script, g.script); assert.equal(r.extras[0].caracter, g.script.length); assert.equal(NC.quitarMarca(m), g.script);
+});
+
+test('guion: una frase repetida que sobrevive a los reintentos se quita (las preguntas no)', () => {
+  const P = require('../edl/pautaGuion');
+  const r = P.quitarDuplicadas('La partida marca el cierre de esta etapa juntos. Ella lloró al despedirse. La partida marca el cierre de esta etapa juntos. ¿Qué pasará? ¿Qué pasará?');
+  assert.equal(r.quitadas.length, 1); assert.match(r.script, /¿Qué pasará\? ¿Qué pasará\?$/);
+  assert.equal(P.quitarDuplicadas('Uno dos tres cuatro. Cinco seis siete ocho.').quitadas.length, 0);
+});

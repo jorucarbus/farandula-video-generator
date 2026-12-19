@@ -119,16 +119,23 @@ function asegurarDosPuntos(script, cita) {
 // Solo para MOSTRAR al aprobar: el guion con «[CITA]» donde entra el clip. Al aprobar se quita (quitarMarca).
 const MARCA = '[CITA]';
 function marcarCita(script, cita) { const p = puntoDeInsercion(script, cita || {}); return String(script).slice(0, p.caracter).replace(/\s+$/, '') + ' ' + MARCA + ' ' + String(script).slice(p.caracter).replace(/^\s+/, ''); }
-const quitarMarca = t => String(t).replace(/\s*\[CITA\]\s*/gi, ' ').replace(/\s+/g, ' ').trim();
+const quitarMarca = t => String(t).replace(/\s*\[CITA(?:\s*\d)?\]\s*/gi, ' ').replace(/\s+/g, ' ').trim();
+// Varias citas pegadas por link: la primera es [CITA], las otras [CITA 2], [CITA 3] (g.citasExtra). Se marcan de atrás hacia adelante.
+function marcarVarias(script, cita, extras) {
+  const s = String(script), ms = [{ c: puntoDeInsercion(s, cita || {}).caracter, m: MARCA }, ...extras.map((x, k) => ({ c: puntoDeInsercion(s, x).caracter, m: `[CITA ${k + 2}]` }))].sort((a, b) => b.c - a.c);
+  let t = s; for (const { c, m } of ms) t = t.slice(0, c).replace(/\s+$/, '') + ' ' + m + ' ' + t.slice(c).replace(/^\s+/, ''); return t;
+}
 
 // Cita en 5 partes (envivo/partesCita.js): se marcan [GANCHO], [CONTEXTO] y [REMATE] con su texto. Sin partes, la [CITA] de siempre.
-const guionMarcado = g => (!g.cita ? g.script : g.cita.partes ? require('./partesCita').marcar(g.script, g.cita.partes) : marcarCita(g.script, g.cita));
+const guionMarcado = g => (!g.cita ? g.script : g.cita.partes ? require('./partesCita').marcar(g.script, g.cita.partes) : (g.citasExtra || []).length ? marcarVarias(g.script, g.cita, g.citasExtra) : marcarCita(g.script, g.cita));
 // Texto que devuelve la dueña → { script sin marcas, cita con las posiciones nuevas (null si no hay cambio de lugar que anotar) }
-function leerGuionMarcado(crudo, cita) {
+function leerGuionMarcado(crudo, cita, extras) {
   const PC = require('./partesCita'), script = PC.quitar(quitarMarca(crudo));
   if (!cita) return { script: quitarMarca(crudo), cita: null };
   if (cita.partes) { if (!/\[(GANCHO|CONTEXTO|REMATE)\b/i.test(crudo)) return { script, cita: null }; return { script, cita: { ...cita, partes: PC.leerMarcas(crudo, cita.partes) } }; }
-  const i = String(crudo).search(/\[CITA\]/i); return { script, cita: i >= 0 ? { ...cita, caracter: quitarMarca(String(crudo).slice(0, i)).length } : null };
+  const i = String(crudo).search(/\[CITA\]/i), en = k => { const j = String(crudo).search(new RegExp('\\[CITA\\s*' + k + '\\]', 'i')); return j >= 0 ? quitarMarca(String(crudo).slice(0, j)).length : null; };
+  const ex = (extras || []).length ? extras.map((x, k) => { const c = en(k + 2); return c === null ? x : { ...x, caracter: c }; }) : null;
+  return { script, cita: i >= 0 ? { ...cita, caracter: quitarMarca(String(crudo).slice(0, i)).length } : null, extras: ex };
 }
 
 // Segundo exacto del corte en la voz: en el silencio entre la última palabra antes y la primera después.
