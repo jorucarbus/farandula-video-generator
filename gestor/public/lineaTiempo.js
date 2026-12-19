@@ -176,7 +176,7 @@
     function pintar() {
       const L = leer(ta.value); st.tiempos = st.previa && st.previa.estado === 'lista' ? alinear(L.pals, st.previa.palabras || []) : [];
       const frag = [];
-      const antes = k => { L.marcas.forEach((m, i) => { if (m.k === k) frag.push(chip(NOMBRE[m.tipo] + (m.tipo === 'CITA' ? (st.cita && st.cita.t1 ? ` · ${(st.cita.t1 - st.cita.t0).toFixed(1)} s` : '') : ' de la cita'), COLOR[m.tipo], { tipo: 'marca', i }, null, m.tipo === 'CITA' ? 'Clic: agrandar o achicar la cita · arrástrala a otra palabra' : m.texto.replace(/^\[|\]$/g, ''), m.tipo === 'CITA' ? abrirCita : null)); });
+      const antes = k => { L.marcas.forEach((m, i) => { if (m.k === k) frag.push(chip(NOMBRE[m.tipo] + (m.tipo === 'CITA' ? (st.cita && st.cita.t1 ? ` · ${(st.cita.t1 - st.cita.t0).toFixed(1)} s` : '') : ' de la cita'), COLOR[m.tipo], { tipo: 'marca', i }, null, m.tipo === 'CITA' ? 'Clic: agrandar o achicar la cita · arrástrala a otra palabra' : m.texto.replace(/^\[|\]$/g, '') + ' · clic: agrandar o achicar esta parte', m.tipo === 'CITA' ? abrirCita : () => abrirCita(m.tipo.toLowerCase()))); });
         st.links.forEach((x, i) => { if (Math.min(x.palabra, L.pals.length) === k) frag.push(chip(`🔗${i + 1} ` + (x.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]) + ` · ${x.dura} s`, COLOR.LINK, { tipo: 'link', i }, () => quitarLink(i), 'Clic: editar esta toma · arrástrala a otra palabra', () => { st.linkSel = i; st.editando = 'link'; pintarEditor(); dibujar(); })); }); };
       L.pals.forEach((p, k) => { antes(k); const s = el('span', { className: 'p' + (st.sel === k ? ' sel' : ''), title: st.tiempos[k] ? fmt(st.tiempos[k].s) : '' }, p.w); s.dataset.k = k;
         s.onclick = () => { st.sel = k; if (st.tiempos[k] && audio.src) { audio.currentTime = st.tiempos[k].s; audio.play().catch(() => {}); } pintar(); }; soltable(s, k); frag.push(s, ' '); });
@@ -207,13 +207,13 @@
       } catch (e) { aviso.textContent = '⚠ ' + e.message; } finally { agregar.disabled = false; } };
 
     // ---- la cita: su tramo (agrandar o achicar = más o menos de lo que dice), escucharla, quitarla
-    async function cargarCita() { try { const r = await api('/api/cita-info?nombre=' + encodeURIComponent(g.nombre)); st.cita = r.cita; } catch { st.cita = null; } pintar(); }
-    function abrirCita() { st.editando = 'cita'; st.linkSel = null; pintarEditor(); dibujar(); }
+    async function cargarCita(parte) { try { const r = await api('/api/cita-info?nombre=' + encodeURIComponent(g.nombre) + (parte ? '&parte=' + parte : '')); st.cita = r.cita; } catch { st.cita = null; } pintar(); }
+    async function abrirCita(parte) { st.editando = 'cita'; st.linkSel = null; if (typeof parte === 'string' && st.cita && st.cita.partes && st.cita.parte !== parte) { st.cita = null; pintarEditor(); await cargarCita(parte); } pintarEditor(); dibujar(); }
     let tCita = null, citaVid = null, finCita = null;
-    const guardarTramo = () => { clearTimeout(tCita); tCita = setTimeout(() => api('/api/cita-tramo', { id: j.id, nombre: g.nombre, t0: st.cita.t0, t1: st.cita.t1 }).then(r => { st.cita.texto = r.texto; aviso.textContent = `✔ Cita de ${(st.cita.t1 - st.cita.t0).toFixed(1)} s guardada.`; }).catch(e => { aviso.textContent = '⚠ ' + e.message; }), 400); };
+    const guardarTramo = () => { clearTimeout(tCita); tCita = setTimeout(() => api('/api/cita-tramo', { id: j.id, nombre: g.nombre, t0: st.cita.t0, t1: st.cita.t1, parte: st.cita.parte || undefined }).then(r => { st.cita.texto = r.texto; aviso.textContent = `✔ Cita de ${(st.cita.t1 - st.cita.t0).toFixed(1)} s guardada.`; }).catch(e => { aviso.textContent = '⚠ ' + e.message; }), 400); };
     function pintarCita() {
       const c = st.cita; if (!c) { editor.replaceChildren(el('div', { className: 'ed-link', style: 'border-color:#e5173f' }, 'Cargando la cita…')); cargarCita().then(() => st.editando === 'cita' && st.cita && pintarCita()); return; }
-      if (c.partes || !c.palabras) { editor.replaceChildren(el('div', { className: 'ed-link', style: 'border-color:#e5173f' }, c.partes ? 'Esta cita va en partes (gancho, contexto, remate): muévelas con sus marcas. Su largo todavía no se cambia aquí.' : 'No encuentro la grabación de esta cita para cambiar su largo.', el('button', { className: 'b', textContent: 'Cerrar', onclick: () => { st.editando = null; pintarEditor(); } }))); return; }
+      if (!c.palabras) { editor.replaceChildren(el('div', { className: 'ed-link', style: 'border-color:#e5173f' }, 'No encuentro la grabación de esta cita para cambiar su largo.', el('button', { className: 'b', textContent: 'Cerrar', onclick: () => { st.editando = null; pintarEditor(); } }))); return; }
       const P = c.palabras, dentro = p => (p.s + p.e) / 2 >= c.t0 && (p.s + p.e) / 2 <= c.t1, iIni = P.findIndex(dentro), iFin = P.length - 1 - [...P].reverse().findIndex(dentro);
       const fijar = (a, b) => { if (b - a < 1) return; c.t0 = +Math.max(0, a).toFixed(2); c.t1 = +b.toFixed(2); guardarTramo(); pintarCita(); pintar(); };
       const paso = (cual, d) => { if (cual === 'ini') { const k = Math.max(0, Math.min(iFin, iIni + d)); fijar(P[k].s, c.t1); } else { const k = Math.min(P.length - 1, Math.max(iIni, iFin + d)); fijar(c.t0, P[k].e); } };
@@ -226,6 +226,7 @@
       const quitar = c.deLink ? el('button', { className: 'b', textContent: '✕ Quitar la cita', onclick: async () => { try { const v = await api('/api/cita-quitar', { id: j.id, nombre: g.nombre }); g.script = v.visto; ta.value = ta.value.replace(/\s*\[CITA\]\s*/gi, ' ').replace(/[ \t]+/g, ' ').trim(); st.cita = null; st.editando = null; ta.dispatchEvent(new Event('input')); pintarEditor(); } catch (e) { aviso.textContent = '⚠ ' + e.message; } } }) : '';
       editor.replaceChildren(el('div', { className: 'ed-link', style: 'border-color:#e5173f' }, citaVid,
         el('div', { className: 'ctl' },
+          c.lista ? el('div', { className: 'fila' }, 'Parte:', ...c.lista.map(p => el('button', { className: 'b' + (p === c.parte ? ' p' : ''), textContent: { gancho: 'Gancho (abre)', contexto: 'Contexto (a la mitad)', remate: 'Remate (cierra)' }[p], onclick: () => abrirCita(p) }))) : '',
           el('div', { className: 'fila' }, el('strong', { style: 'color:#e5173f' }, '🎤 Cita'), el('span', {}, c.persona || ''), c.link ? el('a', { href: c.link, target: '_blank', rel: 'noopener', style: 'font-size:12px;word-break:break-all' }, c.link.slice(0, 60)) : ''),
           el('div', { className: 'fila' }, 'Dura:', el('strong', {}, (c.t1 - c.t0).toFixed(1) + ' s'), el('span', { className: 'ayuda' }, `(del ${fmt(c.t0)} al ${fmt(c.t1)} del video) · la locución se pausa mientras suena`)),
           el('div', { className: 'fila' }, 'Empieza:', el('button', { className: 'b', textContent: '◀ antes', onclick: () => paso('ini', -1) }), el('button', { className: 'b', textContent: 'después ▶', onclick: () => paso('ini', 1) }), ' Termina:', el('button', { className: 'b', textContent: '◀ antes', onclick: () => paso('fin', -1) }), el('button', { className: 'b', textContent: 'después ▶', onclick: () => paso('fin', 1) })),
@@ -284,7 +285,7 @@
 
     let tTexto = null; ta.addEventListener('input', () => { clearTimeout(tTexto); tTexto = setTimeout(() => { revisarCambios(); pintar(); }, 250); });
     window.addEventListener('resize', dibujar);
-    pintar(); mirar(); st.links.forEach(bajar); if (/\[CITA\]/i.test(ta.value)) cargarCita();
+    pintar(); mirar(); st.links.forEach(bajar); if (/\[(CITA|GANCHO|CONTEXTO|REMATE)\]/i.test(ta.value)) cargarCita();
     return raiz;
   };
   window.lineaDeTiempo.interno = { leer, moverMarca, alinear, narracion };

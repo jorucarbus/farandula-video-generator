@@ -133,11 +133,13 @@ function sinNegro(ruta, ss) {
       }
       for (const [i, c] of otros.carpetaPorFrase) { const ids = (otros.pools.get(c) || []).filter(id => cfgClips[id]); if (ids.length) porBeatMontaje.set(i, { clave: c, ids }); }
       for (const [i, c] of otros.elecciones) { elecciones.set(i, c); console.log(`  [otra persona] frase ${i + 1} ← ${c.persona}: ${c.motivo}`); }
-      // tomas del episodio elegidas a mano (o propuestas) en la distribución
+      // tomas elegidas a mano en la distribución (de cualquier carpeta) y las propuestas del episodio: mandan sobre lo que eligió el sistema
       for (const [k, id] of Object.entries((distrib && distrib.clips) || {})) {
-        const i = Number(k), c = distrib.frases[k], x = EP.es(c) && g.beats[i] && leerJ(path.join(RAIZ, `${c}.clips.json`), []).find(q => q.id === id); if (!x || !fs.existsSync(x.ruta)) continue;
-        const t = leerJ(path.join(RAIZ, `${c}.etiquetas.json`), {})[id], ros = leerJ(path.join(RAIZ, `${c}.rostros.json`), {})[id]; cfgClips[id] = { ruta: x.ruta, ancho: 1080, alto: 1920, rostro: t.rostro, duracion: t.duracion, caras: ros ? ros.cuadros : null };
-        elecciones.set(i, { id, ss: 0, motivo: t.descripcion, nivel: 'exacta', persona: 'el episodio', carpeta: c, senalar: Boolean(t.marca) }); console.log(`  [episodio] frase ${i + 1} ← ${id} «${(t.dice || '').slice(0, 60)}»`);
+        const i = Number(k), c = distrib.frases[k], x = g.beats[i] && leerJ(path.join(RAIZ, `${c}.clips.json`), []).find(q => q.id === id); if (!x) continue;
+        if (!fs.existsSync(x.ruta) && !EP.es(c)) { try { await require('../edl/clipsDrive').asegurar(c, [id], { log: m => console.log('  ' + m) }); } catch (e) { console.log('no pude bajar tu toma ' + id + ':', String(e.message).slice(0, 100)); } }
+        if (!fs.existsSync(x.ruta)) continue;
+        const t = leerJ(path.join(RAIZ, `${c}.etiquetas.json`), {})[id] || {}, ros = leerJ(path.join(RAIZ, `${c}.rostros.json`), {})[id]; cfgClips[id] = { ruta: x.ruta, ...(EP.es(c) ? { ancho: 1080, alto: 1920 } : dimensiones(x.ruta)), rostro: t.rostro, duracion: t.duracion || x.duracion, caras: ros ? ros.cuadros : null };
+        elecciones.set(i, { id, ss: 0, motivo: t.descripcion || 'elegida a mano', nivel: 'exacta', persona: EP.es(c) ? 'el episodio' : 'tu elección', carpeta: c, senalar: Boolean(t.marca) }); console.log(`  [${EP.es(c) ? 'episodio' : 'elegida a mano'}] frase ${i + 1} ← ${id} «${(t.dice || t.descripcion || '').slice(0, 60)}»`);
       }
       otros.avisos.forEach(a => console.log('OTROS:', a)); await AL.sincronizar({});
     } catch (e) { console.log('sin clips de otras personas:', String(e.message).slice(0, 140)); }

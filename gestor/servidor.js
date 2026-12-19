@@ -491,7 +491,9 @@ app.post('/api/inserto-bajar', async (req, res) => {
 });
 // LA CITA POR LINK (edl/citaLink.js): pegas el link del video que hace noticia; con voces entra como cita (la locución se pausa),
 // solo imágenes va como toma sobre la voz. Bajar y escuchar tarda ≈1 min: la pantalla espera la respuesta.
-const textoCita = (g, dE) => { try { const t = JSON.parse(fs.readFileSync(path.join(dE, 'transcripcion.json'), 'utf8')), c = (JSON.parse(fs.readFileSync(path.join(dE, 'citas.json'), 'utf8')).citas || []).find(x => x.id === g.cita.id) || {}, tm = g.cita.tramo || c; return { tr: t, t0: tm.t0, t1: tm.t1 }; } catch { return null; } };
+const PARTES = ['gancho', 'contexto', 'remate'], parteDe = (g, p) => g.cita && g.cita.partes && PARTES.includes(p) && g.cita.partes[p] ? p : null;
+// parte: en una cita en partes, el tramo de esa parte (el que elegiste o el original)
+const textoCita = (g, dE, parte) => { try { const t = JSON.parse(fs.readFileSync(path.join(dE, 'transcripcion.json'), 'utf8')); if (parte) { const tm = (g.cita.partesTramo || {})[parte] || g.cita.partes[parte]; return { tr: t, t0: tm.t0, t1: tm.t1 }; } const c = (JSON.parse(fs.readFileSync(path.join(dE, 'citas.json'), 'utf8')).citas || []).find(x => x.id === g.cita.id) || {}, tm = g.cita.tramo || c; return { tr: t, t0: tm.t0, t1: tm.t1 }; } catch { return null; } };
 app.post('/api/cita-link', async (req, res) => {
   try { const t = pendiente(req.body.id, 'guion'), n = path.basename(String(req.body.nombre || '')); if (!(t.nombres || []).includes(n)) throw new Error('ese guion no es de este trabajo');
     const url = String(req.body.url || '').trim(); if (!/^https?:\/\/\S+$/i.test(url)) throw new Error('ese link no sirve');
@@ -512,9 +514,10 @@ app.post('/api/cita-link', async (req, res) => {
 });
 app.get('/api/cita-info', (req, res) => {
   try { const n = path.basename(String(req.query.nombre || '')), g = leerJ(path.join(dirNoticia(n), 'guion.json')); if (!g || !g.cita) return ok(res, { cita: null });
-    const dE = path.join(G.DM, 'en-vivos', path.basename(String(g.cita.envivo || ''))), x = textoCita(g, dE); if (!x) return ok(res, { cita: { persona: g.cita.persona, partes: Boolean(g.cita.partes) } });
+    const partes = g.cita.partes ? PARTES.filter(p => g.cita.partes[p]) : null, parte = partes ? (parteDe(g, String(req.query.parte || '')) || partes[0]) : null;
+    const dE = path.join(G.DM, 'en-vivos', path.basename(String(g.cita.envivo || ''))), x = textoCita(g, dE, parte); if (!x) return ok(res, { cita: { persona: g.cita.persona, partes: Boolean(g.cita.partes) } });
     const pal = (x.tr.palabras || []).filter(p => p.s >= x.t0 - 90 && p.e <= x.t1 + 90), v = require('../envivo/podcast').videoDeCita(dE, g.cita.id), mp4 = v && /\.mp4$/i.test(v.ruta) && v.base === 0;
-    ok(res, { cita: { persona: g.cita.persona, link: g.cita.link || null, partes: Boolean(g.cita.partes), t0: x.t0, t1: x.t1, duracion: x.tr.duracion || null, palabras: pal, video: mp4 ? `/api/cita-video?nombre=${encodeURIComponent(n)}` : null, deLink: /^link-/.test(g.cita.envivo) } });
+    ok(res, { cita: { persona: g.cita.persona, link: g.cita.link || null, partes: Boolean(g.cita.partes), lista: partes, parte, t0: x.t0, t1: x.t1, duracion: x.tr.duracion || null, palabras: pal, video: mp4 ? `/api/cita-video?nombre=${encodeURIComponent(n)}` : null, deLink: /^link-/.test(g.cita.envivo) } });
   } catch (e) { mal(res, e); }
 });
 app.get('/api/cita-video', (req, res) => {
@@ -525,8 +528,9 @@ app.get('/api/cita-video', (req, res) => {
 // Agrandar o achicar la cita: el tramo se guarda en el guion (cita.tramo); la cita original del en vivo no se toca.
 app.post('/api/cita-tramo', (req, res) => {
   try { const t = pendiente(req.body.id, 'guion'), n = path.basename(String(req.body.nombre || '')); if (!(t.nombres || []).includes(n)) throw new Error('ese guion no es de este trabajo');
-    const f = path.join(dirNoticia(n), 'guion.json'), g = leerJ(f); if (!g || !g.cita) throw new Error('este guion no tiene cita'); if (g.cita.partes) throw new Error('esta cita va en partes (gancho, contexto, remate): su tramo aún no se cambia aquí');
-    const x = textoCita(g, path.join(G.DM, 'en-vivos', path.basename(String(g.cita.envivo || '')))), tm = require('../edl/citaLink').limpiarTramo(req.body.t0, req.body.t1, x && x.tr.duracion);
+    const f = path.join(dirNoticia(n), 'guion.json'), g = leerJ(f); if (!g || !g.cita) throw new Error('este guion no tiene cita'); const parte = parteDe(g, String(req.body.parte || '')); if (g.cita.partes && !parte) throw new Error('falta decir qué parte de la cita (gancho, contexto o remate)');
+    const x = textoCita(g, path.join(G.DM, 'en-vivos', path.basename(String(g.cita.envivo || ''))), parte), tm = require('../edl/citaLink').limpiarTramo(req.body.t0, req.body.t1, x && x.tr.duracion);
+    if (parte) { g.cita.partesTramo = { ...(g.cita.partesTramo || {}), [parte]: tm }; fs.writeFileSync(f, JSON.stringify(g, null, 2)); return ok(res, { tramo: tm, texto: x ? require('../edl/citaLink').textoDe(x.tr.palabras || [], tm.t0, tm.t1) : '' }); }
     g.cita = { ...g.cita, tramo: tm, duracion: +(tm.t1 - tm.t0).toFixed(2), texto: x ? require('../edl/citaLink').textoDe(x.tr.palabras || [], tm.t0, tm.t1) : g.cita.texto }; fs.writeFileSync(f, JSON.stringify(g, null, 2)); ok(res, { tramo: tm, texto: g.cita.texto });
   } catch (e) { mal(res, e); }
 });
@@ -783,6 +787,16 @@ async function distribucionDe(t, n) {
   }
   return (t.propuestaDistribucion[n] = { episodio, nombre: n, canal: g.canal, titulo: g.titulo, protagonista: prot.carpeta, carpetas: todas.map(x => ({ carpeta: x.carpeta, nombre: x.nombre })), frases, origen });
 }
+// Tomas de una carpeta para elegirlas a mano en la distribución: etiquetadas, de 3 s o más, sin letras encima sin arreglo. Miniatura si el clip está en la PC.
+function tomasDeCarpeta(carpeta) {
+  if (!/^[\w .\-áéíóúñÁÉÍÓÚÑ]+$/.test(String(carpeta || ''))) throw new Error('carpeta inválida');
+  const B = path.join(G.DM, 'biblioteca'), clips = leerJ(path.join(B, carpeta + '.clips.json')) || [], et = leerJ(path.join(B, carpeta + '.etiquetas.json')) || {};
+  const ok = new Set(require('../edl/letrasEnToma').ordenar(carpeta, Object.keys(et)));
+  return clips.filter(c => et[c.id] && ok.has(c.id) && !et[c.id].escena && ((et[c.id].duracion || c.duracion) == null || (et[c.id].duracion || c.duracion) >= 3))
+    .map(c => ({ id: c.id, desc: et[c.id].descripcion || '', dice: et[c.id].dice || '', dur: et[c.id].duracion || c.duracion, img: fs.existsSync(path.join(B, carpeta + '.minis', c.id + '.jpg')) ? `/mini?carpeta=${encodeURIComponent(carpeta)}&id=${encodeURIComponent(c.id)}` : c.ruta && fs.existsSync(c.ruta) ? '/miniatura?ruta=' + encodeURIComponent(c.ruta) : null }))
+    .sort((a, b) => Boolean(b.img) - Boolean(a.img));
+}
+app.get('/api/tomas-carpeta', (req, res) => { try { ok(res, { tomas: tomasDeCarpeta(String(req.query.carpeta || '')) }); } catch (e) { mal(res, e); } });
 app.get('/api/distribucion-pendiente', async (req, res) => {
   try { const t = pendiente(req.query.id, 'distribucion'); ok(res, { id: t.id, titulo: t.titulo, avisos: t.avisos || [], videos: (await Promise.all(t.nombres.map(n => distribucionDe(t, n)))).map(v => ({ ...v, carpetas: v.carpetas.map(c => ({ ...c, letras: EP.es(c.carpeta) ? null : LETRAS.resumen(c.carpeta, (leerJ(path.join(G.DM, 'biblioteca', `${c.carpeta}.clips.json`)) || []).map(x => x.id)) })) })) }); } catch (e) { mal(res, e); }
 });
@@ -793,7 +807,7 @@ app.post('/api/aprobar-distribucion', async (req, res) => {
     const t = pendiente(req.body.id, 'distribucion'), pedido = req.body.distribucion || {}, escribir = [];
     for (const n of t.nombres) {
       const base = await distribucionDe(t, n), validas = new Set(base.carpetas.map(c => c.carpeta)), dado = pedido[n] || {}, frases = {}, clips = {}, pedidos = (req.body.clips || {})[n] || {}, ids = new Set(((base.episodio || {}).tomas || []).map(x => x.id));
-      for (const f of base.frases) { const c = dado[String(f.i)] !== undefined ? dado[String(f.i)] : f.carpeta; if (!validas.has(c)) throw new Error(`la frase ${f.i + 1} de ${n} apunta a una carpeta que no está aprobada: "${c}"`); frases[f.i] = c; const k = pedidos[String(f.i)] || f.clip; if (base.episodio && c === base.episodio.carpeta && ids.has(k)) clips[f.i] = k; }
+      for (const f of base.frases) { const c = dado[String(f.i)] !== undefined ? dado[String(f.i)] : f.carpeta; if (!validas.has(c)) throw new Error(`la frase ${f.i + 1} de ${n} apunta a una carpeta que no está aprobada: "${c}"`); frases[f.i] = c; const k = pedidos[String(f.i)] || f.clip; if (base.episodio && c === base.episodio.carpeta) { if (ids.has(k)) clips[f.i] = k; } else if (pedidos[String(f.i)]) { if (!tomasDeCarpeta(c).some(x => x.id === k)) throw new Error(`la toma elegida para la frase ${f.i + 1} no es de la carpeta ${c}`); clips[f.i] = k; } }
       escribir.push([path.join(dirNoticia(n), 'distribucion.json'), { frases, ...(Object.keys(clips).length ? { clips } : {}), aprobado: new Date().toISOString() }]);
     }
     for (const [f, d] of escribir) fs.writeFileSync(f, JSON.stringify(d, null, 1));

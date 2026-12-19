@@ -24,6 +24,8 @@ let piezas, fin = null;
 if (g.cita.partes) {
   const ps = PC.puntos(g.script, g.cita.partes), total = palabrasDeGuion(g.script).length;
   piezas = ps.map(p => {
+    const pt = (g.cita.partesTramo || {})[p.tipo]; // largo elegido a mano en la línea de tiempo; si su grabación no lo cubre, va el original
+    if (pt && pt.t1 > pt.t0) { const q = { ...p, t0: pt.t0, t1: pt.t1, libreAntes: pt.t0, libreDespues: pt.t1 }; if (PC.videoDeParte(dEV, q)) { p = q; console.log(`  ${p.tipo}: tramo elegido a mano ${pt.t0.toFixed(1)}–${pt.t1.toFixed(1)} s`); } else console.log(`  ${p.tipo}: el tramo elegido no está en lo bajado; va el original`); }
     const v = PC.videoDeParte(dEV, p); if (!v) { if (p.tipo === 'contexto') { console.log('  sin video del contexto: el video sale sin él'); return null; } return sinVideo(); }
     const tc = p.palabrasAntes <= 0 ? FOTO : p.palabrasAntes >= total ? Math.min(alineado, NC.tiempoDeCorte(g.script, voz, total) + 0.15) : NC.tiempoDeCorte(g.script, voz, p.palabrasAntes); // el gancho entra tras el primer cuadro (la portada)
     if (p.palabrasAntes >= total) fin = tc; // el video termina con ese clip: sin la cola de la narración
