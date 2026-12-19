@@ -158,15 +158,18 @@ const log = (...a) => console.log(...a);
     if (!(lectura.comentarios || []).length && !lectura.comentariosTema) { try { lectura.comentariosTema = await require('../envivo/comentarios').deTema([lectura.temaCita && lectura.temaCita.tema, lectura.cronica && lectura.cronica.titulo, instruccionUsuario].filter(Boolean).join('. ').slice(0, 600), [...new Set(protas)], { donde: (lectura.temaCita || {}).donde || '', log }); } catch (e) { lectura.comentariosTema = []; log('Comentarios del tema: no se pudo (' + String(e.message).slice(0, 80) + ')'); } fs.writeFileSync(path.join(dir, 'lectura.json'), JSON.stringify(lectura, null, 1)); }
     const ctxP = lectura.contextoPersona; if (ctxP.antecedentes.length || ctxP.lecturas.length) log(`Contexto de ${protas[0] || 'la protagonista'}: ${ctxP.antecedentes.length} antecedente(s), ${ctxP.lecturas.length} lectura(s) de creadores`);
     // 3a-bis) contexto de internet (solo si se pidió): hechos con fuente citada; los sensibles quedan apartados para decisión humana (no entran al guion)
-    if ((pedido.web || bandera('--web')) && !lectura.contextoWeb) {
+    // Modo trama: si la fuente es solo un párrafo (o se pidió), se investigan las conexiones y lo que dijo cada una; eso entra como hechos del guion
+    const trama = Boolean(pedido.trama || bandera('--trama') || (Array.isArray(pedido.fuentes) && pedido.fuentes.length && pedido.fuentes.every(x => x.tipo !== 'link') && pedido.fuentes.map(x => String(x.contenido || '')).join(' ').length < 900));
+    if (trama) log('Modo trama: la fuente es un párrafo; investigo las conexiones y lo que dijo cada una');
+    if ((pedido.web || bandera('--web') || trama) && !lectura.contextoWeb) {
       try {
-        const inv = await require('../edl/investigarHechos').investigarHechos(lectura.hechos, { tema: lectura.cronica.titulo || '', personas: lectura.acta.personas || [] });
+        const inv = await require('../edl/investigarHechos').investigarHechos(lectura.hechos, { tema: lectura.cronica.titulo || '', personas: lectura.acta.personas || [], trama });
         lectura.contextoCitas = inv.citas; lectura.contextoApartado = inv.apartados || [];
         // Solo lo corroborado entra, y como contexto OPCIONAL (el guion no está obligado a usarlo). Lo no corroborado queda apartado: antes se colaba con "supuestamente" y mezcló programas de nombre parecido.
         const sinCorroborar = inv.nuevos.filter(n => !n.confirmado); lectura.contextoApartado = [...lectura.contextoApartado, ...sinCorroborar.map(n => ({ ...n, motivo: 'sin corroborar' }))];
         inv.nuevos = inv.nuevos.filter(n => n.confirmado);
         lectura.contextoWeb = inv.nuevos.map(n => n.texto); // lo que valida invenciones: solo lo corroborado
-        lectura.hechos = [...lectura.hechos, ...inv.nuevos.map(n => ({ texto: n.texto, contexto: true }))];
+        lectura.hechos = [...lectura.hechos, ...inv.nuevos.map(n => ({ texto: n.texto, contexto: !trama }))]; // en modo trama lo hallado ES la historia: entra como hecho
         fs.writeFileSync(path.join(dir, 'lectura.json'), JSON.stringify(lectura, null, 1));
         log(`Contexto de internet: +${inv.nuevos.length} dato(s) con fuente${(inv.apartados || []).length ? `, ${inv.apartados.length} sensible(s) apartado(s) (no entran al guion)` : ''}`);
         inv.avisos.forEach(a => log('  contexto:', a));

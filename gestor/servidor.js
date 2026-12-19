@@ -278,7 +278,7 @@ app.post('/api/preparar', (req, res) => {
 // Crear video desde un link: uno solo o con su gemelo (canal hermano). Usa la tubería automática (Gemini + voz ElevenLabs).
 app.post('/api/crear-video', async (req, res) => {
   try {
-    const { link, canal, carpeta, gemelo, fuentes: fuentesTexto, instruccion, web, revisarGuion, revisarCarpetas } = req.body || {};
+    const { link, canal, carpeta, gemelo, fuentes: fuentesTexto, instruccion, web, trama, revisarGuion, revisarCarpetas } = req.body || {};
     // Varias fuentes en una caja (links uno por línea y/o texto pegado). "link" suelto sigue valiendo (compatibilidad).
     const FM = require('../edl/fuentesMultiples'), fuentes = FM.parsearFuentes(fuentesTexto || link || '');
     if (!fuentes.length) throw new Error('pon al menos una fuente: un link que empiece con http:// o https://, o pega el texto de la noticia (mínimo una línea de 20 letras)');
@@ -288,7 +288,7 @@ app.post('/api/crear-video', async (req, res) => {
     const nombre = `gestor-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`;
     const tmpP = path.join(G.DM, 'tmp'); fs.mkdirSync(tmpP, { recursive: true }); const fPedido = path.join(tmpP, `pedido-${nombre}.json`);
     const hermano = gemelo ? canales.hermanoDe(canal) : null; if (gemelo && !hermano) throw new Error(`"${ficha.nombre}" no tiene canal hermano en canales.json`);
-    fs.writeFileSync(fPedido, JSON.stringify({ fuentes, instruccion: String(instruccion || '').slice(0, 4000), web: Boolean(web), canal: ficha.nombre, carpeta, gemelo: Boolean(gemelo), revisarGuion: revisarGuion !== false, revisarCarpetas: revisarCarpetas !== false }));
+    fs.writeFileSync(fPedido, JSON.stringify({ fuentes, instruccion: String(instruccion || '').slice(0, 4000), web: Boolean(web), trama: Boolean(trama), canal: ficha.nombre, carpeta, gemelo: Boolean(gemelo), revisarGuion: revisarGuion !== false, revisarCarpetas: revisarCarpetas !== false }));
     const titulo = `Video: ${ficha.nombre}${gemelo ? ' + gemelo' : ''} · ${FM.etiquetaDe(fuentes[0])}${fuentes.length > 1 ? ` (+${fuentes.length - 1} fuente(s))` : ''}${web ? ' · con contexto web' : ''}`;
     const v = armarVideo({ nombre, fPedido, canalesDe: [ficha].concat(hermano ? [hermano] : []), carpeta, gemelo, revG: revisarGuion !== false, revC: revisarCarpetas !== false });
     const t = encolar(titulo, v.fases[0].pasos, { fases: v.fases, nombres: v.nombres, carpetaElegida: carpeta, canales: v.canales });

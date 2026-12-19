@@ -537,7 +537,7 @@ function pintarFormulario(p) {
   const r = estado.resumen || { canales: [] };
   const fuentes = el('textarea', { rows: 5, style: 'width:100%', placeholder: 'https://… (un link por línea)\n\nTambién puedes pegar aquí un texto o lo que sepas; separa cada bloque con una línea en blanco.' });
   const instr = el('textarea', { rows: 3, maxLength: 4000, style: 'width:100%;resize:vertical', placeholder: 'ej. céntrate en la pelea, no en el concurso; tono más serio' });
-  const web = el('input', { type: 'checkbox' }), gem = el('input', { type: 'checkbox' }), revG = el('input', { type: 'checkbox', checked: true }), revC = el('input', { type: 'checkbox', checked: true });
+  const web = el('input', { type: 'checkbox' }), trama = el('input', { type: 'checkbox' }), gem = el('input', { type: 'checkbox' }), revG = el('input', { type: 'checkbox', checked: true }), revC = el('input', { type: 'checkbox', checked: true });
   const canal = el('select', {}, ...r.canales.map(c => el('option', { value: c.nombre, textContent: c.nombre + (c.monetiza ? '' : ' (voz gratis)') })));
   const carpeta = el('input', { type: 'text', value: 'auto', autocomplete: 'off', style: 'min-width:260px' }); carpeta.setAttribute('list', 'dlCarpetas');
   const msg = el('div', {}), chk = (inp, txt, nota) => el('div', { className: 'fila' }, el('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, inp, txt, nota ? el('span', { className: 'chip gris' }, nota) : ''));
@@ -546,7 +546,7 @@ function pintarFormulario(p) {
     msg.replaceChildren();
     try {
       await ocupado(ir, 'Creando…', async () => {
-        const res = await api('/api/crear-video', { fuentes: fuentes.value, instruccion: instr.value.trim(), web: web.checked, canal: canal.value, carpeta: carpeta.value.trim() || 'auto', gemelo: gem.checked, revisarGuion: revG.checked, revisarCarpetas: revC.checked });
+        const res = await api('/api/crear-video', { fuentes: fuentes.value, instruccion: instr.value.trim(), web: web.checked, trama: trama.checked, canal: canal.value, carpeta: carpeta.value.trim() || 'auto', gemelo: gem.checked, revisarGuion: revG.checked, revisarCarpetas: revC.checked });
         p.jobId = res.id; p.creado = res.creado; p.titulo = `${canal.value}${gem.checked ? ' + gemelo' : ''} · ${(fuentes.value.match(/https?:\/\/(?:www\.)?([^\/\s]+)/) || [])[1] || 'texto'}`; cGuardar(); trabajosCache.push({ id: res.id, estado: 'en cola', etapas: [], fase: 0, log: '', titulo: p.titulo });
         pintarProgreso(p); pintarTabs();
       });
@@ -578,6 +578,7 @@ function pintarFormulario(p) {
     el('div', { className: 'fila' }, el('label', { style: 'flex:1;min-width:280px' }, 'Fuentes de la noticia (links, uno por línea, y/o texto pegado)', fuentes)),
     el('div', { className: 'fila' }, el('label', { style: 'flex:1;min-width:280px' }, 'Indicaciones (opcional)', instr)),
     chk(web, ' buscar contexto en internet', 'solo lo corroborado entra, como contexto opcional'),
+    chk(trama, ' modo trama', 'investiga a la pareja, ex y familia y lo que dijo cada uno; con un párrafo como fuente se activa solo'),
     el('div', { className: 'fila' }, el('label', {}, 'Canal', canal), el('label', {}, 'Carpeta de clips (Drive)', carpeta), el('span', { className: 'chip gris', style: 'align-self:end', title: 'Lee las carpetas de Drive y elige la del artista más mencionado en la noticia' }, 'auto = detectar desde la noticia'), el('label', { style: 'flex-direction:row;align-items:center;gap:6px;margin-top:16px' }, gem, ' también el gemelo (canal hermano)')),
     chk(revG, ' aprobar el guion antes de grabar la voz', 'lo lees, lo editas y recién ahí sigue'),
     chk(revC, ' aprobar las carpetas y la distribución por guion antes de renderizar', 'corriges o sumas carpetas y eliges qué carpeta pone las tomas de cada frase'),

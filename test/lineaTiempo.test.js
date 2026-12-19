@@ -121,3 +121,10 @@ test('guion: una frase repetida que sobrevive a los reintentos se quita (las pre
   assert.equal(r.quitadas.length, 1); assert.match(r.script, /¿Qué pasará\? ¿Qué pasará\?$/);
   assert.equal(P.quitarDuplicadas('Uno dos tres cuatro. Cinco seis siete ocho.').quitadas.length, 0);
 });
+
+test('modo trama: pide las conexiones y deja entrar hasta 10 hechos, incluida la familia que habló del asunto', async () => {
+  const I = require('../edl/investigarHechos'); let pedido = null;
+  const buscar = async (m, o) => { pedido = o; return { citas: [{ titulo: 'Extra' }], hechos: ['La esposa de Gerardo Morán negó todo en Teleamazonas', 'El hermano de Eli Segovia publicó una foto del concierto', 'Una amiga de la cantante respondió en Instagram', 'El manager confirmó la gira en Guayaquil', 'La madre del artista habló en radio Canela', 'El exnovio escribió un mensaje en TikTok', 'Un productor aseguró que grabaron un dueto', 'La prima comentó en Facebook sobre la pelea', 'El abogado declaró ante la prensa en Quito', 'Una vecina contó lo del hotel en Cuenca', 'El hijo mayor reaccionó con un video corto', 'Su representante dijo que habrá comunicado'].map(texto => ({ texto, fuente: 'Extra', corroborado: true })) }; };
+  const r = await I.investigarHechos([{ texto: 'Eli Segovia y Gerardo Morán aparecieron juntos.' }], { trama: true, buscar });
+  assert.equal(pedido.trama, true); assert.ok(r.nuevos.length > I.MAX_NUEVOS && r.nuevos.length <= I.MAX_TRAMA);
+});

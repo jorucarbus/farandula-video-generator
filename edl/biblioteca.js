@@ -146,13 +146,14 @@ function filtrarElecciones(frases, beats, etiquetas) {
 }
 
 // → Map beat(0-based) → { id, ss, motivo }. Sin modelo o sin nada válido: ninguna frase usa clip (nunca se inventa uno).
-async function elegirClips(beats, etiquetas, { llamar = llamarGeminiTexto, maxReintentos = 1, protagonista = null } = {}) {
+// pista: texto extra para el modelo (p. ej. lo que más comenta la gente: si un clip muestra ese momento, va en la frase que lo nombra).
+async function elegirClips(beats, etiquetas, { llamar = llamarGeminiTexto, maxReintentos = 1, protagonista = null, pista = '' } = {}) {
   const lista = Object.values(etiquetas).filter(e => (e.duracion || 0) >= USO_MAX_S);
   const avisos = []; if (!lista.length) return { elecciones: new Map(), avisos: ['la biblioteca no tiene clips etiquetados de al menos 3 s'] };
   const catalogo = lista.map(lineaDeClip).join('\n'), mensaje = JSON.stringify(beats.map((b, i) => ({ beat: i + 1, frase: b.frase })));
   let errores = [];
   for (let intento = 0; intento <= maxReintentos; intento++) {
-    let r; try { r = await llamar(PROMPT_ELEGIR(catalogo, errores, protagonista), mensaje); } catch (e) { avisos.push(`el modelo falló (${e.message})`); break; }
+    let r; try { r = await llamar(PROMPT_ELEGIR(catalogo, errores, protagonista) + (pista ? '\n\n' + pista : ''), mensaje); } catch (e) { avisos.push(`el modelo falló (${e.message})`); break; }
     const { ok, descartes } = filtrarElecciones(r && r.frases, beats, etiquetas); errores = descartes;
     const hechas = new Map(ok.filter(f => f.clip).map(f => [f.beat - 1, { id: f.clip, ss: f.ss, motivo: f.motivo, nivel: f.nivel === 'relacionada' ? 'relacionada' : 'exacta' }]));
     if (!descartes.length) return { elecciones: hechas, avisos };

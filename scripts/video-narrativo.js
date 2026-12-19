@@ -42,6 +42,9 @@ function sinNegro(ruta, ss) {
   const V = ventanasDeFrases(g.beats, palabras);
 
   // clips reales: qué clip de la biblioteca calza con cada frase (o ninguno)
+  // Lo que más comenta la gente (YouTube, guardado en lectura.json): si nombran un momento («cuando lloró en el reality») y hay un clip de eso, va en la frase que lo cuenta.
+  const pistaComentarios = () => { try { const l = JSON.parse(fs.readFileSync(path.join(path.dirname(arg('--guion', path.join(DM, 'guion-reina.json'))), 'lectura.json'), 'utf8')), c = [...(l.comentarios || []), ...(Array.isArray(l.comentariosTema) ? l.comentariosTema : [])].filter(x => x && x.texto).sort((a, b) => (b.likes || 0) - (a.likes || 0)).slice(0, 6);
+    return c.length ? 'LO QUE MÁS COMENTA LA GENTE (comentarios con más likes; no son hechos):\n' + c.map((x, i) => `${i + 1}) «${String(x.texto).slice(0, 160)}» (${x.likes || 0} likes)`).join('\n') + '\nSi un clip del catálogo muestra un momento, persona o lugar que estos comentarios nombran, úsalo en la frase del guion que habla de eso: es lo que la gente quiere ver. Nunca fuerces un clip que no corresponda a la frase.' : ''; } catch { return ''; } };
   let elecciones = new Map(), etiquetas = null, rutaDe = {}; const cfgClips = {};
   // Índice del artista al día: la primera vez que se usa un artista (o si aparecen videos nuevos en su carpeta de Drive) se etiquetan SOLO los clips sin etiqueta,
   // una vez, y queda guardado y respaldado. Lo ya etiquetado no gasta IA. --sin-indice-auto lo salta.
@@ -78,7 +81,7 @@ function sinNegro(ruta, ss) {
     const rRos = path.join(RAIZ, `${carpeta}.rostros.json`);
     if (!process.argv.includes('--sin-rostros-locales') && fs.existsSync(rRos)) { rostrosSerie = JSON.parse(fs.readFileSync(rRos, 'utf8')); const ap = require('../edl/rostrosLocales').aplicar(etiquetas, rostrosSerie); etiquetas = ap.etiquetas; console.log(`ROSTROS LOCALES: ${ap.corregidos} clips corregidos, ${ap.sinCara} sin cara detectada`); }
     { const L = require('../edl/letrasEnToma'), q = L.ordenar(carpeta, Object.keys(etiquetas)), n = Object.keys(etiquetas).length - q.length; if (n) { etiquetas = Object.fromEntries(q.map(id => [id, etiquetas[id]])); console.log(`LETRAS: ${n} clip(s) de ${carpeta} fuera por tener letras encima sin arreglo`); } }
-    const r = require('../envivo/episodio').es(carpeta) ? { elecciones: new Map(), avisos: [] } : await elegirClips(g.beats, etiquetas, { protagonista }); // las tomas del episodio son todas de la misma persona hablando: no hay nada que preguntar
+    const r = require('../envivo/episodio').es(carpeta) ? { elecciones: new Map(), avisos: [] } : await elegirClips(g.beats, etiquetas, { protagonista, pista: pistaComentarios() }); // las tomas del episodio son todas de la misma persona hablando: no hay nada que preguntar
      elecciones = r.elecciones; await hidratar([...elecciones.values()].map(c => c.id));
     console.log(`CLIPS REALES de ${carpeta}: ${Object.keys(etiquetas).length} etiquetados, ${elecciones.size} frases con clip ${r.avisos.join(' || ')}`);
     for (const [i, c] of elecciones) { const t = etiquetas[c.id]; cfgClips[c.id] = infoClip(c.id); console.log(`  [${c.nivel || 'exacta'}] frase ${i + 1} ← ${t.fecha} "${t.descripcion.slice(0, 80)}" | ${c.motivo}`); }
