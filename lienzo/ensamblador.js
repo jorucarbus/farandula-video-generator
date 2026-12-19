@@ -167,7 +167,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
   for (let k = 0; k < beats.length; k++) {
     const e = porBeat.get(k); if (!e) continue;
     const der = Boolean(e.muneco && e.muneco.lado === 'der'), slots = (e.muneco && ['mapa', 'cifra', 'lista'].includes(e.principal) ? SLOTS_COMP : (M && ['cifra', 'lista', 'mapa', 'grafico', 'cita'].includes(e.principal)) || e.principal === 'video' ? SLOTS_VIDEO : (SLOTS[e.principal] || SLOTS.muneco).map(p => espejar(p, der))); let s = 0;
-    const cyTercio = alto => { const a = alto / 1920; return Math.min(0.675 + a / 2, 0.97 - a / 2); }; // pedido de ella: las tarjetas de animación van en el tercio inferior de la PANTALLA (no de la tarjeta del video): borde de arriba ≥ 2/3 del alto, nunca sobre las caras
+    const cyTercio = alto => { const a = alto / 1920; return Math.max(0.675 + a / 2, 0.982 - a / 2); }; // pedido de ella: las tarjetas de animación van en el tercio inferior de la PANTALLA (borde de arriba ≥ 2/3) y MONTADAS sobre el borde de abajo de la tarjeta del video (0,95): lo tapan y lo cruzan, no quedan flotando adentro
     let nBaja = 0; const cyBaja = () => (e.muneco && !M ? 0.5 : ['cifra', 'lista', 'mapa', 'grafico', 'cita'].includes(e.principal) ? 0.70 : 0.78) - 0.12 * nBaja++; // piezas del último tercio de la frase: la segunda sube un poco
     for (const x of e.extras || []) {
       if (x.tipo === 'insignia' && M && !e.muneco) { // al costado de la tarjeta: 2/3 del ícono por fuera, en el último tercio; se alternan los lados
