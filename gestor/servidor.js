@@ -201,7 +201,12 @@ setInterval(tomasAutomaticas, 3600e3).unref(); setTimeout(tomasAutomaticas, 300e
 app.post('/api/importar', (req, res) => { try { ok(res, G.importarDeSelector(Array.isArray(req.body.rutas) ? req.body.rutas : [], req.body.carpeta, { mover: Boolean(req.body.mover) })); } catch (e) { mal(res, e); } });
 
 // ---------------------------------------------------------------- trabajos en segundo plano (uno a la vez: comparten GPU/CPU y la rotación de clips)
-const trabajos = []; let corriendo = false, hijoActual = null; // hijoActual: { t, h } del paso que corre (para «Parar»)
+// Dos carriles: 'ligero' (guion y carpetas: casi todo es Gemini y descargas) corre a la par del 'pesado' (voz, render, tomas, todo lo demás),
+// así tus guiones salen para aprobar aunque otro video se esté armando. Dentro de cada carril, uno a la vez.
+const trabajos = [], corriendoEn = { pesado: false, ligero: false }, hijos = new Map(); // hijos: id del trabajo → proceso del paso que corre (para «Parar»)
+const FASES_LIGERAS = new Set(['Guion', 'Carpetas']);
+const carrilDe = t => (t.fases && t.fases.length > 1 && t.fases[t.fase] && FASES_LIGERAS.has(t.fases[t.fase].titulo) ? 'ligero' : 'pesado');
+const CRONO = require('./tiempos').crear(path.join(G.DM, 'gestor', 'tiempos'));
 // Los trabajos se guardan en disco (data-motor/gestor/trabajos.json): si el gestor se cierra o se reinicia, un guion que esperaba
 // aprobación sigue ahí al volver; lo que estaba corriendo queda "interrumpido" con un botón Reanudar (lo ya hecho se reutiliza).
 const F_TRABAJOS = path.join(G.DM, 'gestor', 'trabajos.json');
@@ -229,16 +234,18 @@ function anotar(...partes) {
 // Un trabajo tiene FASES. Cada fase corre sus pasos y puede terminar en una PAUSA que espera tu aprobación ('guion', 'carpetas'): mientras espera no ocupa la cola,
 // así otro video puede avanzar. Un trabajo sin fases (índice, rerender…) es una sola fase, como siempre.
 function encolar(titulo, pasos, extra = {}) { const t = { id: trabajos.reduce((m, x) => Math.max(m, x.id), 0) + 1, titulo, estado: 'en cola', log: '', creado: new Date().toISOString(), inicio: null, fin: null, pasos, fases: [{ titulo: 'Trabajo', pasos }], fase: 0, ...extra }; trabajos.push(t); guardarTrabajos(); bombear(); return t; }
-async function bombear() {
-  if (corriendo) return; const t = trabajos.find(x => x.estado === 'en cola'); if (!t) return;
-  corriendo = true; t.estado = 'corriendo'; t.inicio = t.inicio || new Date().toISOString(); t.pausa = null; guardarTrabajos();
+function bombear() {
+  for (const c of Object.keys(corriendoEn)) { if (corriendoEn[c]) continue; const t = trabajos.find(x => x.estado === 'en cola' && carrilDe(x) === c); if (t) correrTrabajo(t, c); }
+}
+async function correrTrabajo(t, carril) {
+  corriendoEn[carril] = true; CRONO.espera(t.id, `en cola (carril ${carril})`, t.desdeEstado || t.creado); t.estado = 'corriendo'; t.inicio = t.inicio || new Date().toISOString(); t.pausa = null; guardarTrabajos();
   try {
     const f = t.fases[t.fase]; let fallo = false; t.etapa = f.titulo;
     for (const p of f.pasos) {
-      t.paso = p.titulo || p.cmd + ' ' + p.args.join(' '); t.log += `\n▶ ${t.paso}\n`;
+      t.paso = p.titulo || p.cmd + ' ' + p.args.join(' '); t.log += `\n▶ ${t.paso}\n`; CRONO.pasoEmpieza(t.id, `${f.titulo} · ${String(p.titulo || p.args.slice(0, 3).join(' ')).slice(0, 90)}`);
       if (t.parar) { t.estado = 'pausado'; t.parar = false; t.log += '\n⏸ Parado por ti.\n'; fallo = true; break; }
-      const code = await new Promise(r => { const h = spawn(p.cmd, p.args, { cwd: RAIZ, env: { ...process.env, COSTO_TRABAJO: String(t.id) }, windowsHide: true }); hijoActual = { t, h }; const a = c => { t.log = (t.log + c).slice(-12000); marcar(); }; h.stdout.on('data', a); h.stderr.on('data', a); h.on('error', e => { a(String(e)); r(1); }); h.on('close', r); });
-      hijoActual = null;
+      const code = await new Promise(r => { const h = spawn(p.cmd, p.args, { cwd: RAIZ, env: { ...process.env, COSTO_TRABAJO: String(t.id) }, windowsHide: true }); hijos.set(t.id, h); const a = c => { t.log = (t.log + c).slice(-12000); CRONO.salida(t.id, c); marcar(); }; h.stdout.on('data', a); h.stderr.on('data', a); h.on('error', e => { a(String(e)); r(1); }); h.on('close', r); });
+      hijos.delete(t.id); CRONO.cierraPaso(t.id);
       if (t.parar) { t.estado = 'pausado'; t.parar = false; t.log += '\n⏸ Parado por ti. «Reanudar» repite este paso; lo ya hecho (guion, voz…) se reutiliza.\n'; fallo = true; break; }
       if (code !== 0 && !p.opcional) { t.estado = 'falló'; t.log += `\n✖ terminó con código ${code}\n`; fallo = true; break; }
       // Un paso opcional que falla no frena el video, pero NO puede pasar callado (el link del evento de Mara Topic falló y nadie se enteró)
@@ -253,7 +260,8 @@ async function bombear() {
     if (!fallo) { t.fase++; if (f.pausa) { t.estado = 'por aprobar'; t.pausa = f.pausa; if (f.pausa === 'guion') try { previaDeTrabajo(t); } catch (e) { anotar('Voz previa:', e.message); } } else t.estado = t.fase >= t.fases.length ? 'listo' : 'en cola'; }
   } catch (e) { t.estado = 'falló'; t.paso = null; t.log += String(e); }
   if (t.estado === 'listo' || t.estado === 'falló') { t.fin = new Date().toISOString(); try { const d = path.join(G.DM, 'gestor', 'logs'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `trabajo-${t.id}.log`), t.log); } catch { /* opcional */ } }
-  corriendo = false; guardarTrabajos(); bombear();
+  t.desdeEstado = new Date().toISOString(); if (t.estado === 'por aprobar') CRONO.marca(t.id, `pausa: espera tu aprobación (${t.pausa})`); if (['listo', 'falló'].includes(t.estado)) CRONO.resumen(t.id);
+  corriendoEn[carril] = false; guardarTrabajos(); bombear();
 }
 // Índice de una carpeta: baja de Drive lo que falte (temporal), mide calidad y rostros, etiqueta (opcional), guarda miniaturas y libera el disco (salvo carpetas recurrentes).
 function pasosDeIndice(carpeta, etiquetar, opcionalTraer) {
@@ -372,11 +380,11 @@ function recuperarHuerfanos() {
 app.post('/api/reanudar', (req, res) => {
   try {
     const t = trabajos.find(x => x.id === Number(req.body.id)); if (!t || !['interrumpido', 'falló', 'pausado'].includes(t.estado)) throw new Error('ese trabajo no está parado, interrumpido ni falló');
-    t.estado = 'en cola'; t.fin = null; t.log += '\n↻ Reanudado\n'; guardarTrabajos(); bombear(); ok(res, { id: t.id });
+    t.estado = 'en cola'; t.fin = null; t.desdeEstado = new Date().toISOString(); t.log += '\n↻ Reanudado\n'; guardarTrabajos(); bombear(); ok(res, { id: t.id });
   } catch (e) { mal(res, e); }
 });
 // «Parar»: corta el paso que corre (y todo lo que lanzó: ffmpeg, python…) y deja el trabajo en 'pausado'; «Reanudar» lo repite reutilizando lo ya hecho.
-function pararPaso(t) { t.parar = true; const h = hijoActual && hijoActual.t === t ? hijoActual.h : null; if (h && h.pid) execFile('taskkill', ['/PID', String(h.pid), '/T', '/F'], { windowsHide: true }, () => {}); }
+function pararPaso(t) { t.parar = true; const h = hijos.get(t.id) || null; if (h && h.pid) execFile('taskkill', ['/PID', String(h.pid), '/T', '/F'], { windowsHide: true }, () => {}); }
 app.post('/api/parar', (req, res) => {
   try {
     const t = trabajos.find(x => x.id === Number(req.body.id)); if (!t) throw new Error('no encuentro ese trabajo');
@@ -406,14 +414,14 @@ app.post('/api/atras', (req, res) => {
     guardarTrabajos(); if (a.pausa === 'guion') try { previaDeTrabajo(t, 'volviste al guion'); } catch { /* opcional */ } ok(res, { id: t.id, pausa: a.pausa });
   } catch (e) { mal(res, e); }
 });
-app.get('/api/salud', (req, res) => ok(res, { ok: true, corriendo, trabajos: trabajos.length, pid: process.pid }));
+app.get('/api/salud', (req, res) => ok(res, { ok: true, corriendo: corriendoEn.pesado || corriendoEn.ligero, carriles: corriendoEn, trabajos: trabajos.length, pid: process.pid }));
 
 // ---------------------------------------------------------------- aprobar el guion y las carpetas antes de gastar voz y render
 const leerJ = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const dirNoticia = n => path.join(G.DM, 'noticias', n);
 const contar = t => (String(t).match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length;
 function pendiente(id, pausa) { const t = trabajos.find(x => x.id === Number(id)); if (!t || !t.fases || t.estado !== 'por aprobar' || (pausa && t.pausa !== pausa)) throw new Error(pausa ? `ese trabajo no está esperando la aprobación de ${{ guion: 'su guion', carpetas: 'sus carpetas', distribucion: 'su distribución por guion', compilado: 'el guion del compilado' }[pausa] || pausa}` : 'ese trabajo no está esperando aprobación'); return t; }
-const seguir = t => { t.estado = 'en cola'; t.pausa = null; guardarTrabajos(); bombear(); };
+const seguir = t => { if (t.pausa) CRONO.espera(t.id, `por tu aprobación (${t.pausa})`, t.desdeEstado); t.desdeEstado = new Date().toISOString(); t.estado = 'en cola'; t.pausa = null; guardarTrabajos(); bombear(); };
 const DG = require('../edl/dirigirGuion');
 // Voz de cada video: la elige la dueña al aprobar (gratis = voz local, eleven = ElevenLabs). Sin elegir, la regla de siempre (vozLocal.toca).
 const vozDe = g => g.voz || (require('../vozLocal').toca(g, g.canal) ? 'gratis' : 'eleven');
