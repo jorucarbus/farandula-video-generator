@@ -9,7 +9,7 @@
 // si no hay ninguna aprobada para un tipo, el motor dibuja la pieza de siempre.
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const RAIZ = path.join(__dirname, '..'), DIR = path.join(RAIZ, 'plantillas');
-const CACHE = path.join(RAIZ, 'data-motor', 'cache', 'plantillas'), ESTADO = path.join(RAIZ, 'data-motor', 'plantillas-estado.json');
+const CACHE = path.join(RAIZ, 'data-motor', 'cache', 'plantillas'), ESTADO = process.env.PLANTILLAS_ESTADO || path.join(RAIZ, 'data-motor', 'plantillas-estado.json'); // las pruebas usan uno vacío
 const ESTILO = require('../estilos/capitol');
 
 function catalogo() {

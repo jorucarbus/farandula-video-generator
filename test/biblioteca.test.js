@@ -1,3 +1,4 @@
+process.env.PLANTILLAS_ESTADO = process.env.PLANTILLAS_ESTADO || require('path').join(require('os').tmpdir(), 'plantillas-estado-pruebas-vacio.json'); // no depender de las plantillas que ella aprobó
 // Biblioteca de clips reales: etiquetado con caché, elección por frase (sin inventar), geometría del rostro y regla de 3 s.
 const test = require('node:test');
 const assert = require('node:assert/strict');

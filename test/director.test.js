@@ -1,3 +1,4 @@
+process.env.PLANTILLAS_ESTADO = process.env.PLANTILLAS_ESTADO || require('path').join(require('os').tmpdir(), 'plantillas-estado-pruebas-vacio.json'); // no depender de las plantillas que ella aprobó
 // Director de escena (validador, reglas, modelo con respaldo) y ensamblador (tiempos por palabra, diseños, muñeco continuo).
 const test = require('node:test');
 const assert = require('node:assert/strict');
