@@ -55,7 +55,7 @@ async function obtenerCarpetasFamosos() {
     supportsAllDrives: true,
   });
   const mapa = {};
-  for (const f of res.data.files) mapa[f.name] = f.id;
+  for (const f of res.data.files) { const n = String(f.name).replace(/\s+/g, " ").trim(); if (!(n in mapa)) mapa[n] = f.id; } // «Josselyn_Jimenez_Sabrosura » tenía un espacio al final: se ignoran los espacios sobrantes
   return mapa;
 }
 
