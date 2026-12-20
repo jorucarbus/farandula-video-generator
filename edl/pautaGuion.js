@@ -40,7 +40,7 @@ NOMBRES: el programa, evento o grupo se llama EXACTAMENTE como en la crónica; n
 FORMATO: fechas y cifras con dígitos (26 de noviembre, 12 de diciembre, 0,99 dólares), no en letras.`;
 
 // corto = canal de ~30 s: no caben todos los datos, así que se pide elegir los más fuertes (y solo afirmar esos).
-function bloqueMaterial(cronica, hechos, nota = '', { corto = false } = {}) {
+function bloqueMaterial(cronica, hechos, nota = '', { corto = false, esquema = null } = {}) {
   const titulo = corto ? 'DATOS DISPONIBLES (el guion es MUY corto: elige los 4 o 5 más fuertes y llamativos; no hace falta usarlos todos; son lo único que puedes afirmar)' : 'DATOS OBLIGATORIOS (TODOS deben aparecer en el guion; son lo único que puedes afirmar)';
   const linea = (h, i) => `${i + 1}. ${h.texto}${h.confirmado === false ? ' [NO CONFIRMADO: cuéntalo como versión, no como hecho]' : ''}`;
   const base = hechos.map((h, i) => ({ h, i })).filter(x => !x.h.contexto && !x.h.comentario), ctx = hechos.map((h, i) => ({ h, i })).filter(x => x.h.contexto);
@@ -60,9 +60,9 @@ Preséntalas como comentario («hay quien dice…», «muchos piensan…», «¿
 === FIN DEL COMENTARIO ===` : '';
   return `${cronica}
 
-=== ${titulo} ===
+${esquema && !corto ? require('./esquemaGuion').bloque(esquema, hechos) + '\nTODAS las ideas del esquema deben estar; son lo único que puedes afirmar.' : `=== ${titulo} ===
 ${base.map(x => linea(x.h, x.i)).join('\n')}
-=== FIN DE LOS DATOS ===${comentario}${opcional}
+=== FIN DE LOS DATOS ===`}${comentario}${opcional}
 
 === PAUTA DE TONO ===
 ${PICANTE}
@@ -76,7 +76,13 @@ ${nota}` : ''}`;
 function cobertura(script, hechos) {
   const enGuion = new Set(clave(script)), faltan = [];
   hechos = hechos.filter(h => !h.contexto && !h.comentario); // el contexto de internet es opcional: no cuenta como dato faltante
-  hechos.forEach((h, i) => { const k = clave(h.texto); if (k.length && k.filter(w => enGuion.has(w)).length / k.length < 0.6) faltan.push({ n: i + 1, texto: h.texto }); });
+  const falta = h => { const k = clave(h.texto); return k.length && k.filter(w => enGuion.has(w)).length / k.length < 0.6; };
+  if (hechos.some(h => h.grupo)) { // con esquema: cuenta por IDEA (grupo de datos que dicen lo mismo): basta que uno de sus datos esté
+    const grupos = new Map(); hechos.forEach((h, i) => { const g = h.grupo || 'd' + i; if (!grupos.has(g)) grupos.set(g, []); grupos.get(g).push({ h, i }); });
+    for (const xs of grupos.values()) if (xs.every(x => falta(x.h))) faltan.push({ n: xs[0].i + 1, texto: xs.map(x => x.h.texto).join(' / ') });
+    return { total: grupos.size, faltan, pct: grupos.size ? (grupos.size - faltan.length) / grupos.size : 1 };
+  }
+  hechos.forEach((h, i) => { if (falta(h)) faltan.push({ n: i + 1, texto: h.texto }); });
   return { total: hechos.length, faltan, pct: hechos.length ? (hechos.length - faltan.length) / hechos.length : 1 };
 }
 

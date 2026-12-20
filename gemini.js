@@ -58,6 +58,7 @@ const TAREAS = {
   materiales:    { nombre: 'materiales',    cadena: CADENAS.mecanico },
   // Entidades con logo que nombra un guion (edl/logos.js): copiar nombres del texto, tarea pautada.
   logos:         { nombre: 'logos',         cadena: CADENAS.mecanico },
+  esquema:       { nombre: 'esquema del guion', cadena: CADENAS.creativo }, // elegir el gancho pide criterio: el barato ponía la reacción antes que la noticia
   tecnica:       { nombre: 'técnica',       cadena: CADENAS.mecanico },
   // Planificador de recetas de la EDL: elige de un enum cerrado, tarea pautada y mecánica.
   planEdl:       { nombre: 'planEdl',       cadena: CADENAS.mecanico },

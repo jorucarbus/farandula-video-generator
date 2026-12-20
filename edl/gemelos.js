@@ -23,11 +23,12 @@ function esqueleto(script, hechos = []) {
 }
 
 // Indicaciones para el segundo guion, sacadas del esqueleto del primero.
-function nota(evitar, hechos = []) {
+function nota(evitar, hechos = [], { mismaApertura = false } = {}) {
   if (!evitar) return '';
   const e = esqueleto(evitar, hechos), n = i => i + 1, l = [];
   l.push('=== VIDEO GEMELO: TU GUION NO PUEDE PARECERSE EN NADA AL DEL OTRO CANAL (solo la cita textual es la misma) ===');
-  if (e.abre >= 0) { const tarde = e.orden.slice(-2).filter(d => !(hechos[d] || {}).comentario), libres = hechos.map((h, i) => i).filter(i => !e.orden.includes(i) && !hechos[i].comentario && !hechos[i].contexto);
+  if (mismaApertura) l.push('- Los dos abren con la noticia principal (la idea 1 del esquema: es lo más viral y nuevo), pero tú la cuentas con OTRAS palabras, entrando por otro detalle de esa misma idea; el resto, en otro orden.');
+  else if (e.abre >= 0) { const tarde = e.orden.slice(-2).filter(d => !(hechos[d] || {}).comentario), libres = hechos.map((h, i) => i).filter(i => !e.orden.includes(i) && !hechos[i].comentario && !hechos[i].contexto);
     l.push(`- El otro abre con el dato ${n(e.abre)}. PROHIBIDO abrir con ese dato ni con esa idea. Abre con ${libres.length ? `un dato que él no usa (${libres.slice(0, 3).map(n).join(', ')})` : tarde.length ? `el dato ${n(tarde[0])}, que él deja para el final` : 'otro dato'}.`); }
   if (e.orden.length >= 3) l.push(`- El otro cuenta los datos en este orden: ${e.orden.map(n).join(' → ')}. Usa un orden claramente distinto.`);
   if (e.pregunta >= 0) l.push('- El otro le hace una pregunta al público. Tú NO hagas pregunta al público: usa una afirmación fuerte o una revelación.');
@@ -39,9 +40,9 @@ function nota(evitar, hechos = []) {
 }
 
 // ¿Igual se parece? Devuelve las razones (vacío = no se parece).
-function parecido(a, b, hechos = []) {
+function parecido(a, b, hechos = [], { mismaApertura = false } = {}) {
   const x = esqueleto(a, hechos), y = esqueleto(b, hechos), r = [];
-  if (x.abre >= 0 && x.abre === y.abre) r.push(`abre con el mismo dato (${x.abre + 1})`);
+  if (!mismaApertura && x.abre >= 0 && x.abre === y.abre) r.push(`abre con el mismo dato (${x.abre + 1})`);
   const comunes = x.orden.filter(d => y.orden.includes(d));
   if (comunes.length >= 3) { let iguales = 0, pares = 0; for (let i = 0; i < comunes.length; i++) for (let j = i + 1; j < comunes.length; j++) { pares++; if ((y.orden.indexOf(comunes[i]) < y.orden.indexOf(comunes[j]))) iguales++; } if (iguales / pares >= 0.8) r.push(`cuenta los datos en el mismo orden (${comunes.map(d => d + 1).join(' → ')})`); }
   if (x.pregunta >= 0 && y.pregunta >= 0) r.push('los dos le hacen una pregunta al público');
