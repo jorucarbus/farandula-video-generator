@@ -213,7 +213,8 @@ app.post('/api/importar', (req, res) => { try { ok(res, G.importarDeSelector(Arr
 // así tus guiones salen para aprobar aunque otro video se esté armando. Dentro de cada carril, uno a la vez.
 const trabajos = [], corriendoEn = { pesado: false, ligero: false }, hijos = new Map(); // hijos: id del trabajo → proceso del paso que corre (para «Parar»)
 const FASES_LIGERAS = new Set(['Guion', 'Carpetas']);
-const carrilDe = t => (t.fases && t.fases.length > 1 && t.fases[t.fase] && FASES_LIGERAS.has(t.fases[t.fase].titulo) ? 'ligero' : 'pesado');
+// una fase sin pasos (Distribución: solo espera tu aprobación) no hace trabajo: va por el carril ligero para no hacer fila detrás de un render
+const carrilDe = t => { const f = t.fases && t.fases.length > 1 && t.fases[t.fase]; return f && (FASES_LIGERAS.has(f.titulo) || !(f.pasos || []).length) ? 'ligero' : 'pesado'; };
 const CRONO = require('./tiempos').crear(path.join(G.DM, 'gestor', 'tiempos'));
 // Los trabajos se guardan en disco (data-motor/gestor/trabajos.json): si el gestor se cierra o se reinicia, un guion que esperaba
 // aprobación sigue ahí al volver; lo que estaba corriendo queda "interrumpido" con un botón Reanudar (lo ya hecho se reutiliza).
