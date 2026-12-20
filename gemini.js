@@ -56,6 +56,8 @@ const TAREAS = {
   // Reescribir el guion con lo que pide la dueña (edl/dirigirGuion.js).
   dirigirGuion:  { nombre: 'dirigir guion', cadena: CADENAS.creativo },
   materiales:    { nombre: 'materiales',    cadena: CADENAS.mecanico },
+  // Entidades con logo que nombra un guion (edl/logos.js): copiar nombres del texto, tarea pautada.
+  logos:         { nombre: 'logos',         cadena: CADENAS.mecanico },
   tecnica:       { nombre: 'técnica',       cadena: CADENAS.mecanico },
   // Planificador de recetas de la EDL: elige de un enum cerrado, tarea pautada y mecánica.
   planEdl:       { nombre: 'planEdl',       cadena: CADENAS.mecanico },

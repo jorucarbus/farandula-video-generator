@@ -132,7 +132,7 @@ function validarEscena(e, beats, hechos, clips = null) {
   }
   if (e.principal === 'escenario') {
     const s = e.escenario || {};
-    if (!ESCENARIOS.includes(s.tipo)) err(`escenario "${s.tipo}" no válido`); literal(s.texto, 'letrero'); ancla(s.ancla, 'escenario');
+    err('los dibujos de escenario (casita, cartel) ya no se usan'); if (!ESCENARIOS.includes(s.tipo)) err(`escenario "${s.tipo}" no válido`); literal(s.texto, 'letrero'); ancla(s.ancla, 'escenario');
   }
   if (e.principal === 'clip') { // video real: solo el candidato elegido por la búsqueda, nunca uno inventado
     const cand = clips && clips.get(n - 1), c = e.clip || {};
@@ -224,7 +224,7 @@ function escenaPorReglas(b, i, hechos, previa, clips = null, sinMuneco = false) 
   if (e.principal === 'clip' && !e.muneco) e.muneco = muneco(); // tras los 3 s del clip, el muñeco actúa lo narrado
   const citaTxt = sinMuneco && !e.principal ? (frase.match(/[«“"]([^»”"]{18,200})[»”"]/) || [])[1] : null; // lo entrecomillado de la frase, tal cual
   if (citaTxt && tokens(citaTxt).length >= 4 && tokens(citaTxt).length <= 22) { e.principal = 'cita'; e.cita = { texto: citaTxt.trim(), ancla: tokens(citaTxt)[0] }; }
-  if (!e.principal && escen) { e.principal = 'escenario'; e.escenario = { tipo: 'casa', texto: escen[0], ancla: tokens(escen[0])[0] }; e.muneco = { traje: 'bastonera', pose: 'senalar', emocion: 'normal', ancla_pose: tokens(escen[0])[0] }; }
+  // (antes: casita con letrero si la frase nombraba un lugar con nombre propio; ella los descartó: ahora lo nombrado seguido sale con su LOGO, edl/logos.js)
   if (!e.principal) { e.principal = 'muneco'; e.muneco = muneco(); }
   if (sinMuneco) quitarMuneco(e); // modo sin muñeco: lo que iba al muñeco pasa a tomas reales de video
   // extras: fecha, y el primer ícono que calce con una palabra de la frase (sin repetir lo que ya hace el principal)
@@ -269,13 +269,13 @@ function extrasNuevos() {
 
 const PROMPT = (errores) => `Eres director de escena de un video corto de farándula, estilo "noticia contada". Para CADA frase del guion decide qué se ve.
 Catálogo cerrado:
-- principal: "muneco" (la protagonista ACTÚA lo que se cuenta; NO habla) | "mapa" (ciudad de Ecuador de esta lista: ${Object.keys(LUGARES).join(', ')}, o un PAÍS de esta lista: ${Object.keys(PAISES).join(', ')}; usa {"lugar":...} o {"pais":...}) | "cifra" (un número que la frase dice) | "lista" (2-4 elementos que la frase enumera) | "grafico" (barras que crecen: 2 a 5 cifras que la frase dice, cada una con su etiqueta y su ancla: {"grafico":{"titulo"?:"...","items":[{"etiqueta":"años","valor":6,"ancla":"seis"}]}}) | "escenario" (casa/escenario/cartel con un letrero) | "clip" (VIDEO REAL de la protagonista: SOLO si la frase trae "clipCandidato"; copia su id y ss tal cual; "marca" opcional {"tipo":"circulo","ancla":palabra} encierra su rostro con un círculo rojo dibujado a mano; el clip dura 3 s y DESPUÉS entra el muñeco: puedes dar "muneco" en esa misma frase) .
+- principal: "muneco" (la protagonista ACTÚA lo que se cuenta; NO habla) | "mapa" (ciudad de Ecuador de esta lista: ${Object.keys(LUGARES).join(', ')}, o un PAÍS de esta lista: ${Object.keys(PAISES).join(', ')}; usa {"lugar":...} o {"pais":...}) | "cifra" (un número que la frase dice) | "lista" (2-4 elementos que la frase enumera) | "grafico" (barras que crecen: 2 a 5 cifras que la frase dice, cada una con su etiqueta y su ancla: {"grafico":{"titulo"?:"...","items":[{"etiqueta":"años","valor":6,"ancla":"seis"}]}}) | "clip" (VIDEO REAL de la protagonista: SOLO si la frase trae "clipCandidato"; copia su id y ss tal cual; "marca" opcional {"tipo":"circulo","ancla":palabra} encierra su rostro con un círculo rojo dibujado a mano; el clip dura 3 s y DESPUÉS entra el muñeco: puedes dar "muneco" en esa misma frase) .
 - "muneco": {traje: ${TRAJES.join('|')}, pose: ${POSES.join('|')} (celebrar/senalar solo con traje bastonera), emocion: ${EMOCIONES.join('|')}, accesorio?: "corona", pegatina?: {id: ${PEGATINAS.join('|')}, ancla}, gesto?: {id: ${GESTOS.join('|')}, ancla} (reacción de las manos: mejillas=sorpresa, pecho=ternura/agradecimiento, boca=chisme o rumor, aplauso=premio, cintura=reto/competencia, encoger=duda, saludo), ancla_pose?, ancla_emocion?, ancla_accesorio?}. Solo con principal muneco o escenario.
 - extras (máx. ${MAX_EXTRAS}): {tipo:"insignia", icono: uno de [${disponibles().join(', ')}], etiqueta, ancla, color?: negro|rojo|verde} o {tipo:"sello", ancla} (solo si la frase usa un hecho no confirmado)${extrasNuevos()}.
 Reglas:
 - Toda frase lleva al menos una pieza. Todo texto en pantalla (etiqueta, letrero, elementos de lista, sufijo) COPIA palabras exactas de la frase; nunca añadas nada que la frase no diga.
 - Cada "ancla" es UNA palabra de la frase: en ella aparece esa pieza.
-- GRAFICA CUANDO QUEDE BONITO: si la frase nombra un lugar o país, un número, una enumeración o un letrero, prefiere mapa/cifra/lista/escenario sobre un video genérico (la pieza de datos se dibuja sobre la tarjeta del video, que sigue de fondo). El video solo queda como principal cuando nada de eso aplica o cuando hay un clipCandidato que ilustra exacto.
+- GRAFICA CUANDO QUEDE BONITO: si la frase nombra un lugar o país, un número o una enumeración, prefiere mapa/cifra/lista sobre un video genérico (la pieza de datos se dibuja sobre la tarjeta del video, que sigue de fondo). El video solo queda como principal cuando nada de eso aplica o cuando hay un clipCandidato que ilustra exacto.
 - Los elementos de una lista son las cosas nombradas (nombres propios, títulos, cifras), no palabras sueltas como "primera" o "segunda"; si no hay al menos 2 así, usa otro principal.
 - Si la frase trae clipCandidato, úsalo como principal "clip" (con el muñeco actuando después); solo descártalo si la frase pide un mapa, una cifra o una lista.
 - Varía: no repitas el mismo principal más de 2 frases seguidas; la protagonista actúa el hito (ganar, coronarse) con pose celebrar y emoción feliz; nadie habla.
@@ -285,18 +285,17 @@ Formas EXACTAS (una por tipo de principal; usa estas claves tal cual):
 {"beat":2,"principal":"mapa","mapa":{"pais":"Puerto Rico","ancla":"Puerto"},"extras":[]}
 {"beat":3,"principal":"cifra","cifra":{"valor":12,"sufijo":"aspirantes","ancla":"doce"},"extras":[]}
 {"beat":4,"principal":"lista","lista":{"titulo":"Títulos","items":[{"texto":"Chonera Bonita 2023","ancla":"Chonera"},{"texto":"Miss Turismo Manabí 2024","ancla":"Miss"}]},"extras":[]}
-{"beat":5,"principal":"escenario","escenario":{"tipo":"casa","texto":"Unidad Educativa Amazonas","ancla":"Unidad"},"muneco":{"traje":"bastonera","pose":"senalar","emocion":"normal","ancla_pose":"Unidad"},"extras":[]}
 {"beat":6,"principal":"clip","clip":{"id":"<id del clipCandidato>","ss":2,"marca":{"tipo":"circulo","ancla":"corona"}},"extras":[]}
 Responde SOLO JSON: {"escenas":[ ... una por frase ... ]}${errores.length ? `\nTu respuesta anterior tuvo estos problemas, corrígelos:\n- ${errores.join('\n- ')}` : ''}`;
 
 const PROMPT_SIN_MUNECO = (errores) => `Eres director de escena de un video corto de farándula, estilo "noticia contada", SIN personajes ni ilustraciones: la pantalla la llevan tomas de video REAL y piezas de datos. Para CADA frase del guion decide qué se ve.
 Catálogo cerrado:
-- principal: "clip" (VIDEO REAL de la protagonista: SOLO si la frase trae "clipCandidato"; copia su id y ss tal cual; "marca" opcional {"tipo":"circulo","ancla":palabra} encierra su rostro con un círculo rojo dibujado a mano; dura 3 s) | "mapa" (ciudad de Ecuador de esta lista: ${Object.keys(LUGARES).join(', ')}, o un PAÍS de esta lista: ${Object.keys(PAISES).join(', ')}; usa {"lugar":...} o {"pais":...}) | "cifra" (un número que la frase dice) | "lista" (2-4 elementos que la frase enumera) | "escenario" (casa/escenario/cartel con un letrero) | "grafico" (barras que crecen: 2 a 5 cifras que la frase dice, cada una con su etiqueta y su ancla: {"grafico":{"titulo"?:"...","items":[{"etiqueta":"años","valor":6,"ancla":"seis"}]}}) | "cita" (la frase CITA textualmente lo que alguien dijo o escribió: copia esas palabras exactas, de 4 a 22; {"cita":{"texto":"...","autor":"quien lo dijo, solo si la frase lo nombra","ancla":"primera palabra de la cita"}}) | "video" (montaje de tomas reales de fondo, sin dato: úsalo cuando no haya mapa, cifra, lista, escenario ni clipCandidato; el sistema escoge las tomas).
+- principal: "clip" (VIDEO REAL de la protagonista: SOLO si la frase trae "clipCandidato"; copia su id y ss tal cual; "marca" opcional {"tipo":"circulo","ancla":palabra} encierra su rostro con un círculo rojo dibujado a mano; dura 3 s) | "mapa" (ciudad de Ecuador de esta lista: ${Object.keys(LUGARES).join(', ')}, o un PAÍS de esta lista: ${Object.keys(PAISES).join(', ')}; usa {"lugar":...} o {"pais":...}) | "cifra" (un número que la frase dice) | "lista" (2-4 elementos que la frase enumera) | "grafico" (barras que crecen: 2 a 5 cifras que la frase dice, cada una con su etiqueta y su ancla: {"grafico":{"titulo"?:"...","items":[{"etiqueta":"años","valor":6,"ancla":"seis"}]}}) | "cita" (la frase CITA textualmente lo que alguien dijo o escribió: copia esas palabras exactas, de 4 a 22; {"cita":{"texto":"...","autor":"quien lo dijo, solo si la frase lo nombra","ancla":"primera palabra de la cita"}}) | "video" (montaje de tomas reales de fondo, sin dato: úsalo cuando no haya mapa, cifra, lista, escenario ni clipCandidato; el sistema escoge las tomas).
 - extras (máx. ${MAX_EXTRAS}): {tipo:"insignia", icono: uno de [${disponibles().join(', ')}], etiqueta, ancla, color?: negro|rojo|verde} o {tipo:"sello", ancla} (solo si la frase usa un hecho no confirmado)${extrasNuevos()}.
 Reglas:
 - Toda frase lleva al menos una pieza. Todo texto en pantalla (etiqueta, letrero, elementos de lista, sufijo) COPIA palabras exactas de la frase; nunca añadas nada que la frase no diga.
 - Cada "ancla" es UNA palabra de la frase: en ella aparece esa pieza.
-- GRAFICA CUANDO QUEDE BONITO: si la frase nombra un lugar o país, un número, una enumeración o un letrero, prefiere mapa/cifra/lista/escenario sobre un video genérico (la pieza de datos se dibuja sobre la tarjeta del video, que sigue de fondo). El video solo queda como principal cuando nada de eso aplica o cuando hay un clipCandidato que ilustra exacto.
+- GRAFICA CUANDO QUEDE BONITO: si la frase nombra un lugar o país, un número o una enumeración, prefiere mapa/cifra/lista sobre un video genérico (la pieza de datos se dibuja sobre la tarjeta del video, que sigue de fondo). El video solo queda como principal cuando nada de eso aplica o cuando hay un clipCandidato que ilustra exacto.
 - Los elementos de una lista son las cosas nombradas (nombres propios, títulos, cifras), no palabras sueltas como "primera" o "segunda"; si no hay al menos 2 así, usa otro principal.
 - Si la frase trae clipCandidato, úsalo como principal "clip"; solo descártalo si la frase pide un mapa, una cifra o una lista.
 - Si la frase cita lo que alguien dijo o escribió (entre comillas o con "dijo", "escribió", "respondió"), usa "cita": remarca esas palabras en una tarjeta. Si la frase da 2 a 5 cifras comparables, usa "grafico". Cada pieza de datos se dibuja en una tarjeta blanca abajo del video: aprovéchalas, el video sin dato es lo último.
@@ -307,7 +306,6 @@ Formas EXACTAS:
 {"beat":2,"principal":"mapa","mapa":{"pais":"Puerto Rico","ancla":"Puerto"},"extras":[]}
 {"beat":3,"principal":"cifra","cifra":{"valor":12,"sufijo":"aspirantes","ancla":"doce"},"extras":[]}
 {"beat":4,"principal":"lista","lista":{"titulo":"Títulos","items":[{"texto":"Chonera Bonita 2023","ancla":"Chonera"},{"texto":"Miss Turismo Manabí 2024","ancla":"Miss"}]},"extras":[]}
-{"beat":5,"principal":"escenario","escenario":{"tipo":"casa","texto":"Unidad Educativa Amazonas","ancla":"Unidad"},"extras":[]}
 {"beat":7,"principal":"grafico","grafico":{"titulo":"Su trayectoria","items":[{"etiqueta":"años","valor":6,"ancla":"seis"},{"etiqueta":"títulos","valor":3,"ancla":"tres"}]},"extras":[]}
 {"beat":8,"principal":"cita","cita":{"texto":"no voy a permitir que me falten el respeto","autor":"Mara","ancla":"no"},"extras":[]}
 {"beat":6,"principal":"clip","clip":{"id":"<id del clipCandidato>","ss":2,"marca":{"tipo":"circulo","ancla":"corona"}},"extras":[]}

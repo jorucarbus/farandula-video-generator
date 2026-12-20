@@ -178,26 +178,34 @@ app.post('/api/referencias', (req, res) => {
 app.post('/api/tomas-de-paso', (req, res) => { try { ok(res, pedirTomas(req.body.persona)); } catch (e) { mal(res, e); } });
 // Automático: personas de los TikToks vigilados de las últimas 24 h sin carpeta o con menos de 5 clips. Cada persona como mucho
 // una vez por semana (registro data-motor/fuentes-personas.json) y 2 por día en total.
-function tomasAutomaticas() {
-  try {
-    const T = require('../edl/tomasDePaso'), CO = require('../edl/clipsDeOtros'), reg = T.leerReg(), hoy = new Date().toISOString().slice(0, 10), dirTT = path.join(G.DM, 'tiktok');
-    const hechasHoy = Object.values(reg).filter(x => x.intentoAuto === hoy).length; if (hechasHoy >= 2) return;
-    const personas = new Map();
-    for (const d of fs.readdirSync(dirTT, { withFileTypes: true }).filter(x => x.isDirectory())) { const a = leerJ(path.join(dirTT, d.name, 'analisis.json')); if (!a || Date.now() - Date.parse(a.creado || 0) > 864e5 || (a.puntaje || 0) < 7) continue; for (const p of a.personas || []) personas.set(T.norm(p), p); }
-    // Solo personas con cara conocida (aprobada o de Instagram): sin ella no se confirma nada y el trabajo falla. Una vez por cuenta de
-    // Instagram: el análisis escribe el mismo nombre de varias formas («Cintia Cosio» / «Cintia Cossio»).
-    const IGP = leerJ(path.join(G.DM, 'instagram-personas.json')) || {}, P = require('../edl/personas'), cuentas = new Set();
-    for (const [k, p] of personas) {
-      const ig = IGP[k] || {}, cara = P.fotoAprobada(p) || (ig.foto && fs.existsSync(ig.foto)); if (!cara) continue;
-      if (ig.usuario) { if (cuentas.has(ig.usuario)) continue; cuentas.add(ig.usuario); }
-      const x = reg[k] || {}; if (x.intentoAuto && Date.now() - Date.parse(x.intentoAuto) < 7 * 864e5) continue;
-      const c = CO.buscarCarpeta(p, G.carpetasBiblioteca()), n = c ? G.clipsDeBiblioteca(c).length : 0; if (n >= 5) continue;
-      T.anotar(p, y => { y.intentoAuto = hoy; }); try { const r = pedirTomas(p, { auto: true }); anotar(`Tomas de paso automáticas: ${p} (${c ? n + ' clips' : 'sin carpeta'}) → #${r.id}`); } catch (e) { anotar('Tomas automáticas: ' + e.message); }
-      if (Object.values(T.leerReg()).filter(y => y.intentoAuto === hoy).length >= 2) return;
-    }
-  } catch (e) { anotar('Tomas automáticas: ' + e.message); }
+// PROTOCOLO DE CARPETAS (edl/protocoloCarpetas.js): mínimo 30 tomas buenas por persona, meta 60. Cuando el carril pesado está libre y no hay
+// nada en cola, se manda UNA vuelta de tomas de paso de la persona que más falta hace (la más nombrada bajo 30 primero). Cada 10 min.
+// También entran las personas de los TikToks vigilados de las últimas 24 h (antes eran las «tomas automáticas»).
+function estadoProtocolo() {
+  const PC = require('../edl/protocoloCarpetas'), T = require('../edl/tomasDePaso'), CO = require('../edl/clipsDeOtros'), dirTT = path.join(G.DM, 'tiktok'), extras = [];
+  try { for (const d of fs.readdirSync(dirTT, { withFileTypes: true }).filter(x => x.isDirectory())) { const a = leerJ(path.join(dirTT, d.name, 'analisis.json')); if (!a || Date.now() - Date.parse(a.creado || 0) > 864e5 || (a.puntaje || 0) < 7) continue; extras.push(...(a.personas || [])); } } catch { /* sin vigía */ }
+  const carpetas = G.carpetasBiblioteca();
+  return PC.estado({ dirNoticias: path.join(G.DM, 'noticias'), reg: T.leerReg(), carpetaDe: n => CO.buscarCarpeta(n, carpetas), clipsDe: c => G.clipsDeBiblioteca(c), extras }).map(p => (extras.some(e => T.norm(e) === T.norm(p.nombre)) && !p.menciones ? { ...p, menciones: 1 } : p));
 }
-setInterval(tomasAutomaticas, 3600e3).unref(); setTimeout(tomasAutomaticas, 300e3).unref();
+function protocoloCarpetas() {
+  try {
+    if (process.env.PROTOCOLO_CARPETAS === '0' || trabajos.some(t => t.estado === 'en cola' || (t.estado === 'corriendo' && carrilDe(t) === 'pesado'))) return;
+    const PC = require('../edl/protocoloCarpetas'), T = require('../edl/tomasDePaso'), P = require('../edl/personas'), IGP = leerJ(path.join(G.DM, 'instagram-personas.json')) || {};
+    const lista = estadoProtocolo();
+    for (let i = 0; i < 8; i++) {
+      const p = PC.siguiente(lista); if (!p) return; p.espera = true; // no se repite en esta pasada
+      T.anotar(p.nombre, y => { y.nombre = y.nombre || p.nombre; y.protocolo = { ...(y.protocolo || {}), ultima: new Date().toISOString() }; }); // aunque falle, espera 6 h
+      const ig = IGP[T.norm(p.nombre)] || {}, cara = P.fotoAprobada(p.nombre, p.carpeta) || (ig.foto && fs.existsSync(ig.foto));
+      if (!cara) { T.anotar(p.nombre, y => { y.protocolo = { ...(y.protocolo || {}), sinCara: new Date().toISOString().slice(0, 10) }; }); continue; } // sin su cara no se confirma nada
+      const r = pedirTomas(p.nombre, { auto: true }); anotar(`Protocolo de carpetas: ${p.nombre} (${p.buenas} buenas de ${PC.MINIMO}/${PC.META}, ${p.menciones} menciones) → #${r.id}`); return;
+    }
+  } catch (e) { anotar('Protocolo de carpetas: ' + e.message); }
+}
+setInterval(protocoloCarpetas, 600e3).unref(); setTimeout(protocoloCarpetas, 300e3).unref();
+// Resumen diario por Telegram (8 a. m.): quién sigue bajo 30 y a quién le faltan cuentas
+let resumenProtocoloDia = null;
+setInterval(() => { try { const d = new Date(), hoy = d.toISOString().slice(0, 10); if (d.getHours() !== 8 || resumenProtocoloDia === hoy || !botTG) return; resumenProtocoloDia = hoy; botTG.enviar('sendMessage', { text: require('../edl/protocoloCarpetas').resumen(estadoProtocolo()) }).catch(() => {}); } catch (e) { anotar('Resumen de carpetas: ' + e.message); } }, 300e3).unref();
+app.get('/api/protocolo', (req, res) => { try { const PC = require('../edl/protocoloCarpetas'), l = estadoProtocolo(); ok(res, { minimo: PC.MINIMO, meta: PC.META, resumen: PC.resumen(l), personas: l.filter(p => p.menciones || p.aMano).sort((a, b) => b.menciones - a.menciones || a.buenas - b.buenas) }); } catch (e) { mal(res, e); } });
 app.post('/api/importar', (req, res) => { try { ok(res, G.importarDeSelector(Array.isArray(req.body.rutas) ? req.body.rutas : [], req.body.carpeta, { mover: Boolean(req.body.mover) })); } catch (e) { mal(res, e); } });
 
 // ---------------------------------------------------------------- trabajos en segundo plano (uno a la vez: comparten GPU/CPU y la rotación de clips)

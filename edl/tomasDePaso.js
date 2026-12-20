@@ -40,7 +40,7 @@ async function deYouTube(nombre, reg) {
 const secDe = (usuario, reg = {}) => { if (reg.tiktokSec) return reg.tiktokSec; try { return JSON.parse(fs.readFileSync(path.join(path.dirname(COOKIES_TT), 'tiktok_secuid.json'), 'utf8'))[String(usuario).toLowerCase()] || null; } catch { return null; } };
 async function deTikTok(usuario, reg = {}) {
   const sec = usuario && secDe(usuario, reg); if (!sec) return [];
-  return (await listar('tiktokuser:' + sec, { cookies: COOKIES_TT, fin: 8 }).catch(() => [])).map(e => ({ fuente: 'tiktok', id: String(e.id), url: e.url || `https://www.tiktok.com/@${usuario}/video/${e.id}`, titulo: e.title || e.description || '', canal: '@' + usuario }));
+  return (await listar('tiktokuser:' + sec, { cookies: COOKIES_TT, fin: 15 }).catch(() => [])).map(e => ({ fuente: 'tiktok', id: String(e.id), url: e.url || `https://www.tiktok.com/@${usuario}/video/${e.id}`, titulo: e.title || e.description || '', canal: '@' + usuario }));
 }
 
 const PROMPT_ELEGIR = `Busco videos donde una persona aparezca EN CÁMARA un buen rato (entrevista, podcast, vlog suyo, programa donde sale), para sacar tomas de ella.
@@ -83,7 +83,7 @@ Para cada cuadro di si sirve como toma de paso de {{NOMBRE}}:
     "encima" = el texto tapa o toca su cara, cruza el centro, o es texto a pantalla completa.
 - "limpia": true si NO hay marcos, pantalla dividida, collage ni pantalla de celular grabada.
 - "nitida": true si no está borrosa, oscura ni pixelada.
-- "sola": true si es la persona principal del cuadro (no una más en un grupo).
+- "sola": true solo si {{NOMBRE}} es la ÚNICA persona que se ve en el cuadro (otras caras de fondo, borrosas y chiquitas no cuentan). Si comparte el cuadro con otra persona visible, false.
 - "vertical": si el cuadro es HORIZONTAL, true solo si un recorte vertical angosto (9:16, un tercio del ancho) alrededor de su cara la muestra bien
   (no queda cortada ni comparte el centro con otra persona). En cuadros verticales, siempre true.
 Responde SOLO JSON: {"tomas":[{"n":1,"es":true,"despejada":true,"letras":"ninguna","limpia":true,"nitida":true,"sola":true,"vertical":true}]}`;
@@ -95,7 +95,7 @@ async function juzgar(nombre, refB64, cuadrosB64, { llamar }) {
 // Los videos del canal son verticales: un horizontal se muestra recortado a 9:16 alrededor de su cara, así que ella tiene que caber ahí.
 // Letras en el borde sí sirven: al editar, edl/letrasEnToma.js (OCR local) busca otro momento sin letras o un encuadre que las deja fuera.
 // Letras encima de la cara o en el centro no tienen arreglo: se bota.
-const sirve = j => j.es && j.despejada !== false && j.vertical !== false && (j.letras || 'ninguna') !== 'encima' && j.limpia && j.nitida;
+const sirve = j => j.es && j.sola !== false && j.despejada !== false && j.vertical !== false && (j.letras || 'ninguna') !== 'encima' && j.limpia && j.nitida;
 
 // Cuánto hay que ampliar el video para llenar la tarjeta del motor (665x1183, 9:16) recortado "cover": misma cuenta que edl/calidadClip.js.
 // Más de 1,6× se ve pastoso y calidadClip lo descarta: no vale la pena guardarlo ni subirlo.

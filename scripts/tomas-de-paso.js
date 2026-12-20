@@ -7,7 +7,7 @@ const T = require('../edl/tomasDePaso'), FI = require('../edl/fotoInstagram'), P
 const arg = (n, d = null) => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] : d; };
 const RAIZ = path.join(__dirname, '..'), DM = path.join(RAIZ, 'data-motor');
 const persona = arg('--persona'); if (!persona) { console.error('uso: tomas-de-paso.js --persona "Nombre"'); process.exit(1); }
-const carpeta = require('../edl/subirFamosos').nombreDeCarpeta(arg('--carpeta') || persona), MAXV = Number(arg('--videos', 3));
+const carpeta = require('../edl/subirFamosos').nombreDeCarpeta(arg('--carpeta') || persona), MAXV = Number(arg('--videos', 5));
 const log = (...a) => console.log(...a);
 const g = require('../gemini'), llamar = (p, u) => g.llamarJSON(p, u, g.TAREAS.historias);
 const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${process.pid}-${Math.random().toString(36).slice(2)}.jpg`); try { require('child_process').execFileSync(T.FFMPEG || 'ffmpeg', ['-y', '-v', 'error', ...f, '-vf', `scale=${ancho}:-2`, '-frames:v', '1', o], { windowsHide: true, timeout: 60000 }); return fs.readFileSync(o).toString('base64'); } finally { fs.rmSync(o, { force: true }); } };
@@ -25,6 +25,11 @@ const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${pro
   // 2) candidatos: primero lo ya registrado (su canal, su TikTok), luego búsqueda; Gemini barato elige dónde sale en cámara
   let reg = T.deReg(persona); const ttUsuario = reg.tiktok || igUsuario;
   // TikTok no deja leer un perfil por su nombre: con el link de UN video suyo se saca el código del perfil y queda registrado
+  // yt-dlp ya lee el perfil con el @: de ahí sale el código, sin pedirle a ella un link de video
+  if (ttUsuario && !T.secDe(ttUsuario, reg)) {
+    try { const e = (await T.listar('https://www.tiktok.com/@' + ttUsuario, { cookies: T.COOKIES_TT, fin: 1 }))[0]; const j = e && e.channel_id ? e : null;
+      if (j) { reg = T.anotar(persona, x => { x.tiktokSec = j.channel_id; }); log('TikTok: código del perfil leído de @' + ttUsuario + ' y registrado'); } } catch (e) { log('TikTok: no pude leer el perfil @' + ttUsuario + ' (' + String(e.message).slice(0, 80) + ')'); }
+  }
   if (ttUsuario && !T.secDe(ttUsuario, reg) && reg.tiktokVideo) {
     try { const j = JSON.parse(await T.correr(T.YTDLP || 'yt-dlp', ['-J', '--no-warnings', ...(fs.existsSync(T.COOKIES_TT) ? ['--cookies', T.COOKIES_TT] : []), reg.tiktokVideo], { timeout: 120000 }));
       if (j.channel_id) { reg = T.anotar(persona, x => { x.tiktokSec = j.channel_id; }); log('TikTok: código del perfil sacado del video y registrado'); } } catch (e) { log('TikTok: no pude leer el video (' + e.message + ')'); }
@@ -32,11 +37,13 @@ const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${pro
   const cands = [...await T.deYouTube(persona, reg), ...await T.deTikTok(ttUsuario, reg)];
   log(`Candidatos: ${cands.length} (YouTube${reg.youtube ? ' + su canal ' + reg.youtube.canal : ''}${ttUsuario ? (T.secDe(ttUsuario, reg) ? ', TikTok @' + ttUsuario : `, TikTok @${ttUsuario} sin código de perfil: pega el link de un video suyo en Artistas`) : ''})`);
   const elegidos = await T.elegirVideos(persona, cands, { llamar, max: MAXV, usados: reg.usados || [] });
+  // fuentes que quedan sin probar después de esta vuelta (protocolo de carpetas: si no queda nada y no salió nada, la persona está agotada)
+  const libres = Math.max(0, new Set(cands.filter(c => !(reg.usados || []).includes(c.fuente + ':' + c.id)).map(c => c.id)).size - elegidos.length);
   const dirTmp = path.join(DM, 'tmp', 'tomas-' + process.pid), dirSal = path.join(DM, 'tomas', carpeta); fs.mkdirSync(dirTmp, { recursive: true }); fs.mkdirSync(dirSal, { recursive: true });
   const videos = [];
   for (const c of elegidos) {
     const o = path.join(dirTmp, `${c.fuente}-${c.id}.mp4`);
-    try { await T.correr(T.YTDLP || 'yt-dlp', ['-f', 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b', '--merge-output-format', 'mp4', '--no-playlist', '--no-warnings', ...(c.fuente === 'tiktok' && fs.existsSync(T.COOKIES_TT) ? ['--cookies', T.COOKIES_TT] : require('../edl/sesionYoutube').args(c.url)), '-o', o, c.url], { timeout: 900000 }); videos.push({ ...c, ruta: o }); log(`  bajado: ${c.fuente} «${c.titulo.slice(0, 60)}»`); }
+    try { await T.correr(T.YTDLP || 'yt-dlp', ['-f', 'bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b', '-S', 'res:1080', '--merge-output-format', 'mp4', '--no-playlist', '--no-warnings', ...(c.fuente === 'tiktok' && fs.existsSync(T.COOKIES_TT) ? ['--cookies', T.COOKIES_TT] : require('../edl/sesionYoutube').args(c.url)), '-o', o, c.url], { timeout: 900000 }); videos.push({ ...c, ruta: o }); log(`  bajado: ${c.fuente} «${c.titulo.slice(0, 60)}»`); }
     catch (e) { log(`  no se pudo bajar ${c.url}: ${e.message}`); }
   }
   // Instagram: sus reels (si se conoce la cuenta)
@@ -90,6 +97,7 @@ const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${pro
   }
   fs.rmSync(dirTmp, { recursive: true, force: true });
   log(`\nTomas guardadas: ${guardadas.length} en ${path.relative(RAIZ, dirSal)}`);
+  T.anotar(persona, x => require('../edl/protocoloCarpetas').anotarVuelta(x, { guardadas: guardadas.length, libres }));
   if (!guardadas.length) { log('Ninguna toma limpia con su cara confirmada.'); return; }
   if (process.argv.includes('--sin-subir')) return;
 

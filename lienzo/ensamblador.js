@@ -7,7 +7,7 @@ const P = require('./piezas');
 const PL = require('./plantillas');
 const { muneco } = require('./recortes');
 const { titereRig } = require('./titere-rig');
-const { escenario } = require('./escenarios');
+const { logoAnimado } = require('./logoAnimado');
 const { LUGARES, PAISES, nombreDePieza, tokens, resolverPunto } = require('../edl/director');
 const { rostroEnVentana, USO_MAX_S } = require('../edl/biblioteca');
 const { encuadreParaTarjeta, pistaDeRostro } = require('../edl/rostrosLocales');
@@ -105,7 +105,7 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
       elementos.push(E.ventanaClip({ clip: listo ? pr.ruta : info.ruta, ss: listo ? 0 : e.clip.ss, cy: 0.64, t0, t1: t0 + dur, marcas })); marco(0.64, t0, t0 + dur); cubre.push([t0, t0 + dur]);
     }
     if (e.principal === 'video') { cubre.push([t0, t1]); } // solo montaje de tomas (lo arma el paso 4b): el muñeco no aporta aquí
-    if (e.principal === 'escenario') { const ta = Math.max(0, tPal(k, e.escenario.ancla) - 0.2); elementos.push(escenario({ tipo: e.escenario.tipo, texto: e.escenario.texto, cx: e.muneco && e.muneco.lado === 'der' ? 0.30 : 0.70, base: M ? 0.86 : 0.90, ancho: 0.56, t0: ta, t1 })); card([ta, t1]); marca(k, e.escenario.ancla); }
+    if (e.principal === 'escenario') { cubre.push([t0, t1]); avisos.push('frase ' + (k + 1) + ': los dibujos de escenario (casita, cartel) ya no se usan; va con tomas de fondo'); } // pedido de ella: eran feísimos
     if (e.principal === 'mapa') { // sin muñeco y con tomas de fondo, el mapa se suma en la parte baja de la tarjeta del video (el video sigue debajo)
       const rt = e.mapa.ruta ? { desde: resolverPunto(e.mapa.ruta.desde), hasta: resolverPunto(e.mapa.ruta.hasta) } : null; // ruta de avión entre dos lugares cualesquiera
       if (rt && (!rt.desde || !rt.hasta)) throw new Error(`mapa: ruta fuera del catálogo (${e.mapa.ruta.desde} → ${e.mapa.ruta.hasta})`);
@@ -208,6 +208,13 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
         elementos.push(el); laterales.push({ el, lado, zona, alto: 2 * R + 1080 * 0.1 });
       } else elementos.push(E.retrato({ foto: pr.foto, nombre: pr.nombre, cx: pr.lado === 'der' ? 0.84 : 0.16, cy: 0.33, r: 0.115, t0: ta, t1: t1p }));
     });
+  }
+  // 3d) LOGOS (edl/logos.js): lo que se nombra seguido sale con su logo animado, centrado en el tercio inferior de la pantalla
+  for (const lg of cfg.logos || []) {
+    const k = lg.beat; if (!V[k]) continue; let ta; try { ta = Math.max(0, tPal(k, lg.ancla) - 0.15); } catch { ta = V[k].t0; }
+    const t1l = Math.min(fin(k), ta + 3.2); if (t1l - ta < 1) continue; const altoPx = 0.15 * 1920, a = altoPx / 1920;
+    elementos.push(logoAnimado({ archivo: lg.archivo, cx: 0.5, cy: Math.max(0.675 + a / 2, 0.982 - a / 2), alto: 0.15, t0: ta, t1: t1l })); card([ta, t1l]); try { marca(k, lg.ancla); } catch { /* sin subrayado */ }
+    avisos.push('frase ' + (k + 1) + ': logo de «' + lg.nombre + '»');
   }
   // 3c) VS y apoyo (ver edl/graficosSociales.js): esquinas de arriba del recuadro; la escena ya trae `social` solo si la frase lo pide
   for (let k = 0; k < beats.length; k++) {
