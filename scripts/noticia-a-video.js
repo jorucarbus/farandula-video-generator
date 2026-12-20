@@ -247,6 +247,8 @@ ${citaPedido.instruccion}
         const largoOk = !partes || DU.estimar(s2) + require('../envivo/partesCita').segundosClips(partes) >= Math.min(64, DU.estimar(script) + require('../envivo/partesCita').segundosClips(partes) - 2);
         if (r2.length < raz.length && largoOk && p2.inventados.numeros.length + p2.inventados.nombres.length === 0) { script = s2; log(`  reescrito${r2.length ? ' (aún: ' + r2.join('; ') + ')' : ': ya no se parece'}`); } else log(`  se conserva el anterior (el nuevo ${!largoOk ? 'acortaba el video' : r2.length >= raz.length ? 'se parecía igual' : 'inventaba'})`); } }
     { const d = pauta.quitarDuplicadas(script); if (d.quitadas.length) { script = d.script; log(`  frase repetida quitada: ${d.quitadas.map(x => '«' + x.slice(0, 60) + '»').join(' · ')}`); } }
+    // misma idea con otras palabras (lo de arriba solo ve palabras iguales): un modelo barato señala qué frase sobra y se quita aquí, sin reescribir
+    if (!porTexto) { try { const ir = await require('../edl/ideasRepetidas').quitar(script, { hechos: lectura.hechos }); if (ir.quitadas.length) { script = ir.script; log(`  Idea repetida quitada (${ir.ideas.join(' · ')}): ${ir.quitadas.map(x => '«' + x.slice(0, 70) + '»').join(' · ')}`); } else if (ir.motivo) log('  ideas repetidas: ' + ir.motivo); } catch (e) { log('  ideas repetidas: no se revisó (' + String(e.message).slice(0, 80) + ')'); } }
     const final = pauta.problemas(script, lectura.hechos, base, { maxPalabras, corto });
     // 3d) frases con rol y hechos para el director
     const { guionABeats } = require('../edl/guionABeats'), b = await guionABeats(script, cronica, { hechosDados: lectura.hechos });
