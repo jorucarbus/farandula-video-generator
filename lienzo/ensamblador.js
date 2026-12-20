@@ -212,8 +212,8 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
   // 3d) LOGOS (edl/logos.js): lo que se nombra seguido sale con su logo animado, centrado en el tercio inferior de la pantalla
   for (const lg of cfg.logos || []) {
     const k = lg.beat; if (!V[k]) continue; let ta; try { ta = Math.max(0, tPal(k, lg.ancla) - 0.15); } catch { ta = V[k].t0; }
-    const t1l = Math.min(fin(k), ta + 3.2); if (t1l - ta < 1) continue; const altoPx = 0.15 * 1920, a = altoPx / 1920;
-    elementos.push(logoAnimado({ archivo: lg.archivo, cx: 0.5, cy: Math.max(0.675 + a / 2, 0.982 - a / 2), alto: 0.15, t0: ta, t1: t1l })); card([ta, t1l]); try { marca(k, lg.ancla); } catch { /* sin subrayado */ }
+    const t1l = Math.min(fin(k), ta + 3.2); if (t1l - ta < 1) continue; const altoPx = 0.2 * 1920, a = altoPx / 1920;
+    elementos.push(logoAnimado({ archivo: lg.archivo, cx: 0.5, cy: Math.max(0.675 + a / 2, 0.982 - a / 2), alto: 0.2, ancho: 0.6, t0: ta, t1: t1l })); card([ta, t1l]); try { marca(k, lg.ancla); } catch { /* sin subrayado */ }
     avisos.push('frase ' + (k + 1) + ': logo de «' + lg.nombre + '»');
   }
   // 3c) VS y apoyo (ver edl/graficosSociales.js): esquinas de arriba del recuadro; la escena ya trae `social` solo si la frase lo pide
