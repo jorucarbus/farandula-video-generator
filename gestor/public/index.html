@@ -538,12 +538,13 @@ function pintarFormulario(p) {
   const fuentes = el('textarea', { rows: 5, style: 'width:100%', placeholder: 'https://… (un link por línea)\n\nTambién puedes pegar aquí un texto o lo que sepas; separa cada bloque con una línea en blanco.' });
   const instr = el('textarea', { rows: 3, maxLength: 4000, style: 'width:100%;resize:vertical', placeholder: 'ej. céntrate en la pelea, no en el concurso; tono más serio' });
   const web = el('input', { type: 'checkbox' }), trama = el('input', { type: 'checkbox' }), gem = el('input', { type: 'checkbox' }), revG = el('input', { type: 'checkbox', checked: true }), revC = el('input', { type: 'checkbox', checked: true });
-  const canal = el('select', {}, ...r.canales.map(c => el('option', { value: c.nombre, textContent: c.nombre + (c.monetiza ? '' : ' (voz gratis)') })));
+  const canal = el('select', {}, el('option', { value: '', textContent: '— elige el canal —', disabled: true, selected: true }), ...r.canales.map(c => el('option', { value: c.nombre, textContent: c.nombre + (c.monetiza ? '' : ' (voz gratis)') }))); canal.value = ''; // sin canal por defecto: se olvidaba elegir y se iba a Chismex
   const carpeta = el('input', { type: 'text', value: 'auto', autocomplete: 'off', style: 'min-width:260px' }); carpeta.setAttribute('list', 'dlCarpetas');
   const msg = el('div', {}), chk = (inp, txt, nota) => el('div', { className: 'fila' }, el('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, inp, txt, nota ? el('span', { className: 'chip gris' }, nota) : ''));
   const ir = el('button', { className: 'b p', textContent: 'Crear video' });
   ir.onclick = async () => {
     msg.replaceChildren();
+    if (!canal.value) { msg.append(el('div', { className: 'msg' }, '⚠ Elige el canal antes de crear el video.')); canal.focus(); return; }
     try {
       await ocupado(ir, 'Creando…', async () => {
         const res = await api('/api/crear-video', { fuentes: fuentes.value, instruccion: instr.value.trim(), web: web.checked, trama: trama.checked, canal: canal.value, carpeta: carpeta.value.trim() || 'auto', gemelo: gem.checked, revisarGuion: revG.checked, revisarCarpetas: revC.checked });
@@ -967,7 +968,10 @@ async function cargarVideos() {
     }
   }
   const lista = verPublicados ? pub : por; if (!lista.length && !cLista.length) cont.append(el('div', { className: 'vacio' }, verPublicados ? 'Todavía no marcaste ningún video como publicado.' : 'No hay videos por publicar.'));
-  const canales = [...new Set(lista.map(v => v.canal))].sort((a, b) => a.localeCompare(b, 'es'));
+  // orden de canales.json: cada canal seguido de su gemelo (Chismex → Supe Lupe, Embajadores → La Naple); los demás al final
+  if (!(estado.resumen && estado.resumen.canales)) estado.resumen = await api('/api/resumen').catch(() => estado.resumen);
+  const orden = ((estado.resumen || {}).canales || []).map(c => c.nombre), pos = c => { const i = orden.indexOf(c); return i < 0 ? 999 : i; };
+  const canales = [...new Set(lista.map(v => v.canal))].sort((a, b) => pos(a) - pos(b) || a.localeCompare(b, 'es'));
   for (const canal of canales) {
     const vs = lista.filter(v => v.canal === canal); cont.append(el('h3', {}, `${canal} · ${vs.length}`));
     const g = el('div', { className: 'grid' }); cont.append(g);
