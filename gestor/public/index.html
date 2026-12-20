@@ -168,6 +168,7 @@
       <div class="fila" style="gap:6px;margin-top:8px"><button class="b p" id="arCrear">Analizar y crear tomas de paso</button><button class="b" id="arSoloGuardar" title="Solo registra las cuentas, sin buscar ahora">Solo guardar cuentas</button><span id="arMsg" class="chip gris" style="display:none"></span></div>
     </div>
     <div class="fila" style="margin:8px 0"><input id="arBuscar" type="text" placeholder="Buscar artista…" autocomplete="off"><button class="b" id="arRecargar">Actualizar</button></div>
+    <div id="protocoloCarpetas" style="margin:10px 0 14px"></div>
     <div id="listaArtistas"></div>
   </section>
   <section id="t-costos" class="oculto">
@@ -747,7 +748,7 @@ function widgetCara(carpeta, { abierto = false } = {}) {
 let artistas = [], relojArt = null;
 function tarjetaArtista(a) {
   const c = a.cuentas, chip = (t, cls = 'gris') => el('span', { className: 'chip ' + cls }, t);
-  const cuentas = [c.youtube && chip('YouTube ' + c.youtube.replace('https://www.youtube.com/', '')), c.tiktok && chip('TikTok @' + c.tiktok + (c.tiktokListo ? '' : c.tiktokVideo ? ' (se lee al buscar)' : ' (falta link de un video)'), c.tiktokListo || c.tiktokVideo ? 'gris' : 'med'),
+  const cuentas = [c.youtube && chip('YouTube ' + c.youtube.replace('https://www.youtube.com/', '')), c.tiktok && chip('TikTok @' + c.tiktok + (c.tiktokListo ? '' : ' (se lee al buscar)'), c.tiktokListo || c.tiktokVideo ? 'gris' : 'med'),
     c.instagram && chip('Instagram @' + c.instagram), c.x && chip('X @' + c.x), (c.facebook || c.facebookVideos) && chip('Facebook ' + (c.facebook || '') + (c.facebookVideos ? ` (${c.facebookVideos} video${c.facebookVideos > 1 ? 's' : ''})` : ' (pega links de videos)'), c.facebookVideos ? 'gris' : 'med')].filter(Boolean);
   const t = a.trabajo, estadoT = t ? (t.estado === 'listo' ? '✔ listo' : t.estado === 'falló' ? '✖ falló' : '⏳ ' + t.estado) + ' (#' + t.id + ')' : 'sin búsqueda todavía';
   const btn = el('button', { className: 'b', textContent: 'Buscar más tomas', disabled: Boolean(t && ['corriendo', 'en cola'].includes(t.estado)), onclick: async () => { btn.disabled = true; try { await api('/api/tomas-de-paso', { persona: a.nombre }); cargarArtistas(); } catch (e) { alert(e.message); btn.disabled = false; } } });
@@ -790,8 +791,27 @@ async function cargarPlantillas() {
   }
 }
 async function cargarArtistas() {
+  pintarProtocolo();
   try { artistas = (await api('/api/artistas')).artistas; pintarArtistas(); } catch (e) { $('#listaArtistas').replaceChildren(el('div', { className: 'msg' }, '⚠ ' + e.message)); return; }
   clearTimeout(relojArt); if (artistas.some(a => a.trabajo && ['corriendo', 'en cola'].includes(a.trabajo.estado)) && !$('#t-artistas').classList.contains('oculto')) relojArt = setTimeout(cargarArtistas, 8000);
+}
+// Protocolo de carpetas: barra de cada persona hacia 30 (mínimo para trabajar) y 60 (meta)
+async function pintarProtocolo() {
+  const caja = $('#protocoloCarpetas'); if (!caja) return;
+  try {
+    const d = await api('/api/protocolo'), ver = caja.dataset.todas === '1', lista = ver ? d.personas : d.personas.filter(p => p.fase !== 'lista').slice(0, 15);
+    const color = p => (p.fase === 'lista' ? 'var(--verde, #2e9e5b)' : p.fase === 'meta' ? 'var(--amarillo, #d8a400)' : 'var(--rojo, #d64545)');
+    const fila = p => el('div', { style: 'display:grid;grid-template-columns:170px 1fr 120px;gap:8px;align-items:center;font-size:13px;padding:3px 0' },
+      el('div', { title: p.carpeta || 'sin carpeta', style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, p.nombre),
+      el('div', { style: 'position:relative;height:12px;background:var(--borde);border-radius:6px;overflow:hidden' },
+        el('div', { style: `position:absolute;inset:0 auto 0 0;width:${Math.min(100, p.buenas / d.meta * 100)}%;background:${color(p)}` }),
+        el('div', { title: 'mínimo ' + d.minimo, style: `position:absolute;top:0;bottom:0;left:${d.minimo / d.meta * 100}%;width:2px;background:var(--texto, #222);opacity:.5` })),
+      el('div', { style: 'color:var(--suave)' }, `${p.buenas}/${d.meta}${p.agotada ? ' · faltan cuentas' : ''}${p.menciones ? ' · ' + p.menciones + '×' : ''}`));
+    caja.replaceChildren(el('div', { className: 'panel' },
+      el('strong', {}, '📁 Tomas buenas por persona'), el('div', { style: 'font-size:12px;color:var(--suave);margin:4px 0 8px;white-space:pre-line' }, d.resumen + `\nMínimo ${d.minimo} para trabajar, meta ${d.meta}. Se llenan solas cuando no hay videos armándose (la más nombrada primero). «N×» = en cuántos guiones del último mes salió.`),
+      ...lista.map(fila),
+      el('button', { className: 'b', style: 'margin-top:6px', textContent: ver ? 'Ver solo las que faltan' : 'Ver todas', onclick: () => { caja.dataset.todas = ver ? '0' : '1'; pintarProtocolo(); } })));
+  } catch (e) { caja.replaceChildren(el('div', { className: 'msg' }, '⚠ Protocolo de carpetas: ' + e.message)); }
 }
 async function enviarArtista(buscar) {
   const m = $('#arMsg'); m.style.display = ''; m.textContent = 'Guardando…';
