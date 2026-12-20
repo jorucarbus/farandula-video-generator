@@ -56,7 +56,7 @@ function crearEscena({ cortes, segmentos, marca, fecha = '', estilo, t1, grafico
   const circuloLogo = (ctx, cx, cy, r) => { if (!logo) return; ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip(); ctx.fillStyle = pal.fondoLogo; ctx.fillRect(cx - r, cy - r, r * 2, r * 2); const e = (r * 2) / Math.min(logo.width, logo.height); ctx.drawImage(logo, cx - logo.width * e / 2, cy - logo.height * e / 2, logo.width * e, logo.height * e); ctx.restore(); ctx.save(); ctx.lineWidth = Math.max(3, r * 0.05); ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); };
   const rotulo = (ctx, texto, x, y, tam, fuente, color, borde = 0) => { ctx.font = `${tam}px ${fuente}`; if (borde) { ctx.lineJoin = 'round'; ctx.lineWidth = borde; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.strokeText(texto, x, y); } ctx.fillStyle = color; ctx.fillText(texto, x, y); };
   // Zona de gráficos (parte alta de la columna de animaciones); el lettering de los subtítulos va debajo, en la parte baja de la misma columna.
-  const PW = 590, PH = 600, PCY = 360, panel = createCanvas(PW, PH), pctx = panel.getContext('2d');
+  const PW = 590, PH = 540, PCY = H / 4, /* pedido de ella 2026-12-19: animaciones CENTRADAS en la mitad de arriba de su columna */ panel = createCanvas(PW, PH), pctx = panel.getContext('2d');
   const flote = (t, fase = 0, amp = 7, giroG = 0.45) => ({ dy: Math.sin(Math.PI * 2 * (t / 3.4) + fase) * amp, giro: Math.sin(Math.PI * 2 * (t / 4.6) + fase + 1) * giroG * Math.PI / 180 });
   const lay = tAbs => distribucion(segmentos, tAbs);
   return {
@@ -123,7 +123,7 @@ function crearEscena({ cortes, segmentos, marca, fecha = '', estilo, t1, grafico
         rotulo(ctx, 'EL DATO', -ancho / 2 + 36, -alto / 2 + 62, 36, txt, pal.acento);
         ds.forEach((l, i) => rotulo(ctx, l, -ancho / 2 + 36, -alto / 2 + 170 + i * 100, 104, num, '#111')); ctx.restore();
       } else if (S.tipo !== 'noticia') { // intro y cierre: el logo grande ocupa la parte alta de la columna de animaciones
-        ctx.save(); ctx.globalAlpha = e * A.alpha; ctx.translate(0, A.dy + fg.dy); circuloLogo(ctx, A.cx, 300, 190); ctx.restore();
+        ctx.save(); ctx.globalAlpha = e * A.alpha; ctx.translate(0, A.dy + fg.dy); circuloLogo(ctx, A.cx, PCY, 190); ctx.restore();
       }
       // 5) barra de progreso por capítulos
       ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(0, h - 12, w, 12); ctx.fillStyle = pal.acento; ctx.fillRect(0, h - 12, w * acotar(tAbs / t1), 12);
@@ -138,7 +138,8 @@ function crearEscena({ cortes, segmentos, marca, fecha = '', estilo, t1, grafico
 // aclara) justo cuando suena; las que faltan no se ven. Sin giros ni contornos. palabras: [{palabra,t0,t1}]; columna(t) → { cx, dy, alpha } (la misma distribución que la escena,
 // para que el lettering viaje con las animaciones). Claves: cifras, nombres propios a mitad de frase y las palabras de `extras` (titular y dato); como mucho `maxClavesPorBloque` por tarjeta.
 const sinTildes = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ]/g, '');
-const FOND = 1040; // borde inferior de la tarjeta
+const FOND = 1040; // límite inferior (la tarjeta ya no se apoya aquí: va centrada en MITAD_BAJA)
+const MITAD_BAJA = H * 3 / 4; // centro de la mitad de abajo de la columna (pedido de ella 2026-12-19)
 const SIGNOS = /[.,;:!?…»)]+$/;
 // laterales del compilado: de cada noticia, las personas que se NOMBRAN (no la protagonista) y que ya tienen su círculo listo; la primera vez que suena su nombre.
 // noticias: [{ si, t0, t1, personas:[{nombre, foto, alias:[...]}] }]; palabras: [{palabra,t0}] → [{ t0, t1, nombre, foto }] (máx. 2 por noticia, separadas ≥ 4 s, nunca en el cruce de columnas)
@@ -190,7 +191,7 @@ function crearSubtitulos({ palabras, estilo, columna, acento = '#F2B01E', extras
     dibujar(ctx, t) {
       const g = grupos.find(x => t >= x.aparece && t < x.desaparece); if (!g) return;
       const col = columna ? columna(t) : { cx: W / 2, dy: 0, alpha: 1 }, tin = t - g.aparece, entra = easeOutCubic(tin / 0.22), sale = acotar((g.desaparece - t) / 0.12);
-      const n = g.lineas.length, alto = PADY * 2 + (n - 1) * LEAD + TAM * 0.78, yTop = FOND - alto, CARD_W = ajustar ? Math.max(...g.lineas.map(l => l.reduce((s, u) => s + u.w + GAP, -GAP))) + PADX * 2 : anchoTexto + 68, x0 = col.cx - CARD_W / 2;
+      const n = g.lineas.length, alto = PADY * 2 + (n - 1) * LEAD + TAM * 0.78, yTop = MITAD_BAJA - alto / 2 + Math.sin(Math.PI * 2 * (t / 3.8) + 0.7) * 7, /* centrada en la mitad de abajo, flotando */ CARD_W = ajustar ? Math.max(...g.lineas.map(l => l.reduce((s, u) => s + u.w + GAP, -GAP))) + PADX * 2 : anchoTexto + 68, x0 = col.cx - CARD_W / 2;
       ctx.save(); ctx.globalAlpha = col.alpha * acotar(tin / 0.12) * sale; ctx.translate(0, col.dy + (1 - entra) * 46);
       // tarjeta crema con un papel apenas arrugado
       if (!sinTarjeta) {
