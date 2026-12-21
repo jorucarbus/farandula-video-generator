@@ -3,14 +3,15 @@
 <style>
 .circ { position: absolute; border-radius: 50%; overflow: hidden; background: #ddd; box-shadow: 0 0 0 12px #fff, 0 12px 20px rgba(40,30,20,.38); }
 svg.aro { position: absolute; overflow: visible; }
+.esp { position: absolute; inset: 0; } /* el espejo va aquí: en .circ, GSAP leía scaleX(-1) como giro de 180° y la foto salía de cabeza */
 .nom { position: absolute; left: 0; right: 0; display: flex; justify-content: center; }
 .nom div { background: #111; color: #fff; font: 32px Outfit; padding: 10px 24px 11px; border-radius: 28px; white-space: nowrap; box-shadow: 0 6px 10px rgba(40,30,20,.3); }
-</style></head><body><div class="raiz"><svg class="aro"></svg><div class="circ"><img></div><div class="nom"><div></div></div></div>
+</style></head><body><div class="raiz"><svg class="aro"></svg><div class="circ"><div class="esp"><img></div></div><div class="nom"><div></div></div></div>
 <script>
 window.armar = async d => {
   const R = d.radio || 140, CX = 220, CY = 190, img = $('img');
   Object.assign($('.circ').style, { left: CX - R + 'px', top: CY - R + 'px', width: 2 * R + 'px', height: 2 * R + 'px' });
-  if (d.espejo) $('.circ').style.transform = 'scaleX(-1)';
+  if (d.espejo) $('.esp').style.transform = 'scaleX(-1)';
   img.src = d.foto; await encajarFoto(img, 2 * R, d.foco);
   const ra = R + 22; $('svg.aro').innerHTML = `<circle cx="${CX}" cy="${CY}" r="${ra}" fill="none" stroke="${d.colores.rojo}" stroke-width="9" stroke-linecap="round" transform="rotate(-90 ${CX} ${CY})"/>`;
   const c = $('svg.aro circle'), L = 2 * Math.PI * ra; c.style.strokeDasharray = L; c.style.strokeDashoffset = L;
