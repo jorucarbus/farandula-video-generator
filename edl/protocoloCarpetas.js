@@ -40,16 +40,35 @@ function estado({ dirNoticias, reg = {}, carpetaDe, clipsDe, hoy = Date.now(), e
   for (const [k, x] of men) nombres.set(k, x.nombre);
   for (const [k, x] of Object.entries(reg)) if (x && x.nombre && x.aMano) nombres.set(norm(x.nombre), x.nombre); // las que ella anotó en Artistas
   for (const n of extras) nombres.set(norm(n), n);
-  const vistas = new Set(), out = [];
+  // La misma persona nombrada con apodos distintos ("Cookies" y "La Cukiss", "Jlexis" y "Jay Alexis") es UNA sola: se junta por carpeta
+  // (menciones sumadas; espera, agotada y anotada a mano si cualquiera de sus nombres lo está). Sin carpeta, cada nombre va aparte.
+  const grupos = new Map();
   for (const [k, nombre] of nombres) {
-    const carpeta = carpetaDe(nombre) || null; if (carpeta && vistas.has(carpeta.toLowerCase())) continue; if (carpeta) vistas.add(carpeta.toLowerCase());
+    const carpeta = carpetaDe(nombre) || null, g = carpeta ? 'c:' + carpeta.toLowerCase() : 'n:' + k;
+    const x = reg[k] || {}, pr = x.protocolo || {};
+    const it = { nombre, n: (men.get(k) || {}).n || 0, agotada: Boolean(pr.agotada && hoy - Date.parse(pr.agotada) < AGOTADA_DIAS * 864e5),
+      espera: Boolean(pr.ultima && hoy - Date.parse(pr.ultima) < ESPERA_H * 3600e3), aMano: Boolean(x.aMano), vueltas: pr.vueltas || 0 };
+    const gr = grupos.get(g); if (gr) gr.items.push(it); else grupos.set(g, { carpeta, items: [it] });
+  }
+  const out = [], compacto = t => norm(String(t).replace(/_/g, ' ')).replace(/ /g, '');
+  for (const { carpeta, items } of grupos.values()) {
+    // nombre del grupo: el que se parece a la carpeta; si no, el que ya tuvo vueltas; si no, el más nombrado
+    const nombre = (carpeta && items.find(i => compacto(i.nombre) === compacto(carpeta)) || [...items].sort((a, b) => b.vueltas - a.vueltas || b.n - a.n)[0]).nombre;
     let clips = []; try { clips = carpeta ? clipsDe(carpeta) : []; } catch { clips = []; }
-    const b = buenas(clips), x = reg[k] || {}, pr = x.protocolo || {};
-    const agotada = Boolean(pr.agotada && hoy - Date.parse(pr.agotada) < AGOTADA_DIAS * 864e5);
-    const espera = Boolean(pr.ultima && hoy - Date.parse(pr.ultima) < ESPERA_H * 3600e3);
-    out.push({ nombre, carpeta, total: clips.length, buenas: b, menciones: (men.get(k) || {}).n || 0, fase: b < MINIMO ? 'minimo' : b < META ? 'meta' : 'lista', agotada, espera, aMano: Boolean(x.aMano) });
+    const b = buenas(clips);
+    out.push({ nombre, carpeta, total: clips.length, buenas: b, menciones: items.reduce((s, i) => s + i.n, 0), fase: b < MINIMO ? 'minimo' : b < META ? 'meta' : 'lista',
+      agotada: items.some(i => i.agotada), espera: items.some(i => i.espera), aMano: items.some(i => i.aMano), ...(items.length > 1 ? { apodos: items.map(i => i.nombre).filter(n => n !== nombre) } : {}) });
   }
   return out;
+}
+
+// Carpeta de un nombre: por sus palabras (clipsDeOtros.buscarCarpeta), por el registro de apodos (alias-personas.json)
+// o escrito junto ("HotSpanish" → Hot_Spanish). `alias`: { nombreNormalizado: { carpeta } | carpeta }.
+function carpetaDeNombre(nombre, carpetas, alias = {}) {
+  const CO = require('./clipsDeOtros'), d = CO.buscarCarpeta(nombre, carpetas); if (d) return d;
+  const a = alias[norm(nombre)], ca = a && (a.carpeta || a); if (ca && carpetas.includes(ca)) return ca;
+  const c = norm(nombre).replace(/ /g, ''); if (c.length < 5) return null;
+  const j = carpetas.filter(x => norm(String(x).replace(/_/g, ' ')).replace(/ /g, '') === c); return j.length === 1 ? j[0] : null;
 }
 
 // La siguiente persona a trabajar (o null): primero las que no llegan a 30, por menciones; luego hasta 60.
@@ -77,4 +96,4 @@ function resumen(lista) {
   return l.join('\n');
 }
 
-module.exports = { MINIMO, META, CALIDAD_MIN, esBuena, buenas, menciones, estado, siguiente, anotarVuelta, resumen, norm };
+module.exports = { MINIMO, META, CALIDAD_MIN, esBuena, buenas, menciones, estado, carpetaDeNombre, siguiente, anotarVuelta, resumen, norm };

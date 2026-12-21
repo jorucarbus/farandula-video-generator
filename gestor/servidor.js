@@ -185,7 +185,7 @@ function estadoProtocolo() {
   const PC = require('../edl/protocoloCarpetas'), T = require('../edl/tomasDePaso'), CO = require('../edl/clipsDeOtros'), dirTT = path.join(G.DM, 'tiktok'), extras = [];
   try { for (const d of fs.readdirSync(dirTT, { withFileTypes: true }).filter(x => x.isDirectory())) { const a = leerJ(path.join(dirTT, d.name, 'analisis.json')); if (!a || Date.now() - Date.parse(a.creado || 0) > 864e5 || (a.puntaje || 0) < 7) continue; extras.push(...(a.personas || [])); } } catch { /* sin vigía */ }
   const carpetas = G.carpetasBiblioteca();
-  return PC.estado({ dirNoticias: path.join(G.DM, 'noticias'), reg: T.leerReg(), carpetaDe: n => CO.buscarCarpeta(n, carpetas), clipsDe: c => G.clipsDeBiblioteca(c), extras }).map(p => (extras.some(e => T.norm(e) === T.norm(p.nombre)) && !p.menciones ? { ...p, menciones: 1 } : p));
+  return PC.estado({ dirNoticias: path.join(G.DM, 'noticias'), reg: T.leerReg(), carpetaDe: n => PC.carpetaDeNombre(n, carpetas, require('../edl/aliasPersonas').cargar().alias), clipsDe: c => G.clipsDeBiblioteca(c), extras }).map(p => (extras.some(e => T.norm(e) === T.norm(p.nombre)) && !p.menciones ? { ...p, menciones: 1 } : p));
 }
 function protocoloCarpetas() {
   try {
