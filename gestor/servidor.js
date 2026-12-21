@@ -100,7 +100,7 @@ app.post('/api/subir-selector', async (req, res) => {
 // Tomas de paso (edl/tomasDePaso.js): videos de la persona en YouTube/TikTok/Instagram → planos limpios con su cara confirmada → su carpeta (se crea si falta)
 function pedirTomas(persona, { auto = false } = {}) {
   persona = String(persona || '').replace(/\s+/g, ' ').trim(); if (!/^[\p{L}][\p{L} .'-]{2,58}$/u.test(persona)) throw new Error('nombre inválido');
-  const SF = require('../edl/subirFamosos'), CO = require('../edl/clipsDeOtros'), existente = CO.buscarCarpeta(persona, G.carpetasBiblioteca()), carpeta = existente || SF.nombreDeCarpeta(persona);
+  const SF = require('../edl/subirFamosos'), CO = require('../edl/clipsDeOtros'), existente = require('../edl/protocoloCarpetas').carpetaDeNombre(persona, G.carpetasBiblioteca(), require('../edl/aliasPersonas').cargar().alias), carpeta = existente || SF.nombreDeCarpeta(persona);
   // por carpeta, no por nombre: «Cintia Cosio» y «Cintia Cossio» son la misma
   if (trabajos.some(t => ['en cola', 'corriendo'].includes(t.estado) && t.tomasDe === carpeta.toLowerCase())) throw new Error('ya estoy buscando tomas de ' + persona);
   const t = encolar(`Tomas de paso: ${persona}${auto ? ' (automático)' : ''}`, [{ ...node('tomas-de-paso.js', '--persona', persona, '--carpeta', carpeta), titulo: 'Buscar, cortar y guardar tomas de paso' }], { tomasDe: carpeta.toLowerCase() });
