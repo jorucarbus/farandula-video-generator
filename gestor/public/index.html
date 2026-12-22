@@ -56,6 +56,8 @@
   @media (prefers-color-scheme: dark) { :root { --c-producir:#60a5fa; --c-vivo:#fb7185; --c-pod:#a78bfa; --c-fuentes:#22d3ee; --c-material:#fbbf24; --c-ajustes:#94a3b8; } }
   body[data-area=producir] { --area:var(--c-producir); } body[data-area=fuentes] { --area:var(--c-fuentes); } body[data-area=material] { --area:var(--c-material); } body[data-area=ajustes] { --area:var(--c-ajustes); }
   header { border-bottom:3px solid var(--area); }
+  #bCreyente { font-weight:700; margin-right:8px; } #bCreyente.on { background:#7c3aed; border-color:#7c3aed; color:#fff; box-shadow:0 0 0 3px rgba(124,58,237,.25); }
+  body.creyente header { border-bottom-color:#7c3aed; }
   nav { display:flex; flex-wrap:wrap; gap:2px 10px; align-items:center; }
   nav .grupo { display:inline-flex; align-items:center; gap:1px; padding:2px 4px 2px 8px; border-radius:10px; background:color-mix(in srgb, var(--g) 7%, transparent); }
   nav .grupo > small { font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--g); margin-right:2px; }
@@ -115,6 +117,7 @@
 </head>
 <body>
 <header>
+  <button class="b" id="bCreyente" title="Creyente: aprueba todo solo (guion, carpetas, reparto) sin ver ni oír, y la voz es siempre la gratis">👀 Creyente: apagado</button>
   <h1>Superapp de videos</h1>
   <nav id="nav"></nav>
   <span style="flex:1"></span><span id="servicios" class="chip gris" title="El descargador (Selector) se enciende solo; si está apagado, pulsa Iniciar todo">Descargador: …</span> <button class="b p" id="bIniciarTodo" title="Enciende todo lo que usa la superapp (gestor y descargador)">▶ Iniciar todo</button> <button class="b" id="bResp" title="Guarda en Drive las etiquetas, la calidad y los rostros de todas las carpetas">Respaldar etiquetas en Drive</button> <span id="estado" class="chip gris">…</span>
@@ -1254,6 +1257,11 @@ async function cargarCostos() {
     tabla('Por proveedor', r.porProveedor), tabla('Por tarea', r.porTarea, 25), tabla('Por trabajo / en vivo', r.porTrabajo), tabla('Por día', r.porDia, 31), tabla('Por modelo', r.porModelo));
 }
 $('#cDias').onchange = cargarCostos;
+// MODO CREYENTE (gestor/creyente.js): botón arriba de todo. Prendido = todo se aprueba solo y la voz es la gratis.
+function pintarCreyente(v) { const b = $('#bCreyente'), on = Boolean(v && v.activo); b.classList.toggle('on', on); document.body.classList.toggle('creyente', on); b.textContent = on ? '🙏 Creyente: PRENDIDO' : '👀 Creyente: apagado'; b.dataset.on = on ? '1' : ''; }
+async function cargarCreyente() { try { pintarCreyente(await api('/api/creyente')); } catch { /* sin gestor */ } }
+$('#bCreyente').onclick = async () => { const prender = !$('#bCreyente').dataset.on; if (prender && !confirm('Modo creyente: todo se aprueba solo, sin que veas ni oigas nada, y la voz será siempre la gratis. ¿Prender?')) return; try { pintarCreyente(await api('/api/creyente', { activo: prender })); } catch (e) { alert(e.message); } };
+cargarCreyente(); setInterval(cargarCreyente, 15000);
 </script>
 </body>
 </html>

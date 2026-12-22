@@ -253,7 +253,7 @@ async function correrTrabajo(t, carril) {
     for (const p of f.pasos) {
       t.paso = p.titulo || p.cmd + ' ' + p.args.join(' '); t.log += `\n▶ ${t.paso}\n`; CRONO.pasoEmpieza(t.id, `${f.titulo} · ${String(p.titulo || p.args.slice(0, 3).join(' ')).slice(0, 90)}`);
       if (t.parar) { t.estado = 'pausado'; t.parar = false; t.log += '\n⏸ Parado por ti.\n'; fallo = true; break; }
-      const code = await new Promise(r => { const h = spawn(p.cmd, p.args, { cwd: RAIZ, env: { ...process.env, COSTO_TRABAJO: String(t.id) }, windowsHide: true }); hijos.set(t.id, h); const a = c => { t.log = (t.log + c).slice(-12000); CRONO.salida(t.id, c); marcar(); }; h.stdout.on('data', a); h.stderr.on('data', a); h.on('error', e => { a(String(e)); r(1); }); h.on('close', r); });
+      const code = await new Promise(r => { const h = spawn(p.cmd, p.args, { cwd: RAIZ, env: { ...process.env, COSTO_TRABAJO: String(t.id), ...(require('./creyente').activo() ? { VOZ_FORZADA: 'gratis' } : {}) }, windowsHide: true }); hijos.set(t.id, h); const a = c => { t.log = (t.log + c).slice(-12000); CRONO.salida(t.id, c); marcar(); }; h.stdout.on('data', a); h.stderr.on('data', a); h.on('error', e => { a(String(e)); r(1); }); h.on('close', r); });
       hijos.delete(t.id); CRONO.cierraPaso(t.id);
       if (t.parar) { t.estado = 'pausado'; t.parar = false; t.log += '\n⏸ Parado por ti. «Reanudar» repite este paso; lo ya hecho (guion, voz…) se reutiliza.\n'; fallo = true; break; }
       if (code !== 0 && !p.opcional) { t.estado = 'falló'; t.log += `\n✖ terminó con código ${code}\n`; fallo = true; break; }
@@ -266,7 +266,7 @@ async function correrTrabajo(t, carril) {
     }
     t.paso = null;
     if (t.cancelar) { descartar(t); fallo = true; }
-    if (!fallo) { t.fase++; if (f.pausa) { t.estado = 'por aprobar'; t.pausa = f.pausa; if (f.pausa === 'guion') try { previaDeTrabajo(t); } catch (e) { anotar('Voz previa:', e.message); } } else t.estado = t.fase >= t.fases.length ? 'listo' : 'en cola'; }
+    if (!fallo) { t.fase++; if (f.pausa) { t.estado = 'por aprobar'; t.pausa = f.pausa; setImmediate(revisarCreyente); if (f.pausa === 'guion') try { previaDeTrabajo(t); } catch (e) { anotar('Voz previa:', e.message); } } else t.estado = t.fase >= t.fases.length ? 'listo' : 'en cola'; }
   } catch (e) { t.estado = 'falló'; t.paso = null; t.log += String(e); }
   if (t.estado === 'listo' || t.estado === 'falló') { t.fin = new Date().toISOString(); try { const d = path.join(G.DM, 'gestor', 'logs'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `trabajo-${t.id}.log`), t.log); } catch { /* opcional */ } }
   t.desdeEstado = new Date().toISOString(); if (t.estado === 'por aprobar') CRONO.marca(t.id, `pausa: espera tu aprobación (${t.pausa})`); if (['listo', 'falló'].includes(t.estado)) CRONO.resumen(t.id);
@@ -433,7 +433,7 @@ function pendiente(id, pausa) { const t = trabajos.find(x => x.id === Number(id)
 const seguir = t => { if (t.pausa) CRONO.espera(t.id, `por tu aprobación (${t.pausa})`, t.desdeEstado); t.desdeEstado = new Date().toISOString(); t.estado = 'en cola'; t.pausa = null; guardarTrabajos(); bombear(); };
 const DG = require('../edl/dirigirGuion');
 // Voz de cada video: la elige la dueña al aprobar (gratis = voz local, eleven = ElevenLabs). Sin elegir, la regla de siempre (vozLocal.toca).
-const vozDe = g => g.voz || (require('../vozLocal').toca(g, g.canal) ? 'gratis' : 'eleven');
+const vozDe = g => (require('./creyente').activo() ? 'gratis' : g.voz || (require('../vozLocal').toca(g, g.canal) ? 'gratis' : 'eleven'));
 app.get('/api/voz', (req, res) => { try { const t = trabajos.find(x => x.id === Number(req.query.id)); if (!t || !t.nombres) throw new Error('trabajo desconocido'); ok(res, t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); return g ? { nombre: n, canal: g.canal, voz: vozDe(g), hecha: fs.existsSync(path.join(dirNoticia(n), 'palabras.json')) } : null; }).filter(Boolean)); } catch (e) { mal(res, e); } });
 app.post('/api/voz', (req, res) => {
   try {
@@ -609,6 +609,14 @@ app.get('/api/guion-pendiente', (req, res) => {
   } catch (e) { mal(res, e); }
 });
 // guiones: { nombre: textoDelGuion }. Si el texto cambió se rehacen las frases con su rol (1 llamada barata) para que las tomas sigan el guion nuevo; la voz aún no se ha pagado.
+// MODO CREYENTE (gestor/creyente.js): aprueba todo solo y con voz gratis. Botón arriba de todo en la superapp y /creyente en Telegram.
+const CREY = require('./creyente');
+const leerPropio = async ruta => { const r = await fetch(`http://127.0.0.1:${PUERTO}${ruta}`); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; };
+let creyenteOcupado = false;
+async function revisarCreyente() { if (creyenteOcupado || !CREY.activo()) return; creyenteOcupado = true; try { await CREY.revisar(trabajos, { pedir: pedirPropio, leerApi: leerPropio, log: (...a) => anotar(...a), avisar: txt => (botTG ? botTG.enviar('sendMessage', { text: txt }).catch(() => {}) : null) }); } catch (e) { anotar('Creyente:', e.message); } finally { creyenteOcupado = false; } }
+app.get('/api/creyente', (req, res) => ok(res, CREY.leer()));
+app.post('/api/creyente', (req, res) => { try { const v = CREY.fijar(Boolean((req.body || {}).activo), { por: String((req.body || {}).por || 'superapp').slice(0, 20) }); anotar(`Modo creyente ${v.activo ? 'PRENDIDO' : 'apagado'} (${v.por})`); if (v.activo) setImmediate(revisarCreyente); ok(res, v); } catch (e) { mal(res, e); } });
+setInterval(revisarCreyente, 3000).unref();
 app.post('/api/aprobar-guion', async (req, res) => {
   try {
     const t = pendiente(req.body.id, 'guion'), editados = req.body.guiones || {}, cambios = [], cambiosCita = [];

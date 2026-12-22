@@ -28,7 +28,8 @@ function llamadaReal(token) {
   };
 }
 
-const esperandoGuion = t => t && t.estado === 'por aprobar' && t.pausa === 'guion' && Array.isArray(t.nombres) && t.nombres.length;
+const esperaCreyente = t => require('./creyente').activo() && t.creyente !== `${t.pausa}:${t.fase}`; // modo creyente: se aprueba solo, no se manda al teléfono
+const esperandoGuion = t => t && t.estado === 'por aprobar' && t.pausa === 'guion' && Array.isArray(t.nombres) && t.nombres.length && !esperaCreyente(t);
 
 function textoGuion(t, g, i, n) {
   const cab = `${g.error ? `⚠️ No se pudo reescribir (${g.error}); el guion quedó como estaba.\n\n` : ''}📝 Guion por aprobar · #${t.id}${n > 1 ? ` (${i + 1}/${n})` : ''}\n${g.canal || ''}${g.titulo ? ' · ' + g.titulo : ''}${g.voz ? `\n🎙 Voz: ${g.voz === 'gratis' ? 'gratis (local)' : 'ElevenLabs'}` : ''}\n\n`;
