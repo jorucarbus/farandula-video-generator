@@ -28,7 +28,7 @@ function llamadaReal(token) {
   };
 }
 
-const esperaCreyente = t => require('./creyente').activo() && t.creyente !== `${t.pausa}:${t.fase}`; // modo creyente: se aprueba solo, no se manda al teléfono
+const esperaCreyente = t => require('./creyente').pendiente(t); // modo creyente: se aprueba solo, no se manda al teléfono
 const esperandoGuion = t => t && t.estado === 'por aprobar' && t.pausa === 'guion' && Array.isArray(t.nombres) && t.nombres.length && !esperaCreyente(t);
 
 function textoGuion(t, g, i, n) {

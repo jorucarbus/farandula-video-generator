@@ -253,7 +253,7 @@ async function correrTrabajo(t, carril) {
     for (const p of f.pasos) {
       t.paso = p.titulo || p.cmd + ' ' + p.args.join(' '); t.log += `\n▶ ${t.paso}\n`; CRONO.pasoEmpieza(t.id, `${f.titulo} · ${String(p.titulo || p.args.slice(0, 3).join(' ')).slice(0, 90)}`);
       if (t.parar) { t.estado = 'pausado'; t.parar = false; t.log += '\n⏸ Parado por ti.\n'; fallo = true; break; }
-      const code = await new Promise(r => { const h = spawn(p.cmd, p.args, { cwd: RAIZ, env: { ...process.env, COSTO_TRABAJO: String(t.id), ...(require('./creyente').activo() ? { VOZ_FORZADA: 'gratis' } : {}) }, windowsHide: true }); hijos.set(t.id, h); const a = c => { t.log = (t.log + c).slice(-12000); CRONO.salida(t.id, c); marcar(); }; h.stdout.on('data', a); h.stderr.on('data', a); h.on('error', e => { a(String(e)); r(1); }); h.on('close', r); });
+      const code = await new Promise(r => { const h = spawn(p.cmd, p.args, { cwd: RAIZ, env: { ...process.env, COSTO_TRABAJO: String(t.id), ...(t.creyente ? { VOZ_FORZADA: 'gratis' } : {}) }, windowsHide: true }); hijos.set(t.id, h); const a = c => { t.log = (t.log + c).slice(-12000); CRONO.salida(t.id, c); marcar(); }; h.stdout.on('data', a); h.stderr.on('data', a); h.on('error', e => { a(String(e)); r(1); }); h.on('close', r); });
       hijos.delete(t.id); CRONO.cierraPaso(t.id);
       if (t.parar) { t.estado = 'pausado'; t.parar = false; t.log += '\n⏸ Parado por ti. «Reanudar» repite este paso; lo ya hecho (guion, voz…) se reutiliza.\n'; fallo = true; break; }
       if (code !== 0 && !p.opcional) { t.estado = 'falló'; t.log += `\n✖ terminó con código ${code}\n`; fallo = true; break; }
@@ -295,7 +295,7 @@ app.post('/api/preparar', (req, res) => {
 // Crear video desde un link: uno solo o con su gemelo (canal hermano). Usa la tubería automática (Gemini + voz ElevenLabs).
 app.post('/api/crear-video', async (req, res) => {
   try {
-    const { link, canal, carpeta, gemelo, fuentes: fuentesTexto, instruccion, web, trama, revisarGuion, revisarCarpetas } = req.body || {};
+    const { link, canal, carpeta, gemelo, fuentes: fuentesTexto, instruccion, web, trama, revisarGuion, revisarCarpetas, creyente } = req.body || {};
     // Varias fuentes en una caja (links uno por línea y/o texto pegado). "link" suelto sigue valiendo (compatibilidad).
     const FM = require('../edl/fuentesMultiples'), fuentes = FM.parsearFuentes(fuentesTexto || link || '');
     if (!fuentes.length) throw new Error('pon al menos una fuente: un link que empiece con http:// o https://, o pega el texto de la noticia (mínimo una línea de 20 letras)');
@@ -306,9 +306,9 @@ app.post('/api/crear-video', async (req, res) => {
     const tmpP = path.join(G.DM, 'tmp'); fs.mkdirSync(tmpP, { recursive: true }); const fPedido = path.join(tmpP, `pedido-${nombre}.json`);
     const hermano = gemelo ? canales.hermanoDe(canal) : null; if (gemelo && !hermano) throw new Error(`"${ficha.nombre}" no tiene canal hermano en canales.json`);
     fs.writeFileSync(fPedido, JSON.stringify({ fuentes, instruccion: String(instruccion || '').slice(0, 4000), web: Boolean(web), trama: Boolean(trama), canal: ficha.nombre, carpeta, gemelo: Boolean(gemelo), revisarGuion: revisarGuion !== false, revisarCarpetas: revisarCarpetas !== false }));
-    const titulo = `Video: ${ficha.nombre}${gemelo ? ' + gemelo' : ''} · ${FM.etiquetaDe(fuentes[0])}${fuentes.length > 1 ? ` (+${fuentes.length - 1} fuente(s))` : ''}${web ? ' · con contexto web' : ''}`;
-    const v = armarVideo({ nombre, fPedido, canalesDe: [ficha].concat(hermano ? [hermano] : []), carpeta, gemelo, revG: revisarGuion !== false, revC: revisarCarpetas !== false });
-    const t = encolar(titulo, v.fases[0].pasos, { fases: v.fases, nombres: v.nombres, carpetaElegida: carpeta, canales: v.canales });
+    const titulo = `${creyente ? '🙏 ' : ''}Video: ${ficha.nombre}${gemelo ? ' + gemelo' : ''} · ${FM.etiquetaDe(fuentes[0])}${fuentes.length > 1 ? ` (+${fuentes.length - 1} fuente(s))` : ''}${web ? ' · con contexto web' : ''}`;
+    const v = armarVideo({ nombre, fPedido, canalesDe: [ficha].concat(hermano ? [hermano] : []), carpeta, gemelo, revG: Boolean(creyente) || revisarGuion !== false, revC: Boolean(creyente) || revisarCarpetas !== false }); // creyente: las pausas existen (material incluido) pero se aprueban solas
+    const t = encolar(titulo, v.fases[0].pasos, { fases: v.fases, nombres: v.nombres, carpetaElegida: carpeta, canales: v.canales, ...(creyente ? { creyente: true } : {}) });
     ok(res, { id: t.id, creado: t.creado, salidas: v.nombres.map(n => `${n}.mp4`), nombres: v.nombres });
   } catch (e) { mal(res, e); }
 });
@@ -433,7 +433,7 @@ function pendiente(id, pausa) { const t = trabajos.find(x => x.id === Number(id)
 const seguir = t => { if (t.pausa) CRONO.espera(t.id, `por tu aprobación (${t.pausa})`, t.desdeEstado); t.desdeEstado = new Date().toISOString(); t.estado = 'en cola'; t.pausa = null; guardarTrabajos(); bombear(); };
 const DG = require('../edl/dirigirGuion');
 // Voz de cada video: la elige la dueña al aprobar (gratis = voz local, eleven = ElevenLabs). Sin elegir, la regla de siempre (vozLocal.toca).
-const vozDe = g => (require('./creyente').activo() ? 'gratis' : g.voz || (require('../vozLocal').toca(g, g.canal) ? 'gratis' : 'eleven'));
+const vozDe = g => g.voz || (require('../vozLocal').toca(g, g.canal) ? 'gratis' : 'eleven');
 app.get('/api/voz', (req, res) => { try { const t = trabajos.find(x => x.id === Number(req.query.id)); if (!t || !t.nombres) throw new Error('trabajo desconocido'); ok(res, t.nombres.map(n => { const g = leerJ(path.join(dirNoticia(n), 'guion.json')); return g ? { nombre: n, canal: g.canal, voz: vozDe(g), hecha: fs.existsSync(path.join(dirNoticia(n), 'palabras.json')) } : null; }).filter(Boolean)); } catch (e) { mal(res, e); } });
 app.post('/api/voz', (req, res) => {
   try {
@@ -609,13 +609,11 @@ app.get('/api/guion-pendiente', (req, res) => {
   } catch (e) { mal(res, e); }
 });
 // guiones: { nombre: textoDelGuion }. Si el texto cambió se rehacen las frases con su rol (1 llamada barata) para que las tomas sigan el guion nuevo; la voz aún no se ha pagado.
-// MODO CREYENTE (gestor/creyente.js): aprueba todo solo y con voz gratis. Botón arriba de todo en la superapp y /creyente en Telegram.
+// VIDEO CREYENTE (gestor/creyente.js): el video marcado se aprueba solo y con voz gratis (botón «Creyente» junto a «Crear video»).
 const CREY = require('./creyente');
 const leerPropio = async ruta => { const r = await fetch(`http://127.0.0.1:${PUERTO}${ruta}`); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; };
 let creyenteOcupado = false;
-async function revisarCreyente() { if (creyenteOcupado || !CREY.activo()) return; creyenteOcupado = true; try { await CREY.revisar(trabajos, { pedir: pedirPropio, leerApi: leerPropio, log: (...a) => anotar(...a), avisar: txt => (botTG ? botTG.enviar('sendMessage', { text: txt }).catch(() => {}) : null) }); } catch (e) { anotar('Creyente:', e.message); } finally { creyenteOcupado = false; } }
-app.get('/api/creyente', (req, res) => ok(res, CREY.leer()));
-app.post('/api/creyente', (req, res) => { try { const v = CREY.fijar(Boolean((req.body || {}).activo), { por: String((req.body || {}).por || 'superapp').slice(0, 20) }); anotar(`Modo creyente ${v.activo ? 'PRENDIDO' : 'apagado'} (${v.por})`); if (v.activo) setImmediate(revisarCreyente); ok(res, v); } catch (e) { mal(res, e); } });
+async function revisarCreyente() { if (creyenteOcupado || !trabajos.some(CREY.pendiente)) return; creyenteOcupado = true; try { await CREY.revisar(trabajos, { pedir: pedirPropio, leerApi: leerPropio, log: (...a) => anotar(...a), avisar: txt => (botTG ? botTG.enviar('sendMessage', { text: txt }).catch(() => {}) : null) }); } catch (e) { anotar('Creyente:', e.message); } finally { creyenteOcupado = false; } }
 setInterval(revisarCreyente, 3000).unref();
 app.post('/api/aprobar-guion', async (req, res) => {
   try {

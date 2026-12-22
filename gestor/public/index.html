@@ -56,8 +56,6 @@
   @media (prefers-color-scheme: dark) { :root { --c-producir:#60a5fa; --c-vivo:#fb7185; --c-pod:#a78bfa; --c-fuentes:#22d3ee; --c-material:#fbbf24; --c-ajustes:#94a3b8; } }
   body[data-area=producir] { --area:var(--c-producir); } body[data-area=fuentes] { --area:var(--c-fuentes); } body[data-area=material] { --area:var(--c-material); } body[data-area=ajustes] { --area:var(--c-ajustes); }
   header { border-bottom:3px solid var(--area); }
-  #bCreyente { font-weight:700; margin-right:8px; } #bCreyente.on { background:#7c3aed; border-color:#7c3aed; color:#fff; box-shadow:0 0 0 3px rgba(124,58,237,.25); }
-  body.creyente header { border-bottom-color:#7c3aed; }
   nav { display:flex; flex-wrap:wrap; gap:2px 10px; align-items:center; }
   nav .grupo { display:inline-flex; align-items:center; gap:1px; padding:2px 4px 2px 8px; border-radius:10px; background:color-mix(in srgb, var(--g) 7%, transparent); }
   nav .grupo > small { font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--g); margin-right:2px; }
@@ -117,7 +115,6 @@
 </head>
 <body>
 <header>
-  <button class="b" id="bCreyente" title="Creyente: aprueba todo solo (guion, carpetas, reparto) sin ver ni oír, y la voz es siempre la gratis">👀 Creyente: apagado</button>
   <h1>Superapp de videos</h1>
   <nav id="nav"></nav>
   <span style="flex:1"></span><span id="servicios" class="chip gris" title="El descargador (Selector) se enciende solo; si está apagado, pulsa Iniciar todo">Descargador: …</span> <button class="b p" id="bIniciarTodo" title="Enciende todo lo que usa la superapp (gestor y descargador)">▶ Iniciar todo</button> <button class="b" id="bResp" title="Guarda en Drive las etiquetas, la calidad y los rostros de todas las carpetas">Respaldar etiquetas en Drive</button> <span id="estado" class="chip gris">…</span>
@@ -546,17 +543,20 @@ function pintarFormulario(p) {
   const carpeta = el('input', { type: 'text', value: 'auto', autocomplete: 'off', style: 'min-width:260px' }); carpeta.setAttribute('list', 'dlCarpetas');
   const msg = el('div', {}), chk = (inp, txt, nota) => el('div', { className: 'fila' }, el('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, inp, txt, nota ? el('span', { className: 'chip gris' }, nota) : ''));
   const ir = el('button', { className: 'b p', textContent: 'Crear video' });
-  ir.onclick = async () => {
+  // Creyente: mismo video, pero sin aprobaciones (guion, carpetas y reparto pasan solos) y con voz gratis. Solo canal y gemelo.
+  const cre = el('button', { className: 'b', style: 'background:#7c3aed;border-color:#7c3aed;color:#fff;margin-left:6px', textContent: '🙏 Creyente', title: 'Hace el video sin pedir aprobación: guion, carpetas y reparto pasan solos, con voz gratis. Tú solo eliges el canal y si va con gemelo.' });
+  const crear = async (boton, creyente) => {
     msg.replaceChildren();
     if (!canal.value) { msg.append(el('div', { className: 'msg' }, '⚠ Elige el canal antes de crear el video.')); canal.focus(); return; }
     try {
-      await ocupado(ir, 'Creando…', async () => {
-        const res = await api('/api/crear-video', { fuentes: fuentes.value, instruccion: instr.value.trim(), web: web.checked, trama: trama.checked, canal: canal.value, carpeta: carpeta.value.trim() || 'auto', gemelo: gem.checked, revisarGuion: revG.checked, revisarCarpetas: revC.checked });
-        p.jobId = res.id; p.creado = res.creado; p.titulo = `${canal.value}${gem.checked ? ' + gemelo' : ''} · ${(fuentes.value.match(/https?:\/\/(?:www\.)?([^\/\s]+)/) || [])[1] || 'texto'}`; cGuardar(); trabajosCache.push({ id: res.id, estado: 'en cola', etapas: [], fase: 0, log: '', titulo: p.titulo });
+      await ocupado(boton, 'Creando…', async () => {
+        const res = await api('/api/crear-video', { fuentes: fuentes.value, instruccion: instr.value.trim(), web: web.checked, trama: trama.checked, canal: canal.value, carpeta: carpeta.value.trim() || 'auto', gemelo: gem.checked, revisarGuion: revG.checked, revisarCarpetas: revC.checked, creyente });
+        p.jobId = res.id; p.creado = res.creado; p.titulo = `${creyente ? '🙏 ' : ''}${canal.value}${gem.checked ? ' + gemelo' : ''} · ${(fuentes.value.match(/https?:\/\/(?:www\.)?([^\/\s]+)/) || [])[1] || 'texto'}`; cGuardar(); trabajosCache.push({ id: res.id, estado: 'en cola', etapas: [], fase: 0, log: '', titulo: p.titulo });
         pintarProgreso(p); pintarTabs();
       });
     } catch (e) { msg.append(el('div', { className: 'msg' }, '⚠ ' + e.message)); }
   };
+  ir.onclick = () => crear(ir, false); cre.onclick = () => crear(cre, true);
   // Resumen de tema: los videos que ya subieron los creadores vigilados (Eddy, Dayane…) sobre un mismo chisme, como fuentes de UN video.
   const rq = el('input', { type: 'text', placeholder: 'ej. Itatí López, Jay Lexis', style: 'flex:1;min-width:220px' });
   const rdias = el('select', {}, ...[[1, 'último día'], [3, 'últimos 3 días'], [7, 'última semana'], [14, '2 semanas'], [30, 'último mes']].map(([v, tx]) => el('option', { value: v, textContent: tx, selected: v === 7 })));
@@ -587,7 +587,7 @@ function pintarFormulario(p) {
     el('div', { className: 'fila' }, el('label', {}, 'Canal', canal), el('label', {}, 'Carpeta de clips (Drive)', carpeta), el('span', { className: 'chip gris', style: 'align-self:end', title: 'Lee las carpetas de Drive y elige la del artista más mencionado en la noticia' }, 'auto = detectar desde la noticia'), el('label', { style: 'flex-direction:row;align-items:center;gap:6px;margin-top:16px' }, gem, ' también el gemelo (canal hermano)')),
     chk(revG, ' aprobar el guion antes de grabar la voz', 'lo lees, lo editas y recién ahí sigue'),
     chk(revC, ' aprobar las carpetas y la distribución por guion antes de renderizar', 'corriges o sumas carpetas y eliges qué carpeta pone las tomas de cada frase'),
-    el('div', { className: 'fila' }, ir, el('span', { className: 'chip gris' }, 'usa Gemini y voz: ElevenLabs en noticias de canales que monetizan, gratis en los demás')), msg));
+    el('div', { className: 'fila' }, ir, cre, el('span', { className: 'chip gris' }, 'usa Gemini y voz: ElevenLabs en noticias de canales que monetizan, gratis en los demás')), msg));
 }
 
 // Barra de etapas: qué ya pasó, qué está corriendo y qué espera tu visto bueno.
@@ -1257,11 +1257,6 @@ async function cargarCostos() {
     tabla('Por proveedor', r.porProveedor), tabla('Por tarea', r.porTarea, 25), tabla('Por trabajo / en vivo', r.porTrabajo), tabla('Por día', r.porDia, 31), tabla('Por modelo', r.porModelo));
 }
 $('#cDias').onchange = cargarCostos;
-// MODO CREYENTE (gestor/creyente.js): botón arriba de todo. Prendido = todo se aprueba solo y la voz es la gratis.
-function pintarCreyente(v) { const b = $('#bCreyente'), on = Boolean(v && v.activo); b.classList.toggle('on', on); document.body.classList.toggle('creyente', on); b.textContent = on ? '🙏 Creyente: PRENDIDO' : '👀 Creyente: apagado'; b.dataset.on = on ? '1' : ''; }
-async function cargarCreyente() { try { pintarCreyente(await api('/api/creyente')); } catch { /* sin gestor */ } }
-$('#bCreyente').onclick = async () => { const prender = !$('#bCreyente').dataset.on; if (prender && !confirm('Modo creyente: todo se aprueba solo, sin que veas ni oigas nada, y la voz será siempre la gratis. ¿Prender?')) return; try { pintarCreyente(await api('/api/creyente', { activo: prender })); } catch (e) { alert(e.message); } };
-cargarCreyente(); setInterval(cargarCreyente, 15000);
 </script>
 </body>
 </html>
