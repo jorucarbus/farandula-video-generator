@@ -23,9 +23,12 @@ test('noticia grave: difuminado aunque la carpeta o la toma pidan sticker; carpe
   assert.equal(s.toma({ carpeta: 'Otra', id: 'z', ss: 0 }), undefined); assert.ok(s.protegida('_episodio-x'));
 });
 
-test('no más de 3 cubiertas seguidas con «solo si hay escote»; con «siempre» no hay tope', () => {
+test('a lo más 1 de cada 3 tomas cubierta (2026-12-27): si hay otra, se busca una limpia; tras 6 intentos se acepta la cubierta', () => {
   const e = nivel => { const s = sesion({ Ana: { nivel, modo: 'sticker' } }, () => ({ estado: 'sticker' })); return [1, 2, 3, 4, 5, 6, 7, 8].map(i => s.toma({ carpeta: 'Ana', id: 'a' + i, ss: 0 }).estado); };
-  assert.deepEqual(e('escote'), ['sticker', 'sticker', 'sticker', 'otra', 'otra', 'otra', 'otra', 'sticker']); assert.ok(e('siempre').every(x => x === 'sticker'));
+  const tope = ['sticker', 'otra', 'otra', 'otra', 'otra', 'otra', 'otra', 'sticker'];
+  assert.deepEqual(e('escote'), tope); assert.deepEqual(e('siempre'), tope); // «otra» nunca deja una toma sin tapar: cambia la toma
+  const mezcla = sesion({ Ana: { nivel: 'escote', modo: 'sticker' } }, x => ({ estado: /[147]$/.test(x.id) ? 'sticker' : 'normal' }));
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map(i => mezcla.toma({ carpeta: 'Ana', id: 'a' + i, ss: 0 }).estado), ['sticker', 'normal', 'normal', 'sticker', 'normal', 'normal', 'sticker']);
 });
 
 test('con una tarjeta encima, la toma cerrada se cambia por la cubierta si se puede', () => {

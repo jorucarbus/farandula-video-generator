@@ -254,6 +254,19 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
     // COLA tras la voz (mínimo de 60 s): solo tomas de video, sin repetir el dato de la última frase
     if (cfg.cola && cfg.cola.t1 - cfg.cola.t0 > 0.5) { const u = tramos4[tramos4.length - 1]; if (u && u.dato && cfg.cola.t0 <= u.b + 0.2) u.b = Math.max(u.b, cfg.cola.t1); else tramos4.push({ a: cfg.cola.t0, b: cfg.cola.t1, dato: true }); }
     const pendientes = [...pedidos].sort((p, q) => V[p.k].t0 - V[q.k].t0); let ri = 0, nProt = 0; const protegidas = [];
+    // TRAMOS (pedido de ella, 2026-12-27): con poco material, una toma puede volver, pero SIEMPRE otro pedazo suyo (sin tocar ni un segundo ya
+    // usado) y en otro orden, nunca a menos de 4 cortes de su última salida. M.previos: los tramos que usó el video principal (el gemelo los evita).
+    const tramosDe = new Map(Object.entries(M.previos || {}).map(([k, v]) => [k, v.map(x => [...x])])), recientes = [], agotadas = new Set();
+    for (const r of pedidos) if (Number.isFinite(r.ss)) { if (!tramosDe.has(r.id)) tramosDe.set(r.id, []); tramosDe.get(r.id).push([r.ss, r.ss + USO_MAX_S + E.TRANS]); } // los pedazos que el director pidió quedan reservados desde el inicio
+    const pedazo = (id, info, dur, base) => {
+      const L = dur + E.TRANS, maxS = Math.max(0, (info.duracion || USO_MAX_S) - L), us = tramosDe.get(id) || [];
+      if (!us.length) return base;
+      let mejor = null; for (let s0 = 0; s0 <= maxS + 1e-6; s0 += 0.25) if (us.every(([a, b]) => s0 + L <= a - 0.2 || s0 >= b + 0.2) && (mejor === null || Math.abs(s0 - base) < Math.abs(mejor - base))) mejor = s0;
+      return mejor;
+    };
+    // la siguiente de la fila que no haya salido en los últimos 4 cortes (con pocas tomas, en los últimos n−1)
+    const tomar = cq => { const v = Math.min(4, Math.max(0, new Set(cq.ids.filter(x => !agotadas.has(x))).size - 1)), ult = recientes.slice(recientes.length - v); const j = cq.pool.findIndex(x => !ult.includes(x)); return cq.pool.splice(j >= 0 ? j : 0, 1)[0]; };
+    const reordenar = (ids, n) => { const o = n % 2 ? [...ids].reverse() : [...ids.slice(Math.ceil(ids.length / 2)), ...ids.slice(0, Math.ceil(ids.length / 2))]; return o.filter(x => !agotadas.has(x)); };
     for (const tr of tramos4) {
       const cortes = []; let cur = tr.a;
       while (tr.b - cur > 0.5) {
@@ -265,14 +278,16 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
           const resto = Math.max(0.6, segB - cur), obj = resto / Math.max(1, Math.ceil(resto / MAXC - 1e-9));
           dur = alPalabra(cur + obj, Math.max(cur + 1.0, cur + obj - 0.35), Math.min(cur + MAXC, tope, cur + obj + 0.35)) - cur;
           if (!(dur >= 1.0)) dur = Math.min(MAXC, Math.max(obj, 1.0), tope - cur);
-          const cq = colaDe(clv); id = cq.pool.shift();
+          const cq = colaDe(clv); id = tomar(cq);
           if (!id && M.pocas && M.pocas(clv)) { const o = [...new Set(['protagonista', ...(M.porBeat ? [...M.porBeat.values()].map(x => x.clave) : [])])].filter(x => x !== clv).map(colaDe).find(x => x.pool.length); if (o) id = o.pool.shift(); } // carpeta con pocas tomas sin letras: se completa con quien más sale en el video, no se repite
-          if (!id) { if (!cq.ids.length && clv !== 'protagonista') cq.ids = colaDe('protagonista').ids; if (!cq.ids.length && protegidas.length) { const c = protegidas[nProt++ % protegidas.length]; cortes.push({ ...c, t0: cur, t1: cur + dur, marcas: [], enc: null }); if (nProt === 1) avisos.push('PROTECCIÓN: no quedan tomas que se puedan proteger; se repiten las ya listas'); cur += dur; continue; } if (!cq.ids.length) { avisos.push('el montaje no tiene clips'); break; } cq.ciclo++; cq.pool.push(...cq.ids); id = cq.pool.shift(); if (cq.ciclo === 1) avisos.push('el montaje reutiliza tomas (otro tramo del mismo clip) a los ' + cur.toFixed(1) + ' s'); }
+          if (!id) { if (!cq.ids.length && clv !== 'protagonista') cq.ids = colaDe('protagonista').ids; if (!cq.ids.length && protegidas.length) { const c = protegidas[nProt++ % protegidas.length]; cortes.push({ ...c, t0: cur, t1: cur + dur, marcas: [], enc: null }); if (nProt === 1) avisos.push('PROTECCIÓN: no quedan tomas que se puedan proteger; se repiten las ya listas'); cur += dur; continue; } if (!cq.ids.length) { avisos.push('el montaje no tiene clips'); break; } cq.ciclo++; cq.pool.push(...(reordenar(cq.ids, cq.ciclo).length ? reordenar(cq.ids, cq.ciclo) : cq.ids)); id = tomar(cq); if (cq.ciclo === 1) avisos.push('el montaje reutiliza tomas (otro tramo del mismo clip) a los ' + cur.toFixed(1) + ' s'); }
           ciclo = cq.ciclo;
         }
         const info = (cfg.clips || {})[id] || M.info(id); if (!info) { avisos.push('clip ' + id + ' no disponible; se omite'); continue; }
         // Protección del pecho (edl/proteccion.js): la toma se cambia por su versión encuadrada o cubierta; si no se puede proteger, se usa otra
-        const ss = pedido ? pedido.ss : Math.max(0, Math.min(((info.rostro && info.rostro.t) || 0) + (ciclo ? ciclo * 1.1 : 0), Math.max(0, (info.duracion || USO_MAX_S) - dur - E.TRANS))), marcas = []; // al reutilizar un clip se toma otro tramo suyo
+        const ss0 = Math.max(0, Math.min((info.rostro && info.rostro.t) || 0, Math.max(0, (info.duracion || USO_MAX_S) - dur - E.TRANS)));
+        let ss = pedido ? pedido.ss : pedazo(id, info, dur, ss0); const marcas = []; // al reutilizar un clip se toma OTRO pedazo suyo, sin solaparse
+        if (ss === null) { agotadas.add(id); if (colaDe(claveBeat(beatEn(cur))).ids.some(x => !agotadas.has(x))) continue; ss = ss0; } // ya no le queda pedazo libre: sale de la fila (si no queda ninguna, se acepta repetir)
         const ssF = cfg.ajustarSs ? Math.min(cfg.ajustarSs(info.ruta, ss), Math.max(ss, (info.duracion || USO_MAX_S) - dur - E.TRANS)) : ss;
         const pr = cfg.proteger ? cfg.proteger(info, ssF, tarjetas.some(([a, b]) => a < cur + dur + E.TRANS && b > cur)) : undefined;
         if (pr === null || (pr && pr.estado === 'otra')) { if (pr === null) for (const c of colas.values()) { c.ids = c.ids.filter(x => x !== id); for (let j; (j = c.pool.indexOf(id)) >= 0;) c.pool.splice(j, 1); } else colaDe(claveBeat(beatEn(cur))).pool.push(id); continue; }
@@ -296,7 +311,8 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
         }
         // Reencuadre: si una tarjeta tapa la parte baja del video mientras sale este tramo y la cara queda debajo, la toma se sube dentro de su tarjeta (sin círculo de por medio: las marcas van en coordenadas fijas)
         let enc = null; if (!marcas.length && (cerca ? pr.donde : info.caras) && tarjetas.some(([a, b]) => a < cur + dur + E.TRANS && b > cur)) { enc = cerca ? encuadreParaTarjeta([{ t: 0, caras: [{ cx: pr.donde[0], cy: pr.donde[1], w: pr.donde[2] * 2, h: pr.donde[2] * 2 * 9 / 16, p: 1 }] }], 720, 1280, 0, 1) : encuadreParaTarjeta(info.caras, info.ancho, info.alto, ssF, dur + E.TRANS); if (enc) avisos.push('reencuadre de la toma a los ' + cur.toFixed(1) + ' s (una tarjeta tapaba la cara)'); }
-        const listo = pr && pr.estado !== 'normal'; if (pr) protegidas.push({ clip: listo ? pr.ruta : info.ruta, ss: listo ? 0 : ssF }); cortes.push({ clip: listo ? pr.ruta : info.ruta, ss: listo ? 0 : ssF, t0: cur, t1: cur + dur, marcas, enc }); rutasUsadas.add(info.ruta); cur += dur;
+        const listo = pr && pr.estado !== 'normal'; if (pr) protegidas.push({ clip: listo ? pr.ruta : info.ruta, ss: listo ? 0 : ssF }); cortes.push({ clip: listo ? pr.ruta : info.ruta, ss: listo ? 0 : ssF, ssFuente: +ssF.toFixed(2), t0: cur, t1: cur + dur, marcas, enc }); rutasUsadas.add(info.ruta); cur += dur;
+        if (!pedido) { if (!tramosDe.has(id)) tramosDe.set(id, []); tramosDe.get(id).push([ssF, ssF + dur + E.TRANS]); } recientes.push(id);
       }
       if (cortes.length) { // un resto mínimo se absorbe en la última toma; el montaje de este tramo termina donde termina el dato
         const ult = cortes[cortes.length - 1]; if (tr.b - ult.t1 > 0 && tr.b - ult.t1 < 0.5) ult.t1 = Math.min(tr.b, ult.t0 + MAXC);

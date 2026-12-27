@@ -129,9 +129,9 @@ def cerca():
     """Ventana 9:16 que sigue despacio a la cara y deja el pecho fuera en TODOS los cuadros. None si la cara no cabe o se veria pixelada."""
     g = cv2.getGaussianKernel(61, 14).ravel(); S = np.stack([np.convolve(np.pad(F[:, k], 30, 'edge'), g, 'valid') for k in (0, 1)], 1); h1 = F[:, 2].max()
     abajo = S[:, 1] + (fondo - S[:, 1]).min()
-    for k in (2.6, 2.9, 3.3):
+    for k in (2.3, 2.6, 2.9, 3.3):  # 2.3: solo cara y cuello (2026-12-27: con caras chicas casi nunca cabia y todo salia con sticker)
         hh = k * h1; ww = hh * 9 / 16
-        if hh > H or ww > W or ww < float(os.environ.get('ESCOTE_ANCHO_MIN', 400)): continue
+        if hh > H or ww > W or ww < float(os.environ.get('ESCOTE_ANCHO_MIN', 360)): continue
         y0 = np.clip(abajo - hh, 0, None); x0 = np.clip(S[:, 0] - ww / 2, 0, W - ww)
         if (y0 + hh > fondo + 1).any() or (F[:, 1] - F[:, 2] * .95 < y0).any() or (np.abs(F[:, 0] - x0 - ww / 2) > ww * .22).any(): continue
         return x0, y0, ww, hh

@@ -6,12 +6,13 @@ const LIMITE = 0.35, MIN_CORTES = 8;
 
 function medir(elementos) {
   const cortes = (elementos || []).flatMap(e => (Array.isArray(e.cortes) ? e.cortes : [])).filter(c => c && c.clip);
-  const seg = new Map(); let total = 0;
-  for (const c of cortes) { const d = Math.max(0, (c.t1 || 0) - (c.t0 || 0)), k = path.basename(String(c.clip)).replace(/^(protegida|cubierta)-/, ''); seg.set(k, (seg.get(k) || 0) + d); total += d; }
+  const seg = new Map(), tramos = {}; let total = 0;
+  for (const c of cortes) { const d = Math.max(0, (c.t1 || 0) - (c.t0 || 0)), k = path.basename(String(c.clip)).replace(/^(protegida|cubierta)-/, ''); seg.set(k, (seg.get(k) || 0) + d); total += d;
+    const s0 = Number.isFinite(c.ssFuente) ? c.ssFuente : Number(c.ss) || 0; (tramos[k] = tramos[k] || []).push([+s0.toFixed(2), +(s0 + d + 0.4).toFixed(2)]); } // qué segundos de cada toma salieron (el gemelo usa otros)
   const [clip, s] = [...seg.entries()].sort((a, b) => b[1] - a[1])[0] || [null, 0];
   const peso = total ? s / total : 0;
   // clips: qué tomas salieron (el gemelo las deja para el final y sirve para medir cuánto se repiten entre los dos)
-  return { cortes: cortes.length, distintas: seg.size, masRepetida: clip, peso: Math.round(peso * 100) / 100, repetida: cortes.length >= MIN_CORTES && peso > LIMITE, clips: [...seg.keys()] };
+  return { cortes: cortes.length, distintas: seg.size, masRepetida: clip, peso: Math.round(peso * 100) / 100, repetida: cortes.length >= MIN_CORTES && peso > LIMITE, clips: [...seg.keys()], tramos };
 }
 
 module.exports = { medir, LIMITE, MIN_CORTES };

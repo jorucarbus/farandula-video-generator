@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto'), { 
 
 const DM = process.env.DATA_MOTOR_DIR || path.join(__dirname, '..', 'data-motor');
 const F = path.join(DM, 'biblioteca', 'proteccion.json'), CACHE = path.join(DM, 'protegidas'), STICKERS = path.join(DM, 'stickers'), GATITO = path.join(__dirname, '..', 'assets', 'stickers', 'gatito.png');
-const NIVELES = ['escote', 'siempre'], MODOS = ['sticker', 'blur'], CAMBIOS = ['normal', 'sticker', 'blur', 'descartar'], LARGO = 3.1, VERSION = 5, DIAS = 15;
+const NIVELES = ['escote', 'siempre'], MODOS = ['sticker', 'blur'], CAMBIOS = ['normal', 'sticker', 'blur', 'descartar'], LARGO = 3.1, VERSION = 6, DIAS = 15;
 const GRAVE = /\b(muri[oó]|muert|fallec|tragedia|tr[aá]gic|asesin|homicid|feminicid|violen|violaci|abus[oa]|agredi|golpiza|accident|hospital|enferm|c[aá]ncer|cirug|quir[oó]fano|infarto|funeral|luto|suicid|secuestr)/i;
 const REVELADORA = /(bikini|traje de ba[nñ]o|lencer|ropa interior|escot|desnud|topless|tanga|cors[eé]|top\b|halter|palabra de honor|strapless|hombros descubiertos|transparen|encaje|cierre frontal|cruzado)/i;
 
@@ -63,7 +63,7 @@ function protegerToma({ carpeta, id, ruta, ss, centro = 0.5, nivel, modo, cambio
 // activas: carpetas del video. Las tomas «del episodio» se protegen con el nivel más estricto de esas personas (no se reconoce a nadie por su cara).
 function crearSesion({ activas = [], texto = '', log = () => {}, proteger = protegerToma, deCarpeta = de } = {}) {
   const prot = new Map(activas.map(c => [c, deCarpeta(c)]).filter(([, x]) => x)); if (!prot.size) return null;
-  const grave = GRAVE.test(texto), estricta = [...prot].sort((a, b) => (b[1].adulta === false) - (a[1].adulta === false) || (b[1].nivel === 'siempre') - (a[1].nivel === 'siempre'))[0], hechas = []; let seguidas = 0, saltadas = 0;
+  const grave = GRAVE.test(texto), estricta = [...prot].sort((a, b) => (b[1].adulta === false) - (a[1].adulta === false) || (b[1].nivel === 'siempre') - (a[1].nivel === 'siempre'))[0], hechas = []; let seguidas = 0, saltadas = 0, tapadas = 0, vistas = 0;
   log(`PROTECCIÓN: ${[...prot].map(([c, x]) => `${c} (${x.nivel === 'siempre' ? 'siempre que se vea el pecho' : 'solo si hay escote'}, ${grave ? 'difuminado: noticia grave' : x.modo})`).join(', ')}`);
   const para = c => (prot.has(c) ? [c, prot.get(c)] : /^_episodio-/.test(c || '') ? estricta : null);
   return {
@@ -76,13 +76,16 @@ function crearSesion({ activas = [], texto = '', log = () => {}, proteger = prot
       if (tarjeta && r.estado === 'cerca') { const x = proteger({ ...pide, cubrir: true }); if (['sticker', 'blur'].includes(x.estado)) r = x; }
       const tapada = ['sticker', 'blur'].includes(r.estado);
       if (tapada && p[1].nivel === 'escote' && !cambio && seguidas >= 3 && saltadas < 4) { saltadas++; log(`  toma ${id}: ya van 3 cubiertas seguidas, se busca otra`); return { estado: 'otra' }; }
+      // tope (pedido de ella, 2026-12-27: el video parecía del gatito): a lo más 1 de cada 3 tomas cubierta; si hay otra toma limpia, va esa
+      if (tapada && !cambio && tapadas + 1 > Math.ceil((vistas + 1) / 3) && saltadas < 6) { saltadas++; log(`  toma ${id}: ya hay ${tapadas} cubiertas de ${vistas}, se busca una limpia`); return { estado: 'otra' }; }
+      if (r.estado !== 'descartada') { vistas++; if (tapada) tapadas++; }
       saltadas = 0; if (r.estado !== 'descartada') seguidas = tapada ? seguidas + 1 : 0;
       hechas.push({ carpeta, id, ss: +ss.toFixed(2), estado: r.estado, motivo: r.motivo, jpg: r.jpg && fs.existsSync(r.jpg) ? path.relative(CACHE, r.jpg).replace(/\\/g, '/') : null }); log(`  toma ${id}: ${r.estado} (${r.motivo})`);
       return r.estado === 'descartada' ? null : r;
     },
     // primero las tomas que ya se sabe que salen limpias o cuya ropa no muestra
     ordenar(carpeta, ids, etiquetas = {}) {
-      const p = para(carpeta); if (!p) return ids; const visto = resumen(p[0]), peso = id => { const c = (p[1].tomas || {})[id], v = visto[id]; if (c) return c === 'descartar' ? 9 : 1; if (v) return { normal: 0, cerca: 1, sticker: 4, blur: 4, descartada: 8 }[v.estado]; const t = etiquetas[id] || {}; return (t.personas > 1 ? 6 : 2) + (REVELADORA.test([t.descripcion, ...[].concat(t.vestuario || [])].join(' ')) ? 1 : 0); };
+      const p = para(carpeta); if (!p) return ids; const visto = resumen(p[0]), peso = id => { const c = (p[1].tomas || {})[id], v = visto[id]; if (c) return c === 'descartar' ? 9 : 1; if (v) return { normal: 0, cerca: 1, sticker: 6, blur: 6, descartada: 8 }[v.estado]; const t = etiquetas[id] || {}; return (t.personas > 1 ? 6 : 2) + (REVELADORA.test([t.descripcion, ...[].concat(t.vestuario || [])].join(' ')) ? 3 : 0); /* ropa reveladora: al final de la fila */ };
       return ids.map((id, i) => ({ id, i, p: peso(id) })).filter(x => x.p < 9).sort((a, b) => a.p - b.p || a.i - b.i).map(x => x.id);
     },
     // foto de portada → { buffer, foco, radio } ya protegida, o null

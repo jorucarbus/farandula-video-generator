@@ -266,14 +266,17 @@ function sinNegro(ruta, ss) {
   if (proteccion) for (const x of porBeatMontaje.values()) x.ids = proteccion.ordenar(x.clave, x.ids);
   const candLibre = etiquetas ? HT.rotar(carpeta, require('../edl/repartoTomas').ordenarPorCalidad(candidatosRelleno(Object.values(etiquetas).filter(t => t.rostro && !t.escena && rutaDe[t.id])), calProt, { necesarias: necesariasProt })) : []; // las que no se han usado en videos anteriores, primero
   // GEMELO: las tomas que ya salieron en el video principal (renders/<principal>.variedad.json) van al final de la fila; solo se usan si no queda otra
+  const idDeClip = c => c.replace(/\.mp4$/i, '').replace(/^src_/, '').replace(/-[0-9a-f]{12}$/, ''); // la toma protegida se guarda como <id>-<hash>.mp4
+  const tramosPrincipal = {}; // segundos de cada toma que ya salieron en el principal: el gemelo usa OTRO pedazo (lienzo/ensamblador.js)
   const yaEnPrincipal = (() => { const sal = arg('--salida', ''), m = path.basename(sal, '.mp4').match(/^(gestor-.+?)-(lanaple|supelupe|chismexpicante|embajadoresdelchisme)$/); if (!m) return new Set();
-    try { return new Set((JSON.parse(fs.readFileSync(path.join(path.dirname(sal), m[1] + '.variedad.json'), 'utf8')).clips || []).map(c => c.replace(/\.mp4$/i, '').replace(/^src_/, ''))); } catch { return new Set(); } })();
+    try { const v = JSON.parse(fs.readFileSync(path.join(path.dirname(sal), m[1] + '.variedad.json'), 'utf8')); for (const [k, t] of Object.entries(v.tramos || {})) (tramosPrincipal[idDeClip(k)] = tramosPrincipal[idDeClip(k)] || []).push(...t);
+      return new Set((v.clips || []).map(idDeClip)); } catch { return new Set(); } })();
   if (yaEnPrincipal.size) console.log(`GEMELO: ${yaEnPrincipal.size} tomas del principal quedan al final de la fila`);
   const candSinPrincipal = yaEnPrincipal.size ? [...candLibre.filter(id => !yaEnPrincipal.has(id)), ...candLibre.filter(id => yaEnPrincipal.has(id))] : candLibre;
   const cand = proteccion && etiquetas ? proteccion.ordenar(carpeta, candSinPrincipal, etiquetas) : candSinPrincipal;
   if (etiquetas) for (const id of Object.keys(etiquetas)) if (rutaDe[id]) rutaAClip.set(rutaDe[id], { carpeta, id }); await hidratar(cand.slice(0, necesariasProt * (proteccion && proteccion.protegida(carpeta) ? 2 : 1))); // se bajan solo las que hacen falta
   const LET = require('../edl/letrasEnToma'); const lista = cand.filter(id => fs.existsSync(rutaDe[id])); // relleno con criterio: tomas donde sale ella (≤ 2 personas, rostro visible)
-  const montaje = etiquetas && !process.argv.includes('--sin-montaje') ? { ids: lista, porBeat: porBeatMontaje, pocas: clv => { const r = LET.resumen(clv === 'protagonista' ? carpeta : clv); return r.conLetras > 0 && r.limpias < 8; }, info: id => cfgClips[id] && !rutaDe[id] ? { ...cfgClips[id] } : ({ ruta: rutaDe[id], rostro: etiquetas[id].rostro, duracion: etiquetas[id].duracion, ...dimensiones(rutaDe[id]), caras: rostrosSerie[id] ? rostrosSerie[id].cuadros : null }) } : null;
+  const montaje = etiquetas && !process.argv.includes('--sin-montaje') ? { ids: lista, previos: tramosPrincipal, porBeat: porBeatMontaje, pocas: clv => { const r = LET.resumen(clv === 'protagonista' ? carpeta : clv); return r.conLetras > 0 && r.limpias < 8; }, info: id => cfgClips[id] && !rutaDe[id] ? { ...cfgClips[id] } : ({ ruta: rutaDe[id], rostro: etiquetas[id].rostro, duracion: etiquetas[id].duracion, ...dimensiones(rutaDe[id]), caras: rostrosSerie[id] ? rostrosSerie[id].cuadros : null }) } : null;
   const relleno = etiquetas && !montaje ? { ids: lista, info: infoClip } : null;
   // STORYBOARD: el experto decide el guion visual (muñeco con los datos, reacciones por plantilla, planos, lados, nunca parado; video que ilustra cuando el muñeco no aporta)
   const sb = process.argv.includes('--sin-storyboard') || SIN_MUNECO ? { escenas: dir.escenas, storyboard: [] } : planificar(dir.escenas, g.beats, { emocionesValidas: EMOCIONES, gestosValidos: GESTOS, hayVideo: Boolean(montaje) });

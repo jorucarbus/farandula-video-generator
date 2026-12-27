@@ -50,3 +50,14 @@ test('si el modelo reparte desparejo, la PC empareja: cada lado al menos el 40 %
   assert.ok(m.B.includes(9) && !m.A.includes(9)); // el último de A pasó a B
   assert.deepStrictEqual([...m.central, ...m.A, ...m.B].sort((x, y) => x - y), muchos.map((_, i) => i));
 });
+
+test('piso de palabras: si un lado no tiene datos para el largo, se comparten datos del otro (no se rellena)', () => {
+  const largo = n => Array.from({ length: n }, (_, k) => 'palabra' + k).join(' ');
+  const h = Array.from({ length: 8 }, (_, i) => ({ texto: largo(30) + ' ' + i }));
+  const m = MP.revisar(h, { central: [1], A: [2, 3, 4, 5], B: [6, 7, 8] }, { piso: 150 });
+  assert.ok(m.palabras.A >= 150 && m.palabras.B >= 150, JSON.stringify(m.palabras));
+  assert.ok(m.compartidos > 0 && m.central.length > 1);
+  assert.deepStrictEqual([...new Set([...m.central, ...m.A, ...m.B])].sort((x, y) => x - y), h.map((_, i) => i));
+  const sin = MP.revisar(h, { central: [1], A: [2, 3, 4, 5], B: [6, 7, 8] });
+  assert.strictEqual(sin.compartidos, 0);
+});
