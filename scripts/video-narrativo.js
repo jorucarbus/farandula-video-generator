@@ -257,13 +257,20 @@ function sinNegro(ruta, ss) {
   // --sin-montaje vuelve al diseño anterior (ventana pequeña de 3 s + relleno de huecos).
   // tiempo real que le toca a la protagonista (el resto es de otras carpetas) → cuántas tomas hacen falta → solo las de mejor calidad
   const calProt = (() => { try { return JSON.parse(fs.readFileSync(path.join(RAIZ, `${carpeta}.calidad.json`), 'utf8')); } catch { return {}; } })();
-  const tProt = V.reduce((s, v, k) => s + (porBeatMontaje.has(k) ? 0 : Math.max(0, v.t1 + 0.4 - v.t0)), 0), necesariasProt = Math.min(40, Math.max(16, Math.ceil(tProt / 2.6) + 3));
+  const tProt = V.reduce((s, v, k) => s + (porBeatMontaje.has(k) ? 0 : Math.max(0, v.t1 + 0.4 - v.t0)), 0) + Math.max(0, hasta - w.duracion), // + la cola tras la voz (hasta el mínimo de 62,4 s), que también se llena con sus tomas
+    // un 25 % de margen: protección y letras descartan tomas en el camino; sin margen el montaje se quedaba sin tomas al final y repetía (17 % de los cortes, medido 2026-12-27)
+    necesariasProt = Math.min(50, Math.max(16, Math.ceil(tProt / 2.6 * 1.25) + 3));
   // PROTECCIÓN del pecho (gestor → carpeta → Protección): se aplica a las carpetas de este video que la tengan activada
   const PROT = require('../edl/proteccion'), dirGuion = path.dirname(arg('--guion', path.join(DM, 'guion-reina.json'))); PROT.limpiar();
   const proteccion = PROT.crearSesion({ activas: [...new Set([carpeta, ...[...porBeatMontaje.values()].map(x => x.clave), ...[...elecciones.values()].map(c => c.carpeta).filter(Boolean), ...carpetasDePersonas.map(x => x.carpeta)])], texto: g.script || g.beats.map(b => b.frase).join(' '), log: m => console.log(m) });
   if (proteccion) for (const x of porBeatMontaje.values()) x.ids = proteccion.ordenar(x.clave, x.ids);
   const candLibre = etiquetas ? HT.rotar(carpeta, require('../edl/repartoTomas').ordenarPorCalidad(candidatosRelleno(Object.values(etiquetas).filter(t => t.rostro && !t.escena && rutaDe[t.id])), calProt, { necesarias: necesariasProt })) : []; // las que no se han usado en videos anteriores, primero
-  const cand = proteccion && etiquetas ? proteccion.ordenar(carpeta, candLibre, etiquetas) : candLibre;
+  // GEMELO: las tomas que ya salieron en el video principal (renders/<principal>.variedad.json) van al final de la fila; solo se usan si no queda otra
+  const yaEnPrincipal = (() => { const sal = arg('--salida', ''), m = path.basename(sal, '.mp4').match(/^(gestor-.+?)-(lanaple|supelupe|chismexpicante|embajadoresdelchisme)$/); if (!m) return new Set();
+    try { return new Set((JSON.parse(fs.readFileSync(path.join(path.dirname(sal), m[1] + '.variedad.json'), 'utf8')).clips || []).map(c => c.replace(/\.mp4$/i, '').replace(/^src_/, ''))); } catch { return new Set(); } })();
+  if (yaEnPrincipal.size) console.log(`GEMELO: ${yaEnPrincipal.size} tomas del principal quedan al final de la fila`);
+  const candSinPrincipal = yaEnPrincipal.size ? [...candLibre.filter(id => !yaEnPrincipal.has(id)), ...candLibre.filter(id => yaEnPrincipal.has(id))] : candLibre;
+  const cand = proteccion && etiquetas ? proteccion.ordenar(carpeta, candSinPrincipal, etiquetas) : candSinPrincipal;
   if (etiquetas) for (const id of Object.keys(etiquetas)) if (rutaDe[id]) rutaAClip.set(rutaDe[id], { carpeta, id }); await hidratar(cand.slice(0, necesariasProt * (proteccion && proteccion.protegida(carpeta) ? 2 : 1))); // se bajan solo las que hacen falta
   const LET = require('../edl/letrasEnToma'); const lista = cand.filter(id => fs.existsSync(rutaDe[id])); // relleno con criterio: tomas donde sale ella (≤ 2 personas, rostro visible)
   const montaje = etiquetas && !process.argv.includes('--sin-montaje') ? { ids: lista, porBeat: porBeatMontaje, pocas: clv => { const r = LET.resumen(clv === 'protagonista' ? carpeta : clv); return r.conLetras > 0 && r.limpias < 8; }, info: id => cfgClips[id] && !rutaDe[id] ? { ...cfgClips[id] } : ({ ruta: rutaDe[id], rostro: etiquetas[id].rostro, duracion: etiquetas[id].duracion, ...dimensiones(rutaDe[id]), caras: rostrosSerie[id] ? rostrosSerie[id].cuadros : null }) } : null;

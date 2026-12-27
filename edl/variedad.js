@@ -10,7 +10,8 @@ function medir(elementos) {
   for (const c of cortes) { const d = Math.max(0, (c.t1 || 0) - (c.t0 || 0)), k = path.basename(String(c.clip)).replace(/^(protegida|cubierta)-/, ''); seg.set(k, (seg.get(k) || 0) + d); total += d; }
   const [clip, s] = [...seg.entries()].sort((a, b) => b[1] - a[1])[0] || [null, 0];
   const peso = total ? s / total : 0;
-  return { cortes: cortes.length, distintas: seg.size, masRepetida: clip, peso: Math.round(peso * 100) / 100, repetida: cortes.length >= MIN_CORTES && peso > LIMITE };
+  // clips: qué tomas salieron (el gemelo las deja para el final y sirve para medir cuánto se repiten entre los dos)
+  return { cortes: cortes.length, distintas: seg.size, masRepetida: clip, peso: Math.round(peso * 100) / 100, repetida: cortes.length >= MIN_CORTES && peso > LIMITE, clips: [...seg.keys()] };
 }
 
 module.exports = { medir, LIMITE, MIN_CORTES };

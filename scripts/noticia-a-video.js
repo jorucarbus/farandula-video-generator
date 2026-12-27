@@ -177,12 +177,25 @@ const log = (...a) => console.log(...a);
     }
     if (lectura.contextoWeb && lectura.contextoWeb.length) base += '\n\n' + lectura.contextoWeb.join('\n');
     if (ctxP.antecedentes.length || ctxP.lecturas.length) base += '\n\n' + [...ctxP.antecedentes, ...ctxP.lecturas].join('\n'); // los antecedentes son reales: no cuentan como invento // lo que viene de internet también cuenta como dato real para detectar invenciones
+    // MAPA DEL PAR (edl/mapaPar.js): con gemelos, cada guion solo VE sus datos (central + los suyos); el principal arma el mapa y el gemelo
+    // lo hereda con la lectura (--desde). MAPA_PAR=0 lo apaga. H = los datos de ESTE video; lectura.hechos sigue con todos.
+    const MP = require('../edl/mapaPar'), ladoPar = desde ? 'B' : 'A';
+    let mapaP = null;
+    if ((bandera('--gemelos') || desde) && !lectura.temaCita && !citaPedido && process.env.MAPA_PAR !== '0') {
+      if (!lectura.mapaPar || lectura.mapaPar.n !== lectura.hechos.length) {
+        if (!desde) { lectura.mapaPar = await MP.armar(lectura.hechos, { encuadres: (lectura.encuadres || {}).encuadres || [] }); fs.writeFileSync(path.join(dir, 'lectura.json'), JSON.stringify(lectura, null, 1)); }
+        else { lectura.mapaPar = null; log('Mapa del par: el principal se hizo sin mapa (o con otros datos); este gemelo ve todos los datos, como antes'); }
+      }
+      mapaP = lectura.mapaPar && lectura.mapaPar.n === lectura.hechos.length ? lectura.mapaPar : null;
+      if (mapaP) log(`Mapa del par${mapaP.modelo ? '' : ' (sin modelo)'}: ${mapaP.central.length} central, ${mapaP.A.length} del principal, ${mapaP.B.length} del gemelo${mapaP.suficiente ? '' : ' (pocos datos: los dos cuentan todo)'}; este video es ${ladoPar === 'A' ? 'el principal' : 'el gemelo'}`);
+    }
+    let H = mapaP ? MP.paraLado(lectura.hechos, mapaP, ladoPar) : lectura.hechos;
     const comentario = lectura.hechos.filter(h => h.comentario).map(h => h.texto).join('\n'); if (comentario) base += '\n\nCOMENTARIO GENERAL DEL NARRADOR (permitido como comentario):\n' + comentario;
     if (instruccionUsuario) base += '\n\nINDICACIONES DE LA DUEÑA:\n' + instruccionUsuario;
     // 3b) guion con el motor grafo, con TODOS los datos y permiso de picante; si faltan datos o aparece algo inventado, UN reintento dirigido
     // Largo adaptado a los datos: con pocos datos, exigir 185-200 palabras obliga al modelo a rellenar. 165 palabras ya dan ~62 s de voz (mínimo para monetizar);
     // en ese caso se escribe de un solo pase (el método en dos tiempos supone material para ~190 palabras).
-    const palabrasDatos = lectura.hechos.reduce((n, h) => n + contarPalabras(h.texto), 0);
+    const palabrasDatos = H.reduce((n, h) => n + contarPalabras(h.texto), 0);
     let objUsado = objetivo, dos = dosTiempos;
     if (objetivo.id === 'normal' && palabrasDatos < 200) {
       objUsado = { ...largos.NORMAL, min: 158, max: 172, minAceptable: 152 }; dos = false;
@@ -197,14 +210,14 @@ const log = (...a) => console.log(...a);
     let esquema = null;
     if (!corto && !lectura.temaCita && !(dirigido && dirigido.alcance === 'texto')) { const ES = require('../edl/esquemaGuion'), enc = ((lectura.encuadres || {}).encuadres || []).find(e => e.marco === lectura.encuadreAplicado);
       // una sola vez por noticia: el gemelo (--desde copia la lectura) usa el mismo esquema, así los dos abren con la noticia y no con la reacción
-      const n0 = lectura.hechos.length; esquema = lectura.esquema && lectura.esquema.n === n0 ? lectura.esquema : await ES.armar(lectura.hechos, { indicacion: enc ? enc.instruccion : '' });
-      if (esquema) lectura.esquema = { ...esquema, n: n0 };
-      if (esquema) { lectura.hechos = ES.conGrupos(lectura.hechos, esquema); log(`Esquema: ${esquema.ideas.length} ideas de ${lectura.hechos.filter(h => !h.contexto && !h.comentario).length} datos → ${esquema.ideas.map((x, k) => `${k + 1}) ${x.idea.slice(0, 60)}`).join(' · ')}`); }
+      const n0 = H.length, kE = mapaP ? 'esquema' + ladoPar : 'esquema'; esquema = lectura[kE] && lectura[kE].n === n0 ? lectura[kE] : await ES.armar(H, { indicacion: enc ? enc.instruccion : '' });
+      if (esquema) lectura[kE] = { ...esquema, n: n0 };
+      if (esquema) { H = ES.conGrupos(H, esquema); if (!mapaP) lectura.hechos = H; log(`Esquema: ${esquema.ideas.length} ideas de ${H.filter(h => !h.contexto && !h.comentario).length} datos → ${esquema.ideas.map((x, k) => `${k + 1}) ${x.idea.slice(0, 60)}`).join(' · ')}`); }
       else log('Esquema: no se armó (pocos datos o sin modelo); se escribe con la lista de datos'); }
-    const GEM = require('../edl/gemelos'), notaGemelo = evitar ? GEM.nota(evitar, lectura.hechos, { mismaApertura: Boolean(esquema) }) : '';
+    const GEM = require('../edl/gemelos'), notaGemelo = [evitar ? GEM.nota(evitar, H, { mismaApertura: Boolean(esquema) }) : '', MP.nota(lectura.hechos, mapaP, ladoPar)].filter(Boolean).join('\n\n');
     const escribir = async nota => {
       // lo de los clips va en el material: el campo de indicaciones se corta a 400 caracteres y se perdía la mitad
-      const material = pauta.bloqueMaterial(cronica, lectura.hechos, [nota, notaGemelo].filter(Boolean).join('\n\n'), { corto, esquema }) + (ctxP.antecedentes.length || ctxP.lecturas.length ? '\n\n' + CP.bloque(ctxP, { gemelo: Boolean(desde), persona: protas[0] }) : '') + ((lectura.comentariosTema || []).length ? '\n\n=== ' + require('../envivo/comentarios').paraGuion(lectura.comentariosTema).replace('en la fuente', 'en YouTube sobre este mismo hecho') + '\n=== FIN ===' : '') + (citaPedido && citaPedido.instruccion ? `
+      const material = pauta.bloqueMaterial(cronica, H, [nota, notaGemelo].filter(Boolean).join('\n\n'), { corto, esquema }) + (ctxP.antecedentes.length || ctxP.lecturas.length ? '\n\n' + CP.bloque(ctxP, { gemelo: Boolean(desde), persona: protas[0] }) : '') + ((lectura.comentariosTema || []).length ? '\n\n=== ' + require('../envivo/comentarios').paraGuion(lectura.comentariosTema).replace('en la fuente', 'en YouTube sobre este mismo hecho') + '\n=== FIN ===' : '') + (citaPedido && citaPedido.instruccion ? `
 
 === CÓMO ENTRAN LOS CLIPS ORIGINALES (OBLIGATORIO, manda sobre la estructura; no es contenido) ===
 ${citaPedido.instruccion}
@@ -213,12 +226,12 @@ ${citaPedido.instruccion}
       return dos ? gemini.escribirGuionEnDosTiempos(material, null, null, [], evitar, 'grafo', instrGuion) : gemini.escribirGuion(material, null, null, [], evitar, 'grafo', instrGuion, objUsado);
     };
     const anterior = dirigido && dirigido.alcance === 'tema' ? `GUION ANTERIOR (la dueña pidió cambiarlo con sus indicaciones; conserva solo lo que siga sirviendo):\n${dirigido.anterior}` : '', porTexto = dirigido && dirigido.alcance === 'texto';
-    let script = porTexto ? dirigido.script : await escribir(anterior), prob = pauta.problemas(script, lectura.hechos, base, { maxPalabras, corto });
+    let script = porTexto ? dirigido.script : await escribir(anterior), prob = pauta.problemas(script, H, base, { maxPalabras, corto });
     log(`Guion 1: ${contarPalabras(script)} palabras · datos cubiertos ${Math.round(prob.cobertura.pct * 100)}% · ${prob.ok ? 'sin invenciones' : 'PROBLEMAS: ' + prob.lista.join(' ; ')}`);
     if (porTexto) { const malos = [...prob.inventados.numeros, ...prob.inventados.nombres]; // dirigido: su pedido manda sobre largo y estilo; solo se corrige lo inventado
-      if (malos.length) { const r = await DG.reescribir({ script, direccion, hechos: lectura.hechos, titulo: dirigido.g0.titulo, clips: citaPedido && citaPedido.instruccion, nota: `CORRIGE: esto no está en los DATOS, quítalo sin cambiar lo demás: ${malos.join(', ')}` }); if (r.script) { script = r.script; log(`  quitado por no estar en los datos: ${malos.join(', ')}`); } } }
+      if (malos.length) { const r = await DG.reescribir({ script, direccion, hechos: H, titulo: dirigido.g0.titulo, clips: citaPedido && citaPedido.instruccion, nota: `CORRIGE: esto no está en los DATOS, quítalo sin cambiar lo demás: ${malos.join(', ')}` }); if (r.script) { script = r.script; log(`  quitado por no estar en los datos: ${malos.join(', ')}`); } } }
     else if (!prob.ok) {
-      const script2 = await escribir([pauta.notaDeCorreccion(prob), anterior].filter(Boolean).join('\n\n')), prob2 = pauta.problemas(script2, lectura.hechos, base, { maxPalabras, corto });
+      const script2 = await escribir([pauta.notaDeCorreccion(prob), anterior].filter(Boolean).join('\n\n')), prob2 = pauta.problemas(script2, H, base, { maxPalabras, corto });
       log(`Guion 2: ${contarPalabras(script2)} palabras · datos cubiertos ${Math.round(prob2.cobertura.pct * 100)}% · ${prob2.ok ? 'sin invenciones' : 'PROBLEMAS: ' + prob2.lista.join(' ; ')}`);
       const largo2 = contarPalabras(script2) <= Math.round(objUsado.max * 1.25); // un reintento que revienta el largo no sirve aunque cubra todo
       if (largo2 && prob2.lista.length <= prob.lista.length && prob2.cobertura.pct >= prob.cobertura.pct - 0.05) { script = script2; prob = prob2; } else log('  se conserva el guion 1 (el 2 no mejoró o se pasó de largo)');
@@ -243,24 +256,24 @@ ${citaPedido.instruccion}
       if (falta > 0) { const meta = contarPalabras(script) + Math.ceil(falta * 2.7) + 8; log(`Guion corto: voz + clips ≈ ${Math.round(64 - falta)} s, no llega al minuto; se pide de ${meta} palabras`);
         let s2 = await escribir(`EL GUION ANTERIOR QUEDÓ CORTO: el video no llega al minuto. Escribe uno de AL MENOS ${meta} palabras con más DATOS de los que tienes (sin rellenar con frases vacías y sin inventar). Mismas reglas de los clips.\n\nGUION ANTERIOR:\n${script}`);
         s2 = (await require('../revisionGuion').revisar(s2, contra)).guion; s2 = bienEscrito(PC.asegurarCierre(s2).script);
-        const p2 = pauta.problemas(s2, lectura.hechos, base, { maxPalabras: Math.round(maxPalabras * 1.3), corto });
+        const p2 = pauta.problemas(s2, H, base, { maxPalabras: Math.round(maxPalabras * 1.3), corto });
         if (DU.estimar(s2) > DU.estimar(script) && p2.inventados.numeros.length + p2.inventados.nombres.length === 0) { script = s2; log(`  alargado a ${contarPalabras(script)} palabras (≈ ${Math.round(DU.estimar(script) + PC.segundosClips(partes))} s con los clips)`); } else log('  el guion alargado no sirvió (inventaba o no creció): queda el anterior'); } }
     else if (citaPedido) { const ad = require('../envivo/noticiaCita').asegurarDosPuntos(script, { texto: citaPedido.texto || '' }); if (ad.cambiado) { script = ad.script; log(`  Cita: el guion no la presentaba con ':'; se agregó «así lo contó:» (${ad.motivo})`); } }
     // Gemelo: si igual se parece al del canal hermano (sin modelo: esqueleto + frases repetidas), UN reintento. Se acepta si se parece menos, no inventa y no acorta el video.
-    if (evitar && !porTexto) { const raz = GEM.parecido(script, evitar, lectura.hechos, { mismaApertura: Boolean(esquema) });
+    if (evitar && !porTexto) { const raz = GEM.parecido(script, evitar, H, { mismaApertura: Boolean(esquema) });
       if (raz.length) { log(`Se parece al gemelo: ${raz.join('; ')}; se reescribe`);
         let s2 = await escribir(`TU GUION SE PARECE DEMASIADO AL DEL OTRO CANAL: ${raz.join('; ')}. Reescríbelo entero para que no se parezca en nada (otro arranque, otro orden, otro comentario, otra frase antes del clip), con los mismos datos y el mismo largo.\n\nTU GUION ANTERIOR:\n${script}`);
         s2 = (await require('../revisionGuion').revisar(s2, contra)).guion; s2 = bienEscrito(s2);
         if (partes) s2 = require('../envivo/partesCita').asegurarCierre(s2).script; else if (citaPedido) s2 = require('../envivo/noticiaCita').asegurarDosPuntos(s2, { texto: citaPedido.texto || '' }).script;
-        const r2 = GEM.parecido(s2, evitar, lectura.hechos, { mismaApertura: Boolean(esquema) }), p2 = pauta.problemas(s2, lectura.hechos, base, { maxPalabras: Math.round(maxPalabras * 1.3), corto }), DU = require('../edl/duracionEstimada');
+        const r2 = GEM.parecido(s2, evitar, H, { mismaApertura: Boolean(esquema) }), p2 = pauta.problemas(s2, H, base, { maxPalabras: Math.round(maxPalabras * 1.3), corto }), DU = require('../edl/duracionEstimada');
         const largoOk = !partes || DU.estimar(s2) + require('../envivo/partesCita').segundosClips(partes) >= Math.min(64, DU.estimar(script) + require('../envivo/partesCita').segundosClips(partes) - 2);
         if (r2.length < raz.length && largoOk && p2.inventados.numeros.length + p2.inventados.nombres.length === 0) { script = s2; log(`  reescrito${r2.length ? ' (aún: ' + r2.join('; ') + ')' : ': ya no se parece'}`); } else log(`  se conserva el anterior (el nuevo ${!largoOk ? 'acortaba el video' : r2.length >= raz.length ? 'se parecía igual' : 'inventaba'})`); } }
     { const d = pauta.quitarDuplicadas(script); if (d.quitadas.length) { script = d.script; log(`  frase repetida quitada: ${d.quitadas.map(x => '«' + x.slice(0, 60) + '»').join(' · ')}`); } }
     // misma idea con otras palabras (lo de arriba solo ve palabras iguales): un modelo barato señala qué frase sobra y se quita aquí, sin reescribir
-    if (!porTexto) { try { const ir = await require('../edl/ideasRepetidas').quitar(script, { hechos: lectura.hechos }); if (ir.quitadas.length) { script = ir.script; log(`  Idea repetida quitada (${ir.ideas.join(' · ')}): ${ir.quitadas.map(x => '«' + x.slice(0, 70) + '»').join(' · ')}`); } else if (ir.motivo) log('  ideas repetidas: ' + ir.motivo); } catch (e) { log('  ideas repetidas: no se revisó (' + String(e.message).slice(0, 80) + ')'); } }
-    const final = pauta.problemas(script, lectura.hechos, base, { maxPalabras, corto });
+    if (!porTexto) { try { const ir = await require('../edl/ideasRepetidas').quitar(script, { hechos: H }); if (ir.quitadas.length) { script = ir.script; log(`  Idea repetida quitada (${ir.ideas.join(' · ')}): ${ir.quitadas.map(x => '«' + x.slice(0, 70) + '»').join(' · ')}`); } else if (ir.motivo) log('  ideas repetidas: ' + ir.motivo); } catch (e) { log('  ideas repetidas: no se revisó (' + String(e.message).slice(0, 80) + ')'); } }
+    const final = pauta.problemas(script, H, base, { maxPalabras, corto });
     // 3d) frases con rol y hechos para el director
-    const { guionABeats } = require('../edl/guionABeats'), b = await guionABeats(script, cronica, { hechosDados: lectura.hechos });
+    const { guionABeats } = require('../edl/guionABeats'), b = await guionABeats(script, cronica, { hechosDados: H });
     b.avisos.forEach(a => log('  puente:', a));
     const desc = bienEscrito(String(lectura.cronica.descripcion || '')), tags = desc.match(/#\S+/g) || [];
     g = { hechos: b.hechos, beats: b.beats, script, origen: `automático: grafo + pauta de datos + revisión + puente (${b.origen})`, canal, objetivo: objetivo.id, palabras: contarPalabras(script),
