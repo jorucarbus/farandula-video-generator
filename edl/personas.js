@@ -126,6 +126,9 @@ async function prepararPersonas(beats, { excluir = [], log = () => {}, conocidas
     try {
       const carpP = carpetaDePersona(p.nombre, carpetas), ap = fotoAprobada(p.nombre, carpP);
       if (sinFoto(p.nombre, carpP)) { log(`  ${p.nombre}: marcada "ninguna es": sin círculo`); continue; }
+      if (ap && !ap.an) { // foto puesta a mano sin su rostro marcado: la PC lo busca (antes lo hacía Gemini)
+        const r = require('./caraLocal').desdeFotos([ap.ruta]); if (r.ok) ap.an = { rostro: r.rostro, mira: r.mira, una_persona: true, nitida: true };
+      }
       if (ap && ap.an) {
         const lado = ap.an.mira === 'frente' ? (alterna++ % 2 ? 'der' : 'izq') : null, c = await prepararCirculo(ap.ruta, ap.an, { lado, salida: path.join(DIR, `${slug(p.nombre)}_circulo.jpg`) });
         out.push({ nombre: p.nombre, rol: p.rol, foto: c.foto, lado: c.lado, alias: normalizar(p.nombre).split(' ').filter(w => w.length >= 4), fuente: 'aprobada' });
@@ -134,7 +137,7 @@ async function prepararPersonas(beats, { excluir = [], log = () => {}, conocidas
       // Cara de su carpeta SIN aprobar: solo si se pide a propósito (deCarpeta). Las carpetas mezclan a otras personas, incluso menores:
       // lo normal es aprobarla una vez en el gestor (edl/carasAprobadas.js) y entonces sale arriba como "aprobada".
       const carp = deCarpeta && !fotoManual(p.nombre) && carpP;
-      if (carpP && !carp) log(`  ${p.nombre}: su cara de la carpeta ${carpP} no está aprobada (apruébala en el gestor); se busca en su Instagram`);
+      if (carpP && !carp) log(`  ${p.nombre}: su cara de la carpeta ${carpP} no está aprobada (apruébala en el gestor o mándame fotos suyas)`);
       if (carp) {
         const fc = deCarpeta(carp, { salida: path.join(DIR, `${slug(p.nombre)}_cuadro.jpg`) });
         if (fc) {
@@ -142,24 +145,11 @@ async function prepararPersonas(beats, { excluir = [], log = () => {}, conocidas
           out.push({ nombre: p.nombre, rol: p.rol, foto: c.foto, lado: c.lado, alias: normalizar(p.nombre).split(' ').filter(w => w.length >= 4), fuente: fc.fuente });
           log(`  ${p.nombre}: ${fc.fuente} · círculo ${c.lado}`); continue;
         }
-        log(`  ${p.nombre}: su carpeta ${carp} no tiene un cuadro con su cara sola; se busca otra foto`);
+        log(`  ${p.nombre}: su carpeta ${carp} no tiene un cuadro con su cara sola`);
       }
-      // 3er recurso: su Instagram oficial (antes que Wikipedia, que con homónimos trae a otra persona). Una foto a mano sigue mandando.
-      if (deInstagram !== false && !fotoManual(p.nombre)) {
-        const fi = await (deInstagram || require('./fotoInstagram').fotoDeInstagram)(p, { log, contexto }).catch(() => null);
-        if (fi) {
-          const lado = fi.an.mira === 'frente' || !fi.an.mira ? (alterna++ % 2 ? 'der' : 'izq') : null, c = await prepararCirculo(fi.ruta, fi.an, { lado, salida: path.join(DIR, `${slug(p.nombre)}_circulo.jpg`) });
-          out.push({ nombre: p.nombre, rol: p.rol, foto: c.foto, lado: c.lado, alias: normalizar(p.nombre).split(' ').filter(w => w.length >= 4), fuente: fi.fuente });
-          log(`  ${p.nombre}: ${fi.fuente} · círculo ${c.lado}`); continue;
-        }
-      }
-      const f = await fotoDe(p);
-      if (!f) { log(`  sin foto: ${p.nombre}`); continue; }
-      const an = await analizarFoto(f.ruta);
-      if (!an || an.una_persona === false || an.nitida === false) { log(`  foto descartada (no hay una sola persona nítida): ${p.nombre}`); continue; }
-      const lado = an.mira === 'frente' ? (alterna++ % 2 ? 'der' : 'izq') : null, c = await prepararCirculo(f.ruta, an, { lado, salida: path.join(DIR, `${slug(p.nombre)}_circulo.jpg`) });
-      out.push({ nombre: p.nombre, rol: p.rol, foto: c.foto, lado: c.lado, alias: normalizar(p.nombre).split(' ').filter(w => w.length >= 4), fuente: f.fuente });
-      log(`  ${p.nombre}: ${f.fuente} · mira ${an.mira}${c.espejada ? ' (espejada)' : ''} · círculo ${c.lado}`);
+      // Sin cara aprobada: NO se adivina (antes: Instagram, Wikipedia y Gemini; pedido de ella 2026-12-27). Se anota y el gestor le pide fotos por Telegram.
+      require('./caraLocal').faltaCara(p.nombre, { carpeta: carpP, motivo: 'círculo en un video' });
+      log(`  ${p.nombre}: sin cara aprobada: sin círculo (te pido fotos suyas por Telegram)`);
     } catch (e) { log(`  fallo con ${p.nombre}: ${e.message.slice(0, 100)}`); }
   }
   return out;

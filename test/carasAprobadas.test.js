@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('fs'), path = require('path');
+const fs = require('fs'), path = require('path'), os = require('os');
 const CA = require('../edl/carasAprobadas');
 const P = require('../edl/personas');
 
@@ -24,9 +24,12 @@ test('aprobar / ninguna: la cara aprobada de la carpeta sirve para la persona (p
   }
 });
 
-test('prepararPersonas: sin cara aprobada no usa la carpeta (puede ser otra persona) y pasa a Instagram', async () => {
-  let pedidoIG = null;
-  const out = await P.prepararPersonas([{ frase: 'x' }], { conocidas: [{ nombre: 'Persona Sin Aprobar Zz', rol: 'x' }], carpetas: [{ carpeta: 'Carpeta_Zz', alias: ['Persona Sin Aprobar Zz'] }], deInstagram: async p => { pedidoIG = p.nombre; return null; } });
-  assert.strictEqual(pedidoIG, 'Persona Sin Aprobar Zz');
-  assert.strictEqual(out.length, 0, 'tampoco Wikipedia con un nombre inventado');
+test('prepararPersonas: sin cara aprobada no usa la carpeta ni adivina en Instagram: anota que falta para pedírsela', async () => {
+  let pedidoIG = null; const viejo = process.env.DATA_MOTOR_DIR; process.env.DATA_MOTOR_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'faltan-'));
+  try {
+    const out = await P.prepararPersonas([{ frase: 'x' }], { conocidas: [{ nombre: 'Persona Sin Aprobar Zz', rol: 'x' }], carpetas: [{ carpeta: 'Carpeta_Zz', alias: ['Persona Sin Aprobar Zz'] }], deInstagram: async p => { pedidoIG = p.nombre; return null; } });
+    assert.strictEqual(pedidoIG, null, 'ya no se busca en Instagram');
+    assert.strictEqual(out.length, 0, 'tampoco Wikipedia con un nombre inventado');
+    assert.ok(require('../edl/caraLocal').faltan()['persona sin aprobar zz'], 'queda anotada para pedirle fotos');
+  } finally { if (viejo === undefined) delete process.env.DATA_MOTOR_DIR; else process.env.DATA_MOTOR_DIR = viejo; }
 });

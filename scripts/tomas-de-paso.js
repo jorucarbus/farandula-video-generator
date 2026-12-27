@@ -23,8 +23,8 @@ const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${pro
   let ref = P.fotoAprobada(persona, carpeta), igUsuario = null;
   const regIG = (() => { try { return JSON.parse(fs.readFileSync(path.join(DM, 'instagram-personas.json'), 'utf8'))[FI.norm ? FI.norm(persona) : T.norm(persona)] || {}; } catch { return {}; } })();
   igUsuario = regIG.usuario || T.deReg(persona).instagram || null;
-  if (!ref) { const fi = await FI.fotoDeInstagram({ nombre: persona }, { log }).catch(() => null); if (fi) ref = { ruta: fi.ruta, an: fi.an }; igUsuario = igUsuario || (() => { try { return JSON.parse(fs.readFileSync(path.join(DM, 'instagram-personas.json'), 'utf8'))[T.norm(persona)].usuario; } catch { return null; } })(); }
-  if (!ref) throw new Error(`no tengo la cara de ${persona} para confirmar que es ella (apruébala en Caras o que tenga Instagram): sin eso no guardo tomas`);
+  if (!ref && process.env.TOMAS_GEMINI === '1') { const fi = await FI.fotoDeInstagram({ nombre: persona }, { log }).catch(() => null); if (fi) ref = { ruta: fi.ruta, an: fi.an }; igUsuario = igUsuario || (() => { try { return JSON.parse(fs.readFileSync(path.join(DM, 'instagram-personas.json'), 'utf8'))[T.norm(persona)].usuario; } catch { return null; } })(); }
+  if (!ref) { require('../edl/caraLocal').faltaCara(persona, { carpeta, motivo: 'tomas de paso' }); throw new Error(`no tengo la cara de ${persona}: te la pido por Telegram (mándame 2-3 fotos suyas) o apruébala en Caras; sin eso no guardo tomas`); }
   const refB64 = conGemini ? b64(['-i', ref.ruta], 720) : null;
   log(`Cara de referencia: ${path.relative(RAIZ, ref.ruta)}`);
 

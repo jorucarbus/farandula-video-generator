@@ -72,11 +72,13 @@ async function main() {
     }
     const n = new Set(fotos.map(f => f.fuente)).size; if (n < 2) throw new Error('solo pude abrir ' + n + ' link(s): hacen falta 2 o más');
     log(`Triangulando la cara de ${persona} en ${fotos.length} cuadros de ${n} fuentes…`);
-    const m = await triangular(fotos, n); if (!m) throw new Error('ninguna cara se repite con seguridad entre los links: pasa links donde salga sola o más de cerca');
+    // la PC compara las caras (herramientas/cara_fotos.py, sin Gemini; pedido de ella 2026-12-27). TOMAS_GEMINI=1 vuelve a Gemini.
+    const m = process.env.TOMAS_GEMINI === '1' ? await triangular(fotos, n) : (r => (r.ok ? { ruta: r.foto, an: { rostro: r.rostro, mira: r.mira }, fuentes: r.coinciden } : null))(require('../edl/caraLocal').desdeFotos(fotos.map(f => f.ruta), { fuentes: fotos.map(f => f.fuente) })); if (!m) throw new Error('ninguna cara se repite con seguridad entre los links: pasa links donde salga sola o más de cerca');
     fs.mkdirSync(P.DIR, { recursive: true });
     const base = path.join(P.DIR, P.slug(persona)), destino = base + '.jpg';
     execFileSync(FFMPEG, ['-y', '-v', 'error', '-i', m.ruta, '-q:v', '2', destino]);
     fs.writeFileSync(base + '.rostro.json', JSON.stringify({ rostro: m.an.rostro, mira: m.an.mira }));
+    require('../edl/caraLocal').quitarFalta(persona);
     fs.writeFileSync(base + '.referencias.json', JSON.stringify({ links, fuentes: m.fuentes, fecha: new Date().toISOString() }, null, 1));
     log(`Cara de ${persona} confirmada en ${m.fuentes} de ${n} fuentes → ${path.relative(RAIZ, destino)} (si no es ella, recházala en Caras)`);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

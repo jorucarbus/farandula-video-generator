@@ -13,7 +13,8 @@ const RAIZ = path.join(__dirname, '..'), DM = path.join(RAIZ, 'data-motor');
 const YTDLP = process.env.YTDLP_BIN || 'yt-dlp', FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const DURACION_MAX = 8 * 3600, LARGO = 40 * 60, PLANOS = 40, POR_LLAMADA = 20, POR_PERSONA = 8;
 const log = (...a) => console.log(...a);
-const g = require('../gemini'), llamar = (p, u) => g.llamarJSON(p, u, g.TAREAS.historias);
+// Las caras las juzga la PC (herramientas/juez_tomas.py, sin Gemini; pedido de ella 2026-12-27). TOMAS_GEMINI=1 vuelve al juez de Gemini.
+const conGemini = process.env.TOMAS_GEMINI === '1', g = require('../gemini'), llamar = (p, u) => g.llamarJSON(p, u, g.TAREAS.historias);
 const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${process.pid}-${Math.random().toString(36).slice(2)}.jpg`); try { require('child_process').execFileSync(FFMPEG, ['-y', '-v', 'error', ...f, '-vf', `scale=${ancho}:-2`, '-frames:v', '1', o], { windowsHide: true, timeout: 60000 }); return fs.readFileSync(o).toString('base64'); } finally { fs.rmSync(o, { force: true }); } };
 
 // Audio del evento → texto (Whisper en la PC, gratis) → una llamada barata a Gemini marca en qué bloques de 20 s pasa (o se cuenta)
@@ -57,9 +58,9 @@ async function main() {
   const personas = [];
   for (const [i, c] of carpetas.entries()) {
     const n = nombreDe(c, i); let ref = P.fotoAprobada(n, c);
-    if (!ref) { const fi = await FI.fotoDeInstagram({ nombre: n }, { log }).catch(() => null); if (fi) ref = { ruta: fi.ruta }; }
-    if (!ref) { log(`${n}: sin foto aprobada ni Instagram; no puedo confirmar su cara, se salta`); continue; }
-    personas.push({ nombre: n, carpeta: c, refB64: b64(['-i', ref.ruta], 720) });
+    if (!ref) require('../edl/caraLocal').faltaCara(n, { motivo: 'tomas de evento' }); // ya no se adivina en Instagram: se le piden fotos
+    if (!ref) { log(`${n}: sin foto aprobada; no puedo confirmar su cara, se salta (te pido fotos suyas por Telegram)`); continue; }
+    personas.push({ nombre: n, carpeta: c, ref: ref.ruta, refB64: conGemini ? b64(['-i', ref.ruta], 720) : null });
   }
   if (!personas.length) throw new Error('ninguna de las carpetas tiene cara de referencia');
   log(`${vivo ? 'En vivo ' + vivo.nombre : 'Evento ' + url} · buscar a: ${personas.map(p => p.nombre).join(', ')}`);
@@ -118,12 +119,13 @@ async function main() {
     }
     const ts = [...deMomentos, ...relleno];
     if (!ts.length) throw new Error('sin planos de 4 s o más');
-    const cuadros = ts.map(t => b64(['-ss', String((t.a + t.b) / 2), '-i', t.src]));
+    const aJpg = (t, i) => { const o = path.join(dirTmp, `cuadro-${i}.jpg`); require('child_process').execFileSync(FFMPEG, ['-y', '-v', 'error', '-ss', String((t.a + t.b) / 2), '-i', t.src, '-vf', 'scale=720:-2', '-frames:v', '1', o], { windowsHide: true, timeout: 60000 }); return o; };
+    const cuadros = conGemini ? ts.map(t => b64(['-ss', String((t.a + t.b) / 2), '-i', t.src])) : ts.map(aJpg);
     log(`${ts.length} planos para revisar (${deMomentos.length} de los momentos que cuenta el guion, ${relleno.length} del resto)`);
 
     // 4) juez por persona (cada plano se compara con su foto); un plano puede servir a dos personas si salen juntas
     const guardadas = {}, porFrase = {};
-    for (const p of personas) { p.js = []; for (let i = 0; i < cuadros.length; i += POR_LLAMADA) p.js.push(...await T.juzgar(p.nombre, p.refB64, cuadros.slice(i, i + POR_LLAMADA), { llamar })); }
+    for (const p of personas) { p.js = []; if (!conGemini) { p.js = await T.juzgarLocal(p.ref, cuadros); continue; } for (let i = 0; i < cuadros.length; i += POR_LLAMADA) p.js.push(...await T.juzgar(p.nombre, p.refB64, cuadros.slice(i, i + POR_LLAMADA), { llamar })); }
     // Parientes se parecen: el juez dio a Yeferson solo como «Cintia» (2026-12-12). Si un plano pasa para varias personas y en él UNA sale
     // sola, es solo de esa; si nadie sale sola, es un plano de grupo y vale para todas las que pasaron.
     ts.forEach((t, i) => { const pasan = personas.filter(p => T.sirve(p.js[i])); if (pasan.length < 2) return; const solas = pasan.filter(p => p.js[i].sola); if (solas.length === 1) pasan.filter(p => p !== solas[0]).forEach(p => { p.js[i] = { ...p.js[i], es: false, otraPersona: solas[0].nombre }; }); });

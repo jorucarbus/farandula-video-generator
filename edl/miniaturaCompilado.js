@@ -25,17 +25,18 @@ function protagonistas(g) {
 // → [{ foto, rostro, nombre }] hasta `max`. Dependencias inyectables (pruebas).
 async function caras(lista, { dir, max = 3, deCarpeta = null, deInstagram = null, log = () => {} } = {}) {
   // deCarpeta (cara de la carpeta SIN aprobar) solo si se pasa a propósito: las carpetas mezclan a otras personas, incluso menores.
-  deInstagram = deInstagram || require('./fotoInstagram').fotoDeInstagram;
+  // deInstagram solo si se pasa a propósito (pruebas): ya no se adivina la cara en Instagram (pedido de ella 2026-12-27); la que falta se le pide por Telegram.
   const out = [], P = require('./personas');
   for (const p of lista) {
     if (out.length >= max) break;
     let f = null;
     if (P.sinFoto(p.nombre, p.carpeta)) { log(`  ${p.nombre}: marcada "ninguna es"`); continue; }
     const ap = P.fotoAprobada(p.nombre, p.carpeta); // la foto que aprobó la dueña manda
-    if (ap) { const an = ap.an || await require('./personas').analizarFoto(ap.ruta).catch(() => null); if (an && an.rostro) { out.push({ foto: ap.ruta, rostro: an.rostro, nombre: p.nombre }); log(`  cara ${out.length}: ${p.nombre} (foto aprobada)`); continue; } }
+    if (ap) { const an = ap.an || (r => (r.ok ? { rostro: r.rostro } : null))(require('./caraLocal').desdeFotos([ap.ruta])); if (an && an.rostro) { out.push({ foto: ap.ruta, rostro: an.rostro, nombre: p.nombre }); log(`  cara ${out.length}: ${p.nombre} (foto aprobada)`); continue; } }
     if (p.carpeta && deCarpeta) { try { f = deCarpeta(p.carpeta, { salida: path.join(dir, `mini-cara-${out.length}.jpg`) }); } catch { f = null; } }
     if (f) { out.push({ foto: f.ruta, rostro: f.rostro, nombre: p.nombre }); log(`  cara ${out.length}: ${p.nombre} (${f.fuente})`); continue; }
-    if (p.nombre) { const i = await deInstagram({ nombre: p.nombre, rol: p.titulo }, { log }).catch(() => null); if (i) { out.push({ foto: i.ruta, rostro: i.an && i.an.rostro, nombre: p.nombre }); log(`  cara ${out.length}: ${p.nombre} (${i.fuente})`); continue; } }
+    if (p.nombre && deInstagram) { const i = await deInstagram({ nombre: p.nombre, rol: p.titulo }, { log }).catch(() => null); if (i) { out.push({ foto: i.ruta, rostro: i.an && i.an.rostro, nombre: p.nombre }); log(`  cara ${out.length}: ${p.nombre} (${i.fuente})`); continue; } }
+    if (p.nombre) require('./caraLocal').faltaCara(p.nombre, { carpeta: p.carpeta, motivo: 'miniatura del compilado' });
     log(`  sin cara para ${p.nombre || p.carpeta}${p.carpeta ? ` (aprueba su cara de ${p.carpeta} en el gestor → pestaña Caras)` : ''}`);
   }
   return out;
