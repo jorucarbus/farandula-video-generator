@@ -325,6 +325,11 @@ function mapa({ pais = 'Ecuador', nombrePais, lugar, tPin, cy = 0.5, alto = 0.40
   };
 }
 
+// Tarjeta del video en vertical: ocupa el 95 % de la pantalla (pedido de ella, 27-12-2026), centrada. Las demás piezas NO crecen:
+// siguen ubicándose con la tarjeta «de referencia» (cy 0,54 / ancho 0,616 → tarjetaCy, lienzo/laterales.js), o sea, en el mismo sitio de la pantalla.
+const TARJETA_PANTALLA = 0.95;
+function cajaTarjeta(w, h) { let HH = Math.round(h * TARJETA_PANTALLA), WW = Math.round(HH * 9 / 16); if (WW > w * TARJETA_PANTALLA) { WW = Math.round(w * TARJETA_PANTALLA); HH = Math.round(WW * 16 / 9); } return { WW: WW + (WW % 2), HH: HH + (HH % 2), CY: 0.5 }; }
+
 // ── Recuadro vertical redondeado con clip real + marcas a mano encima ───────────────────────────
 // marcas: [{ tipo:'circulo', cx, cy, rx, ry, t, dur? } | { tipo:'subrayado', x0, y0, x1, y1, t, dur? }] en fracciones del recuadro; t ABSOLUTO.
 // cx/ancho/cy: dónde va la tarjeta. completa: el clip llena la pantalla (sin marco). tarjeta: misma caja que el montaje de fondo (lo tapa justo).
@@ -335,7 +340,7 @@ function ventanaClip({ clip, ss = 0, marcas = [], cy = 0.63, cx = 0.5, ancho = 0
     async preparar({ w, h, fps }) {
       fpsClip = fps; WW = Math.round(w * ancho); HH = Math.round(WW * 16 / 9); nFrames = Math.ceil((t1 - t0) * fps);
       if (completa) { WW = w; HH = h; CY = 0.5; }
-      else if (tarjeta && h > w) { CY = 0.54; WW = Math.round(w * 0.616); HH = Math.round(WW * 16 / 9); const arriba = h * CY - HH / 2, HHg = Math.round(h * FONDO_MONTAJE - arriba); if (HHg > HH) { HH = HHg; WW = Math.round(HH * 9 / 16); CY = (arriba + HH / 2) / h; } }
+      else if ((tarjeta || ancho === 0.616) && h > w) ({ WW, HH, CY } = cajaTarjeta(w, h)); // la tarjeta del video (montaje o clip suelto): 95 % de la pantalla; los recuadros chicos (ancho 0,30) no cambian
       WW += WW % 2; HH += HH % 2;
       dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ventana-'));
       await new Promise((res, rej) => execFile(process.env.FFMPEG_BIN || require('ffmpeg-static'), ['-y', '-loglevel', 'error', '-ss', String(ss), '-t', String(t1 - t0 + 0.1), '-i', clip, '-an',
@@ -384,7 +389,7 @@ function montaje({ cortes, t0, t1, cy = 0.54, ancho = 0.616, fondo = FONDO_MONTA
     t0, t1, tarjetaCy: cy, cortes: cola, eventos: [{ t: t0, sonido: 'pop' }, ...cola.slice(1).map(c => (c.trans === 'fundido' ? { t: c.t0, sonido: 'clic', db: -10 } : { t: c.t0, sonido: 'whoosh', db: -9 })), ...cola.flatMap(c => (c.marcas || []).map(m => ({ t: m.t, sonido: 'trazo' })))],
     async preparar({ w, h, fps }) {
       fpsM = fps; WW = Math.round(w * ancho); HH = Math.round(WW * 16 / 9);
-      if (h > w && fondo) { const arriba = h * cy - HH / 2, HHg = Math.round(h * fondo - arriba); if (HHg > HH) { HH = HHg; WW = Math.round(HH * 9 / 16); CY = (arriba + HH / 2) / h; } } // crece hacia abajo (y a los lados), el borde de arriba no se mueve
+      if (h > w && fondo) ({ WW, HH, CY } = cajaTarjeta(w, h)); // 95 % de la pantalla, centrada (fondo: false la deja en su tamaño de referencia)
       dir = fs.mkdtempSync(path.join(os.tmpdir(), 'montaje-'));
       const ffmpeg = process.env.FFMPEG_BIN || require('ffmpeg-static');
       const hacer = (c, ci) => new Promise((res, rej) => {
@@ -420,4 +425,4 @@ function montaje({ cortes, t0, t1, cy = 0.54, ancho = 0.616, fondo = FONDO_MONTA
   };
 }
 
-module.exports = { vs, apoyo, cita, retrato, cifra, grafico, listaNumerada, mapa, ventanaClip, montaje, TRANS, FONDO_MONTAJE };
+module.exports = { vs, apoyo, cita, retrato, cifra, grafico, listaNumerada, mapa, ventanaClip, montaje, TRANS, FONDO_MONTAJE, TARJETA_PANTALLA, cajaTarjeta };

@@ -81,8 +81,8 @@ function ensamblar(escenas, beats, V, palabras, cfg) {
   const vs = o => { const id = o.tarjeta ? piel('vs') : null, viejo = E.vs(o); return id ? PL.pieza({ id, datos: { fotoA: o.a.foto, nombreA: o.a.nombre || '', fotoB: o.b.foto, nombreB: o.b.nombre || '' }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }) : viejo; };
   const mapa = o => { const id = piel('mapa'), viejo = E.mapa(o); if (!id) return viejo; const pt = p => p && (p.lon != null ? { lon: p.lon, lat: p.lat, nombre: p.nombre || '' } : { pais: p.pais, nombre: p.nombre || '' });
     return PL.pieza({ id, datos: { pais: o.pais || null, nombrePais: o.nombrePais || '', lugar: o.lugar || null, desde: pt(o.desde), hasta: pt(o.hasta), tPin: rel(o.tPin, o.t0), caja: ({ w, h, escala }) => ({ ancho: Math.round(w * 0.86 / escala) + 60, alto: Math.round(h * o.alto / escala) + 60 }) }, cx: 0.5, cy: o.cy, t0: o.t0, t1: o.t1, eventos: viejo.eventos }); };
-  const marco = (cy, t0, t1) => { const id = piel('marco'); if (!id) return; const f = PL.ficha(id), m = f.margen || 30; // misma geometría que ventanaClip: ancho 0,616 de la pantalla, 9:16
-    elementos.push(PL.pieza({ id, datos: { caja: ({ w, escala }) => { const WW = Math.round(w * 0.616), HH = Math.round(WW * 16 / 9); return { ancho: Math.round(WW / escala) + 2 * m, alto: Math.round(HH / escala) + 2 * m }; } }, cx: 0.5, cy, t0, t1 })); };
+  const marco = (cy, t0, t1) => { const id = piel('marco'); if (!id) return; const f = PL.ficha(id), m = f.margen || 30; // misma geometría que ventanaClip: la tarjeta al 95 % de la pantalla, centrada
+    elementos.push(PL.pieza({ id, datos: { caja: ({ w, h, escala }) => { const { WW, HH } = E.cajaTarjeta(w, h); return { ancho: Math.round(WW / escala) + 2 * m, alto: Math.round(HH / escala) + 2 * m }; } }, cx: 0.5, cy: 0.5, t0, t1 })); };
 
   // 1) piezas principales y extras, frase por frase
   const porBeat = new Map(escenas.map(e => [e.beat - 1, e]));

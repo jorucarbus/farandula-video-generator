@@ -82,6 +82,9 @@ function crearSubtitulosGolpe({ palabras, claves = new Set(), w, h, estilo }) {
         ctx.rotate(giro(p.i) * (1 - acotar(e)));
         ctx.scale(e, e);
         ctx.shadowColor = 'rgba(40,30,20,0.28)'; ctx.shadowBlur = g.tam * 0.09; ctx.shadowOffsetY = g.tam * 0.045; // sombra pequeña: la letra se despega del fondo
+        // contorno blanco (como el borde de la tarjeta): con el video al 95 % de la pantalla las letras caen sobre la toma, no sobre el fondo crema
+        ctx.lineJoin = 'round'; ctx.lineWidth = g.tam * 0.16; ctx.strokeStyle = '#fff'; ctx.strokeText(texto(p.i), 0, g.tam * 0.04);
+        ctx.shadowColor = 'transparent';
         ctx.fillStyle = rojas.has(p.i) ? rojo : '#141210';
         ctx.fillText(texto(p.i), 0, g.tam * 0.04);
         ctx.restore();
