@@ -86,11 +86,20 @@ async function hacerLugar(log, maxMs = 900000) {
   }
 }
 
-function leer(texto, semilla, salida, tmp) {
-  if (!fs.existsSync(PY())) return Promise.reject(new Error('falta el entorno de la voz local (' + PY() + '); define QWEN_PY'));
-  const muestra = path.join(tmp, 'muestra.wav'), pedido = path.join(tmp, 'pedido.json');
+// Con mapa de emociones (data-motor/voz-local/mapa, su voz de ElevenLabs) cada tramo copia la muestra de su emoción;
+// sin mapa, o con VOZ_MAPA=no, todo sale de la muestra única de siempre.
+function pedidoDe(texto, script, tmp, env = process.env) {
+  const mapa = env.VOZ_MAPA === 'no' ? null : require('./edl/vozMapa').cargar();
+  if (mapa) return { trozos: require('./edl/vozMapa').trozos(script || texto, mapa, { paraDecir }), ...mapa.narra, suavizar: true };
+  const muestra = path.join(tmp, 'muestra.wav');
   if (!fs.existsSync(muestra)) execFileSync(FFMPEG(), ['-v', 'error', '-y', '-i', path.join(DIR, 'muestra.mp3'), '-af', 'volume=5dB', '-ac', '1', '-ar', '24000', muestra]);
-  fs.writeFileSync(pedido, JSON.stringify({ trozos: enTrozos(texto), muestra, muestraTexto: fs.readFileSync(path.join(DIR, 'muestra.txt'), 'utf8').trim(), semilla, salida }));
+  return { trozos: enTrozos(texto), muestra, muestraTexto: fs.readFileSync(path.join(DIR, 'muestra.txt'), 'utf8').trim() };
+}
+
+function leer(texto, semilla, salida, tmp, script) {
+  if (!fs.existsSync(PY())) return Promise.reject(new Error('falta el entorno de la voz local (' + PY() + '); define QWEN_PY'));
+  const pedido = path.join(tmp, 'pedido.json');
+  fs.writeFileSync(pedido, JSON.stringify({ ...pedidoDe(texto, script, tmp), semilla, salida }));
   return new Promise((si, no) => execFile(PY(), [path.join(__dirname, 'herramientas', 'qwen_voz.py'), pedido], { timeout: 900000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf8' } },
     (err, out, stderr) => (err ? no(new Error('voz local: ' + String(stderr || err.message).trim().slice(-400))) : si(JSON.parse(out.trim().split('\n').pop())))));
 }
@@ -101,7 +110,7 @@ async function narrar(script, audio, { log = console.log, intentos = 3, tope = 0
   try {
     for (let k = 0; k < intentos; k++) {
       await hacerLugar(log);
-      const wav = path.join(tmp, `${k}.wav`), t = await leer(texto, 7 + k * 14, wav, tmp), t1 = Date.now();
+      const wav = path.join(tmp, `${k}.wav`), t = await leer(texto, 7 + k * 14, wav, tmp, script), t1 = Date.now();
       const w = await T.ejecutarWhisper(wav, { dispositivo: 'cpu' }), e = errorDeLectura(texto, w.palabras);
       log(`  lectura ${k + 1}: ${w.duracion.toFixed(1)} s de audio, ${(e.total * 100).toFixed(0)} % distinta al guion (cargar ${t.carga.toFixed(0)} s, voz ${t.voz.toFixed(0)} s, revisar ${((Date.now() - t1) / 1000).toFixed(0)} s)`);
       if (!mejor || e.total < mejor.e.total) mejor = { wav, w, e };
@@ -133,4 +142,4 @@ async function conRespaldo(pedir, script, audio, { env = process.env, log = cons
   }
 }
 
-module.exports = { conRespaldo, toca, paraDecir, enTrozos, errorDeLectura, ajustarASilencios, conPausas, narrar };
+module.exports = { conRespaldo, toca, paraDecir, enTrozos, errorDeLectura, ajustarASilencios, conPausas, narrar, pedidoDe };
