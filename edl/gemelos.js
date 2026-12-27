@@ -27,7 +27,7 @@ function nota(evitar, hechos = [], { mismaApertura = false } = {}) {
   if (!evitar) return '';
   const e = esqueleto(evitar, hechos), n = i => i + 1, l = [];
   l.push('=== VIDEO GEMELO: TU GUION NO PUEDE PARECERSE EN NADA AL DEL OTRO CANAL (solo la cita textual es la misma) ===');
-  if (mismaApertura) l.push('- Los dos abren con la noticia principal (la idea 1 del esquema: es lo más viral y nuevo), pero tú la cuentas con OTRAS palabras, entrando por otro detalle de esa misma idea; el resto, en otro orden.');
+  if (mismaApertura) l.push('- Los dos abren con la misma idea 1 del esquema (el gancho), pero tú la cuentas con OTRAS palabras, entrando por otro detalle de esa misma idea; el resto, en otro orden.');
   else if (e.abre >= 0) { const tarde = e.orden.slice(-2).filter(d => !(hechos[d] || {}).comentario), libres = hechos.map((h, i) => i).filter(i => !e.orden.includes(i) && !hechos[i].comentario && !hechos[i].contexto);
     l.push(`- El otro abre con el dato ${n(e.abre)}. PROHIBIDO abrir con ese dato ni con esa idea. Abre con ${libres.length ? `un dato que él no usa (${libres.slice(0, 3).map(n).join(', ')})` : tarde.length ? `el dato ${n(tarde[0])}, que él deja para el final` : 'otro dato'}.`); }
   if (e.orden.length >= 3) l.push(`- El otro cuenta los datos en este orden: ${e.orden.map(n).join(' → ')}. Usa un orden claramente distinto.`);

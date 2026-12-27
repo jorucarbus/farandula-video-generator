@@ -209,12 +209,13 @@ const log = (...a) => console.log(...a);
     // el escritor cuenta la historia de corrido desde ahí (antes recibía la lista de datos y escribía una frase por dato, repitiendo la misma idea).
     let esquema = null;
     if (!corto && !lectura.temaCita && !(dirigido && dirigido.alcance === 'texto')) { const ES = require('../edl/esquemaGuion'), enc = ((lectura.encuadres || {}).encuadres || []).find(e => e.marco === lectura.encuadreAplicado);
-      // una sola vez por noticia: el gemelo (--desde copia la lectura) usa el mismo esquema, así los dos abren con la noticia y no con la reacción
+      // sin mapa del par: una sola vez por noticia, el gemelo (--desde copia la lectura) usa el mismo esquema. Con mapa, cada uno el suyo y cada uno abre con
+      // lo más vendedor de SUS datos (2026-12-27: ninguno tiene que abrir con la noticia)
       const n0 = H.length, kE = mapaP ? 'esquema' + ladoPar : 'esquema'; esquema = lectura[kE] && lectura[kE].n === n0 ? lectura[kE] : await ES.armar(H, { indicacion: enc ? enc.instruccion : '' });
       if (esquema) lectura[kE] = { ...esquema, n: n0 };
       if (esquema) { H = ES.conGrupos(H, esquema); if (!mapaP) lectura.hechos = H; log(`Esquema: ${esquema.ideas.length} ideas de ${H.filter(h => !h.contexto && !h.comentario).length} datos → ${esquema.ideas.map((x, k) => `${k + 1}) ${x.idea.slice(0, 60)}`).join(' · ')}`); }
       else log('Esquema: no se armó (pocos datos o sin modelo); se escribe con la lista de datos'); }
-    const GEM = require('../edl/gemelos'), notaGemelo = [evitar ? GEM.nota(evitar, H, { mismaApertura: Boolean(esquema) }) : '', MP.nota(lectura.hechos, mapaP, ladoPar)].filter(Boolean).join('\n\n');
+    const GEM = require('../edl/gemelos'), notaGemelo = [evitar ? GEM.nota(evitar, H, { mismaApertura: Boolean(esquema) && !mapaP }) : '', MP.nota(lectura.hechos, mapaP, ladoPar)].filter(Boolean).join('\n\n');
     const escribir = async nota => {
       // lo de los clips va en el material: el campo de indicaciones se corta a 400 caracteres y se perdía la mitad
       const material = pauta.bloqueMaterial(cronica, H, [nota, notaGemelo].filter(Boolean).join('\n\n'), { corto, esquema }) + (ctxP.antecedentes.length || ctxP.lecturas.length ? '\n\n' + CP.bloque(ctxP, { gemelo: Boolean(desde), persona: protas[0] }) : '') + ((lectura.comentariosTema || []).length ? '\n\n=== ' + require('../envivo/comentarios').paraGuion(lectura.comentariosTema).replace('en la fuente', 'en YouTube sobre este mismo hecho') + '\n=== FIN ===' : '') + (citaPedido && citaPedido.instruccion ? `
@@ -260,12 +261,12 @@ ${citaPedido.instruccion}
         if (DU.estimar(s2) > DU.estimar(script) && p2.inventados.numeros.length + p2.inventados.nombres.length === 0) { script = s2; log(`  alargado a ${contarPalabras(script)} palabras (≈ ${Math.round(DU.estimar(script) + PC.segundosClips(partes))} s con los clips)`); } else log('  el guion alargado no sirvió (inventaba o no creció): queda el anterior'); } }
     else if (citaPedido) { const ad = require('../envivo/noticiaCita').asegurarDosPuntos(script, { texto: citaPedido.texto || '' }); if (ad.cambiado) { script = ad.script; log(`  Cita: el guion no la presentaba con ':'; se agregó «así lo contó:» (${ad.motivo})`); } }
     // Gemelo: si igual se parece al del canal hermano (sin modelo: esqueleto + frases repetidas), UN reintento. Se acepta si se parece menos, no inventa y no acorta el video.
-    if (evitar && !porTexto) { const raz = GEM.parecido(script, evitar, H, { mismaApertura: Boolean(esquema) });
+    if (evitar && !porTexto) { const raz = GEM.parecido(script, evitar, H, { mismaApertura: Boolean(esquema) && !mapaP });
       if (raz.length) { log(`Se parece al gemelo: ${raz.join('; ')}; se reescribe`);
         let s2 = await escribir(`TU GUION SE PARECE DEMASIADO AL DEL OTRO CANAL: ${raz.join('; ')}. Reescríbelo entero para que no se parezca en nada (otro arranque, otro orden, otro comentario, otra frase antes del clip), con los mismos datos y el mismo largo.\n\nTU GUION ANTERIOR:\n${script}`);
         s2 = (await require('../revisionGuion').revisar(s2, contra)).guion; s2 = bienEscrito(s2);
         if (partes) s2 = require('../envivo/partesCita').asegurarCierre(s2).script; else if (citaPedido) s2 = require('../envivo/noticiaCita').asegurarDosPuntos(s2, { texto: citaPedido.texto || '' }).script;
-        const r2 = GEM.parecido(s2, evitar, H, { mismaApertura: Boolean(esquema) }), p2 = pauta.problemas(s2, H, base, { maxPalabras: Math.round(maxPalabras * 1.3), corto }), DU = require('../edl/duracionEstimada');
+        const r2 = GEM.parecido(s2, evitar, H, { mismaApertura: Boolean(esquema) && !mapaP }), p2 = pauta.problemas(s2, H, base, { maxPalabras: Math.round(maxPalabras * 1.3), corto }), DU = require('../edl/duracionEstimada');
         const largoOk = !partes || DU.estimar(s2) + require('../envivo/partesCita').segundosClips(partes) >= Math.min(64, DU.estimar(script) + require('../envivo/partesCita').segundosClips(partes) - 2);
         if (r2.length < raz.length && largoOk && p2.inventados.numeros.length + p2.inventados.nombres.length === 0) { script = s2; log(`  reescrito${r2.length ? ' (aún: ' + r2.join('; ') + ')' : ': ya no se parece'}`); } else log(`  se conserva el anterior (el nuevo ${!largoOk ? 'acortaba el video' : r2.length >= raz.length ? 'se parecía igual' : 'inventaba'})`); } }
     { const d = pauta.quitarDuplicadas(script); if (d.quitadas.length) { script = d.script; log(`  frase repetida quitada: ${d.quitadas.map(x => '«' + x.slice(0, 60) + '»').join(' · ')}`); } }
