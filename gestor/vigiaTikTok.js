@@ -31,8 +31,11 @@ function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarC
     st.igCache[k] = u; guardar(); return u; // también se recuerda el «no tiene»: la búsqueda web cuesta
   }
 
-  async function revisarCuentas() {
-    for (const c of cuentas) {
+  // por aviso (gestor/avisosAndroid.js): cada notificación del celular virtual pide mirar SOLO esa cuenta
+  const pedidas = new Set();
+  const aviso = c => { if (cuentas.includes(c)) pedidas.add(c); };
+  async function revisarCuentas(solo = null) {
+    for (const c of solo || cuentas) {
       let lista; try { lista = await listar(c, { n: 6 }); } catch (e) { log(`TikTok @${c}: no pude listar (${String(e.message).slice(0, 120)})`); continue; }
       const vistos = new Set(st.vistos[c] || []), primera = !st.vistos[c];
       for (const v of lista) {
@@ -91,7 +94,11 @@ function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarC
   let ocupado = false;
   async function tick() {
     if (ocupado) return; ocupado = true;
-    try { if (ahora() - st.ultima >= cada * 60000) await revisarCuentas(); await revisarCola(); } finally { ocupado = false; }
+    try {
+      if (pedidas.size) { const l = [...pedidas]; pedidas.clear(); await revisarCuentas(l); }
+      else if (Number.isFinite(cada) && ahora() - st.ultima >= cada * 60000) await revisarCuentas(); // cada = Infinity: solo por aviso
+      await revisarCola();
+    } finally { ocupado = false; }
   }
 
   // Historias de los involucrados que sirven para graficar la versión (envivo/historiasNoticia.js): se bajan y filtran al versionar,
@@ -184,7 +191,7 @@ function crearVigia({ DM, enviar, lanzar, vivo, pedirNoticia, historias, buscarC
     return true;
   }
 
-  return { tick, alBoton, alRespuesta, prepararHistorias, estado: () => st };
+  return { tick, aviso, alBoton, alRespuesta, prepararHistorias, estado: () => st };
 }
 
 module.exports = { crearVigia };

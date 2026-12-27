@@ -1174,10 +1174,12 @@ const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.
         carpetaDe: n => { try { return require('../edl/protocoloCarpetas').carpetaDeNombre(n, G.carpetasBiblioteca(), require('../edl/aliasPersonas').cargar().alias); } catch { return null; } } });
       setInterval(() => fotosP.pedirFaltantes().catch(e => anotar('Caras: ' + e.message)), 600e3).unref(); setTimeout(() => fotosP.pedirFaltantes().catch(() => {}), 90e3).unref(); }
     // Vigía de TikTok de chismes (gestor/vigiaTikTok.js): videos nuevos → tarjeta con resumen, «Versionar» e historias de Instagram.
-    if (!process.env.SIN_VIGIA_TIKTOK) {
+    // VIGIA_TIKTOK=aviso (2026-12-27): ya no pregunta cada 40 min; mira una cuenta solo cuando el celular virtual recibe su notificación
+    const porAviso = process.env.VIGIA_TIKTOK === 'aviso';
+    if (!process.env.SIN_VIGIA_TIKTOK || porAviso) {
       const { execFile } = require('child_process'), FI = require('../edl/fotoInstagram');
       vigiaTT = require('./vigiaTikTok').crearVigia({ DM: G.DM, enviar: (m, c) => bot.enviar(m, c), log: (...a) => { anotar(...a); console.log(...a); },
-        cuentas: (process.env.TIKTOK_VIGIA || 'soyeddynieblas,dayanechrissel').split(',').map(x => x.trim().replace(/^@/, '')).filter(Boolean),
+        cuentas: (process.env.TIKTOK_VIGIA || 'soyeddynieblas,dayanechrissel').split(',').map(x => x.trim().replace(/^@/, '')).filter(Boolean), ...(porAviso ? { cada: Infinity } : {}),
         lanzar: (args, logF) => { const fd = fs.openSync(logF, 'a'); const h = lanzarOculto(process.execPath, ['-r', 'dotenv/config', path.join(RAIZ, 'scripts', 'tiktok-analizar.js'), ...args], { cwd: RAIZ, salida: fd, env: { ...process.env, COSTO_TRABAJO: '', COSTO_ETIQUETA: 'tiktok' } }); fs.closeSync(fd); return h.pid; },
         vivo: pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } },
         historias: (u, dir) => new Promise(ok => { const py = FI.python(); if (!py) return ok({ ok: false, error: 'no hay Python con gallery-dl' }); execFile(py, [path.join(RAIZ, 'scripts', 'ig-historias.py'), u, dir, '12'], { timeout: 360000, windowsHide: true }, (e, out) => { try { ok(JSON.parse(String(out).trim().split('\n').pop())); } catch { ok({ ok: false, error: e ? String(e.message).slice(0, 150) : 'sin respuesta' }); } }); }),
@@ -1226,6 +1228,12 @@ const iniciarServicio = () => { respaldo.restaurarFaltantes().then(t => { if (t.
         hacerNoticia: async (g, b) => { const c = leerJ(path.join(G.DM, 'en-vivos', g.carpeta, 'citas.json')), huella = b.mejor && b.mejor.huella, l = ((c && c.citas) || []).slice().sort((p, q) => huella ? Math.abs(p.t0 - 60) - Math.abs(q.t0 - 60) : (q.puntaje || 0) - (p.puntaje || 0) || Math.abs(p.t0 - 60) - Math.abs(q.t0 - 60)); if (!l.length) return null; const r = await pedirPropio('/api/envivo-noticia', { envivo: g.carpeta, cita: l[0].id, instruccion: b.instruccion, gemelo: true }); return { ...r, cita: l[0] }; }, log: (...a) => { anotar(...a); console.log(...a); } });
       setInterval(() => clipTT.tick().catch(e => anotar('Clip:', e.message)), 60e3).unref();
       const tickTT = () => vigiaTT.tick().catch(e => anotar('Vigía TikTok:', e.message)); setTimeout(tickTT, 30000).unref(); setInterval(tickTT, 60e3).unref();
+      if (porAviso) { // una consulta al llegar el aviso y otra a los 5 min (a veces el video tarda en aparecer en su perfil)
+        const avisos = require('./avisosAndroid').crearAvisos({ cuentas: (process.env.TIKTOK_VIGIA || 'soyeddynieblas,dayanechrissel').split(',').map(x => x.trim().replace(/^@/, '')).filter(Boolean),
+          alAviso: async c => { vigiaTT.aviso(c); setTimeout(() => vigiaTT.aviso(c), 5 * 60e3).unref(); }, log: (...a) => { anotar(...a); console.log(...a); } });
+        const tickAv = () => avisos.tick().catch(e => anotar('Avisos:', e.message)); setTimeout(tickAv, 20000).unref(); setInterval(tickAv, 60e3).unref();
+        console.log('Vigía TikTok: por aviso del celular virtual (sin consultas cada 40 min)');
+      }
     }
     setInterval(() => bot.revisar().catch(e => anotar('Telegram:', e.message)), 5000).unref(); setInterval(() => control.revisar(), 5000).unref(); control.comandos(); bot.bucle(); console.log('Bot de Telegram activo: los guiones por aprobar llegan también al teléfono');
   }
