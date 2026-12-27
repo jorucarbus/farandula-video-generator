@@ -1,0 +1,75 @@
+{
+  "_nota": "Mapa de emociones para clonar con Qwen. Cada texto se lee en ElevenLabs v4 con SU voz (ELEVENLABS_VOICE_ID). Reglas para que la muestra sirva de referencia: 8-14 s, UNA sola emoción sostenida de principio a fin, sin nombres reales, español neutro latino, palabras de chisme que la emoción pide de forma natural. Las [marcas] guían a ElevenLabs y se quitan del texto que recibe Qwen (muestraTexto).",
+  "emociones": {
+    "narra": {
+      "que": "Narración base del canal: clara, cercana, ritmo medio, sin exagerar. Es la que se usa cuando una frase no tiene marca.",
+      "textos": [
+        "[conversational] Esta semana la cantante volvió a las redes después de varios días en silencio. Subió una foto con su familia, agradeció los mensajes y dijo que pronto contará todo lo que pasó.",
+        "[conversational] Según varios medios, la pareja ya no vive junta desde hace un mes. Ninguno de los dos ha confirmado nada, pero sus seguidores notaron que dejaron de seguirse en Instagram."
+      ]
+    },
+    "sorpresa": {
+      "que": "Asombro genuino, sube el tono, se le escapa un '¡no puede ser!'.",
+      "textos": [
+        "[gasps] ¡No puede ser! [surprised] ¿Ustedes vieron lo que publicó anoche? ¡Nadie se lo esperaba! Después de tantos años, ¡aparece de la nada con un anillo de compromiso!",
+        "[surprised] ¡Esperen, esperen! ¿Cómo que estaba embarazada y nadie sabía? [gasps] ¡Lo escondió durante seis meses y hoy lo anunció en pleno concierto!"
+      ]
+    },
+    "escandalo": {
+      "que": "Revelación fuerte de chisme: energía alta, enfática, palabras que pegan. Para 'bombazo' y 'última hora'.",
+      "textos": [
+        "[excited] ¡Atención, que esto está que arde! [emphatic] Se filtraron los mensajes, y lo que dicen ahí es un verdadero BOMBAZO. ¡Las redes están explotando y él todavía no responde!",
+        "[emphatic] ¡Última hora! El escándalo es tan grande que el programa tuvo que cortar la transmisión en vivo. [excited] ¡Todo el mundo está hablando de lo mismo!"
+      ]
+    },
+    "indignacion": {
+      "que": "Molestia, juicio moral, tono firme y un poco más grave. 'Esto no se hace'.",
+      "textos": [
+        "[indignant] Esto sí que no tiene nombre. ¿Cómo vas a dejar a tus hijos solos para irte de fiesta y encima subirlo a redes? [frustrated] De verdad, hay cosas que no se hacen.",
+        "[annoyed] Y lo peor de todo es que todavía se hace la víctima. [indignant] Les mintió a todos durante años, y ahora pide respeto. ¡Por favor!"
+      ]
+    },
+    "ironia": {
+      "que": "Sarcasmo, burla suave, sonrisa en la voz, alarga palabras. Para remates y 'qué casualidad'.",
+      "textos": [
+        "[sarcastic] Ay, qué casualidad, justo la semana que sale su canción nueva aparece una polémica. [chuckles] Claro, claro, seguro fue pura coincidencia, ¿verdad?",
+        "[sarcastic] Dice que no le importa lo que opine la gente... [laughs softly] y luego borra todos los comentarios negativos. Muy tranquila se le ve, ¿no?"
+      ]
+    },
+    "suspenso": {
+      "que": "Intriga, más lento, pausas, baja un poco el volumen. Para ganchos y 'lo que nadie sabía'.",
+      "textos": [
+        "[mysterious] Pero lo que nadie sabía... es lo que pasó esa misma noche. [pause] Una persona muy cercana decidió hablar. [slowly] Y lo que contó... lo cambia todo.",
+        "[suspenseful] Todos creían que la historia había terminado ahí. [pause] Hasta que apareció un video... grabado desde otro ángulo. [slowly] Y en ese video se ve algo muy distinto."
+      ]
+    },
+    "susurro": {
+      "que": "Chisme en confianza, casi al oído, cómplice. No susurro total sin voz: media voz.",
+      "textos": [
+        "[whispers] Oye, pero que quede entre nosotros... dicen que ya tiene novio nuevo, y que es alguien del mismo programa. [whispers] Por eso los ven llegar siempre separados.",
+        "[whispers] Me contaron que la pelea no fue por trabajo. [softly] Fue por una tercera persona... y esa persona estaba en la fiesta esa misma noche."
+      ]
+    },
+    "compasion": {
+      "que": "Tristeza, empatía, voz suave y más lenta. Para enfermedades, pérdidas, despedidas.",
+      "textos": [
+        "[sad] Es un momento muy difícil para ella. [softly] Perdió a su mamá hace apenas unos días, y aun así decidió compartir unas palabras con sus seguidores.",
+        "[sympathetic] Muchos no sabían que estaba pasando por esto. [sad] Contó que durante meses se sintió sola, y que lo único que la sostuvo fueron sus hijos."
+      ]
+    },
+    "alegria": {
+      "que": "Felicidad, celebración, sonrisa amplia. Para bodas, nacimientos, premios, reconciliaciones.",
+      "textos": [
+        "[happy] ¡Qué bonita noticia! [excited] Por fin se casaron, y la boda fue en la playa, rodeados de toda su familia. ¡Se les ve felices de verdad!",
+        "[cheerful] ¡Y ganó! [laughs] Después de tantos intentos, por fin se llevó el premio, y su reacción en el escenario fue lo más tierno de la noche."
+      ]
+    },
+    "pregunta": {
+      "que": "Duda que invita a comentar, tono de pregunta al público, curiosidad. Para cierres y llamados a opinar.",
+      "textos": [
+        "[curious] Entonces, ¿qué creen ustedes? ¿Fue un error de verdad, o todo estaba planeado desde el principio? [playfully] Los leo en los comentarios.",
+        "[curious] ¿Será que esta vez sí vuelven? ¿O es solo otra estrategia para llamar la atención? [questioning] Díganme ustedes, porque yo ya no sé qué pensar."
+      ]
+    }
+  }
+}

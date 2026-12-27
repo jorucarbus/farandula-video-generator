@@ -1,5 +1,6 @@
 # Narra con Qwen3-TTS 1.7B (local, gratis), copiando la voz de una muestra. Directo, sin Voicebox.
 # Uso: python qwen_voz.py pedido.json   pedido = {trozos:[texto...], muestra:wav, muestraTexto, semilla, salida:wav}
+# Un trozo puede ser {texto, muestra, muestraTexto}: esa frase copia OTRA muestra (mapa de emociones de voz-mapa/).
 # Cada trozo (varias frases) se lee por separado y se une con 0,15 s de aire. faster-qwen3-tts = mismo modelo con grafos de CUDA.
 import json, sys, time
 t0 = time.time()
@@ -14,9 +15,10 @@ except OSError:  # primera vez en una PC: baja el modelo (4,3 GB)
 t1 = time.time()
 torch.manual_seed(p['semilla'])
 partes, sr = [], 24000
-for texto in p['trozos']:
+for trozo in p['trozos']:
+    texto, muestra, muestraTexto = (trozo['texto'], trozo.get('muestra', p['muestra']), trozo.get('muestraTexto', p['muestraTexto'])) if isinstance(trozo, dict) else (trozo, p['muestra'], p['muestraTexto'])
     # 12,5 cuadros por segundo: tope holgado por si el modelo no encuentra el final
-    a, sr = m.generate_voice_clone(text=texto, language='Spanish', ref_audio=p['muestra'], ref_text=p['muestraTexto'], non_streaming_mode=True,
+    a, sr = m.generate_voice_clone(text=texto, language='Spanish', ref_audio=muestra, ref_text=muestraTexto, non_streaming_mode=True,
                                    max_new_tokens=min(1500, 60 + int(len(texto) * 1.6)))
     partes += [np.asarray(a[0], dtype=np.float32).reshape(-1), np.zeros(int(sr * 0.15), dtype=np.float32)]
 onda = np.concatenate(partes[:-1])
