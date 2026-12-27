@@ -77,18 +77,56 @@ async function llamarLocalCuadros(ruta, clip, { modelo = process.env.OLLAMA_VISI
   return r;
 }
 
+// MIXTO (por defecto desde 2026-12-27, pedido de ella): la PC saca lo que sabe medir (personas, dónde está el rostro, texto encima:
+// herramientas/etiqueta_pc.py, gratis) y Gemini solo lo que hay que entender (descripción, tipo, vestuario, lugar) con 2 cuadros de 384 px.
+// Si Gemini falla (sin saldo, caído), la etiqueta queda con lo de la PC y `pendiente: true`: el clip sirve de relleno y se completa en otra vuelta.
+const PROMPT_MIXTO = `La imagen junta 2 cuadros (izquierda y derecha) de UN mismo video corto de una creadora de contenido. Describe SOLO lo que se ve; NO identifiques a nadie ni inventes nombres.
+Responde UN SOLO objeto para todo el video (no uno por cuadro).
+Responde SOLO JSON: {"descripcion":"1-2 frases de lo que se ve y ocurre","tipo":"${TIPOS.join('|')}","vestuario":["prendas o accesorios llamativos"],"lugar":"lugar si se distingue o vacío"}`;
+function partePC(ruta, clip, { correr = null } = {}) {
+  const os = require('os'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'etq-')), cuadros = cuadrosAlAzar(ruta, clip && clip.duracion, 4, 640).map((c, i) => { const f = path.join(dir, `c${i}.jpg`); fs.writeFileSync(f, Buffer.from(c.data, 'base64')); return { ruta: f, t: c.t }; });
+  try {
+    if (!cuadros.length) throw new Error('sin cuadros legibles');
+    const pedido = path.join(dir, 'p.json'); fs.writeFileSync(pedido, JSON.stringify({ cuadros }));
+    const py = require('../herramientas/python').pyRostros();
+    const out = correr ? correr(pedido) : require('child_process').execFileSync(py.cmd, [...py.pre, path.join(__dirname, '..', 'herramientas', 'etiqueta_pc.py'), pedido], { encoding: 'utf8', timeout: 300000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    return JSON.parse(String(out).trim().split('\n').pop());
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+// 2 cuadros del clip lado a lado en UNA imagen (Gemini cobra por imagen casi lo mismo sea grande o chica: una sola imagen cuesta la mitad)
+function dosEnUna(ruta, clip) {
+  const os = require('os'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dos-')), cs = cuadrosAlAzar(ruta, clip && clip.duracion, 2, 384);
+  try {
+    if (!cs.length) return null; if (cs.length === 1) return cs[0].data;
+    const fs2 = cs.map((c, i) => { const f = path.join(dir, `c${i}.jpg`); fs.writeFileSync(f, Buffer.from(c.data, 'base64')); return f; }), o = path.join(dir, 'dos.jpg');
+    require('child_process').execFileSync(process.env.FFMPEG_BIN || require('ffmpeg-static'), ['-y', '-v', 'error', '-i', fs2[0], '-i', fs2[1], '-filter_complex', '[0]scale=384:-2,pad=iw+8:ih:0:0:white[a];[1]scale=384:-2[b];[a][b]hstack=inputs=2:shortest=1', '-q:v', '4', o], { windowsHide: true, timeout: 60000 });
+    return fs.readFileSync(o).toString('base64');
+  } catch { return cs[0] ? cs[0].data : null; } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+async function llamarMixto(ruta, clip, { pc = partePC, llamar = null, imagen = dosEnUna } = {}) {
+  const local = pc(ruta, clip), base = { personas: local.personas, texto_en_pantalla: local.texto || '', dice: '', rostro: local.rostro ? { visible: true, ...local.rostro } : { visible: false } };
+  try {
+    const gemini = llamar ? null : require('../gemini'), img = imagen(ruta, clip); if (!img) throw new Error('sin cuadros legibles');
+    const partes = [{ inlineData: { mimeType: 'image/jpeg', data: img } }, { text: 'Describe el video.' }];
+    let r = await (llamar ? llamar(PROMPT_MIXTO, partes) : gemini.llamarJSON(PROMPT_MIXTO, partes, gemini.TAREAS.etiquetaClip));
+    if (Array.isArray(r)) r = r.filter(x => x && x.descripcion).reduce((a, x) => (a ? { ...a, vestuario: [...new Set([...(a.vestuario || []), ...(x.vestuario || [])])], lugar: a.lugar || x.lugar } : x), null); // a veces responde una ficha por cuadro
+    if (!r || !r.descripcion) throw new Error('Gemini no describió el clip');
+    return { ...base, descripcion: r.descripcion, tipo: r.tipo, vestuario: r.vestuario, lugar: r.lugar };
+  } catch (e) { return { ...base, descripcion: '', tipo: 'otro', vestuario: [], lugar: '', pendiente: String(e.message || e).slice(0, 120) }; }
+}
+
 function limpiarEtiqueta(r, clip) {
   const num = (x, a, b, d) => (Number.isFinite(+x) ? Math.min(b, Math.max(a, +x)) : d);
   const rostro = r.rostro && r.rostro.visible !== false ? { t: num(r.rostro.t, 0, Math.max(0, (clip.duracion || 3) - 0.1), 0), cx: num(r.rostro.cx, 0, 1, 0.5), cy: num(r.rostro.cy, 0, 1, 0.4), r: num(r.rostro.r, 0.02, 0.6, 0.2) } : null;
   return { id: clip.id, name: clip.name, fecha: clip.fecha, duracion: clip.duracion, descripcion: String(r.descripcion || '').slice(0, 300), tipo: TIPOS.includes(r.tipo) ? r.tipo : 'otro',
     vestuario: (Array.isArray(r.vestuario) ? r.vestuario : []).map(String).slice(0, 6), lugar: String(r.lugar || '').slice(0, 80), personas: Math.round(num(r.personas, 0, 50, 1)),
-    texto_en_pantalla: String(r.texto_en_pantalla || '').slice(0, 160), dice: String(r.dice || '').slice(0, 200), rostro };
+    texto_en_pantalla: String(r.texto_en_pantalla || '').slice(0, 160), dice: String(r.dice || '').slice(0, 200), rostro, ...(r.pendiente ? { pendiente: r.pendiente } : {}) };
 }
 
 // clips: salida de descargarCarpeta. cache: ruta del JSON {id: etiqueta}. Reintenta cada clip una vez y sigue si falla.
-async function etiquetarClips(clips, { cache, etiquetador = (process.env.ETIQUETAR_LOCAL === '1' ? llamarLocalCuadros : process.env.ETIQUETAR_VIDEO_COMPLETO ? llamarGeminiVideo : llamarGeminiCuadros), concurrencia = 3, progreso = null } = {}) {
+async function etiquetarClips(clips, { cache, etiquetador = (process.env.ETIQUETAR_LOCAL === '1' ? llamarLocalCuadros : process.env.ETIQUETAR_VIDEO_COMPLETO ? llamarGeminiVideo : process.env.ETIQUETAR_GEMINI_CUADROS === '1' ? llamarGeminiCuadros : llamarMixto), concurrencia = 3, progreso = null } = {}) {
   const guardadas = cache && fs.existsSync(cache) ? JSON.parse(fs.readFileSync(cache, 'utf8')) : {}, fallos = [];
-  const pendientes = clips.filter(c => !guardadas[c.id]); let hechas = 0;
+  const pendientes = clips.filter(c => !guardadas[c.id] || guardadas[c.id].pendiente); let hechas = 0; // pendiente: Gemini no la completó (p. ej. sin saldo)
   const trabajar = async c => {
     for (let intento = 0; intento < 2; intento++) {
       try { guardadas[c.id] = limpiarEtiqueta(await etiquetador(c.ruta, c), c); break; } catch (e) { if (intento) fallos.push({ id: c.id, name: c.name, error: e.message }); }
@@ -190,4 +228,4 @@ function dimensiones(ruta) {
   return giro ? { ancho: v.height, alto: v.width } : { ancho: v.width, alto: v.height };
 }
 
-module.exports = { llamarLocalCuadros, cuadrosAlAzar, PROMPT_CUADROS, esDeLaProtagonista, candidatosRelleno, filtrarElecciones, dimensiones, fechaDeNombre, descargarCarpeta, etiquetarClips, limpiarEtiqueta, elegirClips, validarElecciones, rostroEnVentana, lineaDeClip, RAIZ, USO_MAX_S, TIPOS };
+module.exports = { llamarMixto, partePC, PROMPT_MIXTO, llamarLocalCuadros, cuadrosAlAzar, PROMPT_CUADROS, esDeLaProtagonista, candidatosRelleno, filtrarElecciones, dimensiones, fechaDeNombre, descargarCarpeta, etiquetarClips, limpiarEtiqueta, elegirClips, validarElecciones, rostroEnVentana, lineaDeClip, RAIZ, USO_MAX_S, TIPOS };
