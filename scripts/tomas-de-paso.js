@@ -9,7 +9,13 @@ const RAIZ = path.join(__dirname, '..'), DM = path.join(RAIZ, 'data-motor');
 const persona = arg('--persona'); if (!persona) { console.error('uso: tomas-de-paso.js --persona "Nombre"'); process.exit(1); }
 const carpeta = require('../edl/subirFamosos').nombreDeCarpeta(arg('--carpeta') || persona), MAXV = Number(arg('--videos', 5));
 const log = (...a) => console.log(...a);
-const g = require('../gemini'), llamar = (p, u) => g.llamarJSON(p, u, g.TAREAS.historias);
+// Por defecto lo hace la PC (juez local: OpenCV + OCR de Windows, sin Gemini; pedido de ella 2026-12-27). TOMAS_GEMINI=1 vuelve al juez de Gemini.
+const conGemini = process.env.TOMAS_GEMINI === '1', g = conGemini ? require('../gemini') : null, llamar = (p, u) => g.llamarJSON(p, u, g.TAREAS.historias);
+// juez de la PC: 3 cuadros por plano; el plano sirve solo si los 3 sirven (letras: la peor de las 3)
+const juezPC = async (refRuta, v, ts) => { const PQ = [0.25, 0.5, 0.75], rutas = ts.flatMap((t, i) => PQ.map((q, k) => aJpg(['-ss', String(+(t.a + (t.b - t.a) * q).toFixed(2)), '-i', v.ruta], path.join(path.dirname(v.ruta), `cuadro-${v.fuente}-${v.id}-${i}-${k}.jpg`))));
+  const js = await T.juzgarLocal(refRuta, rutas), orden = ['ninguna', 'borde', 'encima'];
+  return ts.map((_, i) => { const tres = js.slice(i * PQ.length, (i + 1) * PQ.length); return { ...tres[1], es: tres.every(j => j.es), sola: tres.every(j => j.sola), limpia: tres.every(j => j.limpia), nitida: tres.filter(j => j.nitida).length >= 2, despejada: tres.filter(j => j.despejada).length >= 2, vertical: tres.every(j => j.vertical), letras: orden[Math.max(...tres.map(j => orden.indexOf(j.letras)))] }; }); };
+const aJpg = (f, o, ancho = 720) => { require('child_process').execFileSync(T.FFMPEG || 'ffmpeg', ['-y', '-v', 'error', ...f, '-vf', `scale=${ancho}:-2`, '-frames:v', '1', o], { windowsHide: true, timeout: 60000 }); return o; };
 const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${process.pid}-${Math.random().toString(36).slice(2)}.jpg`); try { require('child_process').execFileSync(T.FFMPEG || 'ffmpeg', ['-y', '-v', 'error', ...f, '-vf', `scale=${ancho}:-2`, '-frames:v', '1', o], { windowsHide: true, timeout: 60000 }); return fs.readFileSync(o).toString('base64'); } finally { fs.rmSync(o, { force: true }); } };
 
 (async () => {
@@ -19,7 +25,7 @@ const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${pro
   igUsuario = regIG.usuario || T.deReg(persona).instagram || null;
   if (!ref) { const fi = await FI.fotoDeInstagram({ nombre: persona }, { log }).catch(() => null); if (fi) ref = { ruta: fi.ruta, an: fi.an }; igUsuario = igUsuario || (() => { try { return JSON.parse(fs.readFileSync(path.join(DM, 'instagram-personas.json'), 'utf8'))[T.norm(persona)].usuario; } catch { return null; } })(); }
   if (!ref) throw new Error(`no tengo la cara de ${persona} para confirmar que es ella (apruébala en Caras o que tenga Instagram): sin eso no guardo tomas`);
-  const r0 = ref.an && ref.an.rostro, refB64 = r0 ? b64(['-i', ref.ruta], 720) : b64(['-i', ref.ruta], 720);
+  const refB64 = conGemini ? b64(['-i', ref.ruta], 720) : null;
   log(`Cara de referencia: ${path.relative(RAIZ, ref.ruta)}`);
 
   // 2) candidatos: primero lo ya registrado (su canal, su TikTok), luego búsqueda; Gemini barato elige dónde sale en cámara
@@ -36,7 +42,7 @@ const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${pro
   }
   const cands = [...await T.deYouTube(persona, reg), ...await T.deTikTok(ttUsuario, reg)];
   log(`Candidatos: ${cands.length} (YouTube${reg.youtube ? ' + su canal ' + reg.youtube.canal : ''}${ttUsuario ? (T.secDe(ttUsuario, reg) ? ', TikTok @' + ttUsuario : `, TikTok @${ttUsuario} sin código de perfil: pega el link de un video suyo en Artistas`) : ''})`);
-  const elegidos = await T.elegirVideos(persona, cands, { llamar, max: MAXV, usados: reg.usados || [] });
+  const elegidos = conGemini ? await T.elegirVideos(persona, cands, { llamar, max: MAXV, usados: reg.usados || [] }) : T.elegirLocal(persona, cands, { max: MAXV, usados: reg.usados || [] });
   // fuentes que quedan sin probar después de esta vuelta (protocolo de carpetas: si no queda nada y no salió nada, la persona está agotada)
   const libres = Math.max(0, new Set(cands.filter(c => !(reg.usados || []).includes(c.fuente + ':' + c.id)).map(c => c.id)).size - elegidos.length);
   const dirTmp = path.join(DM, 'tmp', 'tomas-' + process.pid), dirSal = path.join(DM, 'tomas', carpeta); fs.mkdirSync(dirTmp, { recursive: true }); fs.mkdirSync(dirSal, { recursive: true });
@@ -75,8 +81,9 @@ const b64 = (f, ancho = 360) => { const o = path.join(os.tmpdir(), `cuadro-${pro
       const dim = require('../edl/biblioteca').dimensiones(v.ruta), amp = T.ampliacion(dim.ancho, dim.alto);
       if (amp > T.AMPLIACION_MAX) { log(`  ${v.fuente} «${v.titulo.slice(0, 50)}»: resolución baja (${dim.ancho}x${dim.alto}, se ampliaría ${amp}×): no se usa`); continue; }
       const { dura, cortes } = await T.cortesDe(v.ruta), ts = T.tramos(cortes, dura); if (!ts.length) { log(`  ${v.fuente} ${v.id}: sin planos de 4 s o más`); continue; }
-      const cuadros = ts.map(t => b64(['-ss', String((t.a + t.b) / 2), '-i', v.ruta]));
-      const js = await T.juzgar(persona, refB64, cuadros, { llamar }), buenos = ts.filter((t, i) => T.sirve(js[i]));
+      const js = conGemini ? await T.juzgar(persona, refB64, ts.map(t => b64(['-ss', String((t.a + t.b) / 2), '-i', v.ruta])), { llamar })
+        : await juezPC(ref.ruta, v, ts), // la PC mira 3 cuadros por plano (25, 50 y 75 %): un plano con un corte o con otra persona que entra se bota
+         buenos = ts.filter((t, i) => T.sirve(js[i]));
       log(`  ${v.fuente} «${v.titulo.slice(0, 50)}»: ${ts.length} planos, ${js.filter(j => j.es).length} con su cara, ${buenos.length} sirven${buenos.some((t, i) => js[ts.indexOf(t)].letras === "borde") ? ` (${buenos.filter(t => js[ts.indexOf(t)].letras === "borde").length} con letras en el borde: al editar se recortan)` : ""}, ${js.filter(j => j.es && j.letras === "encima").length} botadas por letras encima`);
       for (const t of buenos.slice(0, 6)) {
         const f = path.join(dirSal, `toma-${v.fuente}-${v.id}-${Math.round(t.a)}.mp4`);

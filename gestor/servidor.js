@@ -189,7 +189,8 @@ function estadoProtocolo() {
 }
 function protocoloCarpetas() {
   try {
-    if (process.env.PROTOCOLO_CARPETAS === '0' || trabajos.some(t => t.estado === 'en cola' || (t.estado === 'corriendo' && carrilDe(t) === 'pesado'))) return;
+    // apagado por defecto (pedido de ella 2026-12-27: gastaba Gemini y sacaba pocas tomas); PROTOCOLO_CARPETAS=1 lo vuelve a prender
+    if (process.env.PROTOCOLO_CARPETAS !== '1' || trabajos.some(t => t.estado === 'en cola' || (t.estado === 'corriendo' && carrilDe(t) === 'pesado'))) return;
     const PC = require('../edl/protocoloCarpetas'), T = require('../edl/tomasDePaso'), P = require('../edl/personas'), IGP = leerJ(path.join(G.DM, 'instagram-personas.json')) || {};
     const lista = estadoProtocolo();
     for (let i = 0; i < 8; i++) {

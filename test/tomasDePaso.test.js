@@ -35,3 +35,24 @@ test('juez: sirve con su cara, limpia y nítida; letras en el borde sí, encima 
   const js = await T.juzgar('X', 'ref', ['a', 'b', 'c', 'd', 'e', 'f'], { llamar });
   assert.deepStrictEqual(js.map(T.sirve), [true, false, false, true, false, false]); // sin respuesta de letras: se bota
 });
+
+test('elegirLocal: sin Gemini, prefiere su TikTok y títulos con su nombre; bota recopilaciones y lo ya usado', () => {
+  const cands = [
+    { fuente: 'youtube', id: 'a', titulo: 'Recopilación de chismes con Cintia Cossio', canal: 'Chismes TV' },
+    { fuente: 'youtube', id: 'b', titulo: 'Cintia Cossio en entrevista', canal: 'Podcast X' },
+    { fuente: 'youtube', id: 'c', titulo: 'Otra persona baila', canal: 'Random' },
+    { fuente: 'tiktok', id: 'd', titulo: '', canal: '@cintiacossio' },
+    { fuente: 'tiktok', id: 'e', titulo: '', canal: '@cintiacossio' },
+  ];
+  const r = T.elegirLocal('Cintia Cossio', cands, { max: 3, usados: ['tiktok:e'] }).map(c => c.id);
+  assert.deepStrictEqual(r, ['d', 'b']);
+});
+
+test('juzgarLocal: lee la salida del juez de la PC y la deja en el formato de juzgar()', async () => {
+  const salida = JSON.stringify({ tomas: [{ es: true, sim: 0.6, letras: 'borde', limpia: true, nitida: true, sola: true }, { es: false, sim: 0.1 }] });
+  const js = await T.juzgarLocal('ref.jpg', ['a.jpg', 'b.jpg'], { correrPy: async () => 'aviso de opencv\n' + salida });
+  assert.strictEqual(js.length, 2);
+  assert.ok(T.sirve(js[0]));
+  assert.ok(!T.sirve(js[1]));
+  assert.strictEqual(js[0].letras, 'borde');
+});

@@ -92,6 +92,25 @@ async function juzgar(nombre, refB64, cuadrosB64, { llamar }) {
   const r = await llamar(PROMPT_JUEZ.replace(/\{\{NOMBRE\}\}/g, nombre), partes); const ts = (r && r.tomas) || [];
   return cuadrosB64.map((_, i) => { const t = ts.find(x => Number(x.n) === i + 1) || {}; return { es: t.es === true, despejada: t.despejada !== false, vertical: t.vertical !== false, letras: ['ninguna', 'borde', 'encima'].includes(t.letras) ? t.letras : 'encima', limpia: t.limpia === true, nitida: t.nitida !== false, sola: t.sola !== false }; });
 }
+// Juez LOCAL (pedido de ella 2026-12-27: lo hace la PC, sin Gemini): herramientas/juez_tomas.py compara cada cuadro con la cara de
+// referencia (OpenCV YuNet + SFace) y lee las letras con el OCR de Windows. Mismo formato que juzgar(). ref y cuadros: rutas de JPG.
+async function juzgarLocal(refRuta, cuadros, { correrPy = null } = {}) {
+  if (!cuadros.length) return [];
+  const pedido = path.join(require('os').tmpdir(), `juez-${process.pid}-${Date.now()}.json`); fs.writeFileSync(pedido, JSON.stringify({ ref: refRuta, cuadros }));
+  try {
+    const py = require('../herramientas/python').pyRostros(), script = path.join(__dirname, '..', 'herramientas', 'juez_tomas.py');
+    const out = correrPy ? await correrPy(pedido) : await correr(py.cmd, [...py.pre, script, pedido], { timeout: 900000 });
+    const ts = (JSON.parse(String(out).trim().split('\n').pop()).tomas) || [];
+    return cuadros.map((_, i) => { const t = ts[i] || {}; return { es: t.es === true, sim: t.sim || 0, despejada: t.despejada !== false, vertical: t.vertical !== false, letras: ['ninguna', 'borde', 'encima'].includes(t.letras) ? t.letras : 'ninguna', limpia: t.limpia !== false, nitida: t.nitida !== false, sola: t.sola !== false }; });
+  } finally { fs.rmSync(pedido, { force: true }); }
+}
+// Elegir videos SIN Gemini: los que nombran a la persona en el título o son de su cuenta, sin recopilaciones, reacciones ni canciones.
+const MALOS = /\b(recopilaci[oó]n|compilado|reacci[oó]n|reacciona|reaccionando|lyrics?|letra|karaoke|cover|audio oficial|official audio|noticiero|resumen)\b/i;
+function elegirLocal(nombre, cands, { max = 3, usados = [] } = {}) {
+  const pal = norm(nombre).split(' ').filter(x => x.length > 2), libres = cands.filter((c, i) => !usados.includes(c.fuente + ':' + c.id) && cands.findIndex(x => x.id === c.id) === i);
+  const nota = c => { const t = norm(c.titulo || ''), suyas = pal.filter(x => t.includes(x)).length; return (c.fuente === 'tiktok' ? 3 : 0) + (esSuyo(c.canal, nombre) ? 3 : 0) + (suyas === pal.length ? 3 : suyas ? 1 : 0) - (MALOS.test(c.titulo || '') ? 4 : 0); };
+  return libres.map((c, i) => ({ c, n: nota(c), i })).filter(x => x.n > 0).sort((a, b) => b.n - a.n || a.i - b.i).slice(0, max).map(x => x.c);
+}
 // Los videos del canal son verticales: un horizontal se muestra recortado a 9:16 alrededor de su cara, así que ella tiene que caber ahí.
 // Letras en el borde sí sirven: al editar, edl/letrasEnToma.js (OCR local) busca otro momento sin letras o un encuadre que las deja fuera.
 // Letras encima de la cara o en el centro no tienen arreglo: se bota.
@@ -105,4 +124,4 @@ const ampliacion = (ancho, alto) => { const w = Math.min(ancho, alto * 9 / 16), 
 // id estable de un link de video de Facebook (reel/ID, watch?v=ID, /videos/ID; si no, un resumen del link)
 const idFb = u => { const m = /(?:\/reel\/|[?&]v=|\/videos\/(?:[^/?#]+\/)?|\/share\/[rv]\/|fb\.watch\/)([\w-]+)/.exec(String(u)); return m ? m[1] : require('crypto').createHash('md5').update(String(u)).digest('hex').slice(0, 12); };
 
-module.exports = { AMPLIACION_MAX, ampliacion, secDe, F_REG, COOKIES_TT, leerReg, anotar, deReg, esSuyo, listar, deYouTube, deTikTok, elegirVideos, tramos, cortesDe, juzgar, sirve, correr, norm, PROMPT_JUEZ, PROMPT_ELEGIR, idFb };
+module.exports = { AMPLIACION_MAX, ampliacion, secDe, F_REG, COOKIES_TT, leerReg, anotar, deReg, esSuyo, listar, deYouTube, deTikTok, elegirVideos, elegirLocal, tramos, cortesDe, juzgar, juzgarLocal, sirve, correr, norm, PROMPT_JUEZ, PROMPT_ELEGIR, idFb };
