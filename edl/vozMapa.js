@@ -13,7 +13,7 @@ const DE_MARCA = { excited: 'escandalo', sarcastic: 'ironia', surprised: 'sorpre
 const REGLAS = [
   ['compasion', /\b(muri[óo]|falleci|fallecimiento|enfermedad|hospital|c[áa]ncer|luto|despedida|despidi[óo]|perdi[óo] a|l[áa]grimas|llor[óo]|dolor|duelo|tristeza|depresi[óo]n)/i],
   ['alegria', /\b(boda|se cas[óo]|se casaron|beb[ée]|naci[óo]|embarazada|gan[óo]|premio|felic|celebr|reconcilia|compromiso)/i],
-  ['susurro', /\b(dicen que|se rumora|rumor|me contaron|al parecer|seg[úu]n fuentes|entre nosotros|en secreto|a escondidas)/i],
+  // susurro quitado (ella, 2026-12-27): rompía la armonía del guion; esas frases van con la voz de narrar
   ['indignacion', /\b(minti[óo]|enga[ñn]|traici|abandon|verg[üu]enza|agre|golpe[óo]|denunci|humill|insult|no tiene nombre|descaro)/i],
   ['escandalo', /\b([úu]ltima hora|bombazo|esc[áa]ndalo|se filtr|explot|pol[ée]mica|arde)/i],
   ['suspenso', /\b(pero lo que|nadie sab[íi]a|hasta que|lo peor|sin embargo|misterio|nadie se esperaba|lo que pas[óo])/i],

@@ -7,9 +7,9 @@ const mapa = Object.fromEntries(['narra', 'escandalo', 'ironia', 'sorpresa', 'co
 
 test('la marca de ElevenLabs manda; sin marca, reglas de palabras; la pregunta final va a "pregunta"', () => {
   const t = M.trozos('[excited] ¡Se filtraron los audios! Él no dijo nada. Él tampoco salió. Dicen que ya tiene novia. Su mamá murió el lunes. [sarcastic] Qué casualidad. Con video y todo. Y luego volvió a la casa de su madre como si nada hubiera pasado esa noche. ¿Ustedes qué opinan?', mapa);
-  assert.deepStrictEqual(t.map(x => x.emocion), ['escandalo', 'narra', 'susurro', 'compasion', 'ironia', 'narra', 'pregunta']);
+  assert.deepStrictEqual(t.map(x => x.emocion), ['escandalo', 'narra', 'compasion', 'ironia', 'narra', 'pregunta']);
   assert.strictEqual(t[0].texto, '¡Se filtraron los audios! Él no dijo nada.'); // la frase corta hereda la marca
-  assert.strictEqual(t[1].texto, 'Él tampoco salió.');
+  assert.strictEqual(t[1].texto, 'Él tampoco salió. Dicen que ya tiene novia.'); // sin susurro: va con la narración
   assert.strictEqual(t[0].muestra, 'escandalo.wav');
   assert.ok(!t.some(x => /\[/.test(x.texto)));
 });
