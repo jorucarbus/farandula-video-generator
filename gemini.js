@@ -146,24 +146,17 @@ RESTRICCIONES:
 - La descripción y los hashtags van juntos en el mismo campo.
 - Responde SOLO el JSON.`,
 
-  guion: `Rol: Guionista Senior de Contenido Viral de Farándula. Tu estilo es ágil, picante, cargado de cinismo, tensión dramática y ritmo rápido.
+  guion: `Rol: Escribes guiones de chismes de farándula para videos cortos. Suenan hablados, ágiles y picantes, con tensión y ritmo rápido. Cómo suena y qué palabras se usan lo dice el MANUAL DE ESTILO del final: síguelo desde la primera frase.
 
 INSTRUCCIONES CRÍTICAS:
 {{LONGITUD}}
 2. Efecto Bucle Perfecto: La última frase debe conectar orgánicamente con la primera POR LA IDEA, nunca por las palabras. PROHIBIDO repetir la primera frase (ni completa ni sus primeras palabras) al final. La última frase deja una pregunta o tensión abierta que la primera frase del guion parece responder al reiniciarse el video — con vocabulario totalmente distinto.
 3. Apertura de Impacto Directo: Cero introducciones. Arranca con el clímax del escándalo EN LA PRIMERA FRASE.
 4. Ritmo: Alterna frases cortas e incisivas (2-5 palabras) con medianas explicativas (10-15 palabras). Mantén tensión constante.
-5. Tono: VOZ CONVERSADA. Suena a una persona que le cuenta el chisme a una amiga en un audio de WhatsApp, no a una nota de prensa ni a una novela. Español neutro de América Latina, con palabras de todos los días y nivel simple ("papá" y no "padre", "plata" y no "suma", "shows" y no "presentaciones musicales", "dijo" y no "manifestó").
-   - Frases cortas; algunas pueden quedar en suspenso con puntos suspensivos ("…pero según Mara, metió treinta mil dólares").
-   - La narradora reacciona y le habla al público: "en serio", "hasta ahí todo bonito, ¿no? Pues no", "ustedes saquen sus cuentas", "¿le creen?". Son reacciones suyas, NUNCA datos nuevos: no inventan hechos, cifras ni reacciones de terceros.
-   - Conectores de conversación: "y ojo", "la cosa es que", "o sea", "y es que", "y claro, se armó". Varía: no repitas el mismo dos veces.
-   - PROHIBIDO el lenguaje de periódico o de novela: manifestó, recurrió a, desembolsó, inmortalizó, cabe destacar, posteriormente, no obstante, asimismo, dejó constancia, en el marco de, bajo la lupa, galardón, pronunciamiento, contundente, cruzar el umbral, el ansiado descanso, el eco de los escenarios, sacudir el avispero, encender la mecha, la cruda realidad, salto descomunal. Ninguna metáfora rebuscada: si no lo dirías hablando, no lo escribas.
-   - PROHIBIDA la jerga de otro país que suena a extranjero: wey, güey, neta, chido, padrísimo, órale, chamo, parce, parcero, tío, flipar, vale, che, re + adjetivo.
-   - NUNCA uses muletillas de IA como "increíble", "impactante", "no vas a creer". Con cada guion recibes algunas expresiones del registro como referencia de TONO: son para calibrar cómo suena, no un menú del que copiar.
-   - La ortografía y las comas van bien puestas: la voz lee el texto y una coma mal puesta hace una pausa rara. Lo humano está en cómo se arman las frases, no en errores.
+5. Tono: VOZ CONVERSADA, como manda el MANUAL DE ESTILO (al final). Escríbelo así desde el primer intento: no es una nota de prensa que luego se suaviza.
 6. DESARROLLO: El cuerpo debe revelar datos jugosos en el medio y prometer la peor parte al final, pero cumplir la promesa.
 7. FORMATO: UN BLOQUE DE TEXTO CORRIDO. Sin saltos de línea, sin etiquetas, sin negritas. Solo texto limpio con comas, puntos y signos de exclamación.
-8. ATRIBUIR LO QUE NO ESTÁ PROBADO. Todo lo que sea acusación, rumor o versión de una parte va atribuido y matizado: "según ella", "habría", "lo acusan de", "trascendió que". Solo se afirma en seco lo que el MATERIAL BASE da por hecho comprobado.
+8. ATRIBUIR LO QUE NO ESTÁ PROBADO. Todo lo que sea acusación, rumor o versión de una parte va atribuido y matizado: "según ella", "habría", "lo acusan de", "se dice que". Solo se afirma en seco lo que el MATERIAL BASE da por hecho comprobado.
    Ejemplo: "le fue infiel" (afirmación) → "ella lo acusa de haberle sido infiel" (atribución).
    Esto NO baja el tono ni quita filo: la misma frase pega igual y deja de ser una acusación tuya.
 9. MENORES DE EDAD. Si la noticia involucra a un niño, niña o adolescente: NO se nombra (queda "su hija", "el menor", "la pequeña"), y se cuenta lo que HACEN LOS ADULTOS, nunca lo que se mira o se dice del menor. Prohibido describir su cuerpo, su aspecto o sus gestos, y prohibido el vocabulario de mirada o acecho ("morbosos", "acechaban", "cada parpadeo", "devorar con la mirada"). Una frase que junta a un menor con una mirada o un deseo ajeno no se escribe, ni siquiera para criticar a quien mira: el filtro de contenido de Gemini y el de TikTok no distinguen la intención, y bloquean el video.
@@ -200,12 +193,18 @@ REGLAS:
 };
 
 // El prompt maestro con el largo que le toca a ESTE canal. La regla 1 viaja como hueco
+// MANUAL DE ESTILO (estilo/manual-de-estilo.md, pedido de ella 2026-12-28): una sola fuente para cómo suenan los guiones.
+// Se manda entero al guionista; las líneas que empiezan con '>' son notas para quien edita.
+function manualDeEstilo() {
+  try { return require('fs').readFileSync(require('path').join(__dirname, 'estilo', 'manual-de-estilo.md'), 'utf8').split('\n').filter(l => !/^\s*>/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim(); }
+  catch { return ''; }
+}
 // (`{{LONGITUD}}`) en vez de estar escrita fija: los canales que todavía no monetizan publican
 // videos de 30-40 segundos para no gastar locución de más, y el resto sigue en 70 (ver largos.js).
 // Un solo prompt con un hueco, y no dos prompts, porque dos se desincronizan — es el bug que costó
 // una semana con la geometría del cartel.
 function promptGuion(objetivo) {
-  return PROMPTS.guion.replace('{{LONGITUD}}', largos.reglaDeLongitud(objetivo));
+  return PROMPTS.guion.replace('{{LONGITUD}}', largos.reglaDeLongitud(objetivo)) + '\n\nMANUAL DE ESTILO (obligatorio):\n' + manualDeEstilo();
 }
 
 // Un intento contra UN modelo, con reintentos internos por sobrecarga temporal.
@@ -866,7 +865,7 @@ ahí ni un dato: todo lo que cuentes sale del MATERIAL BASE de arriba, que es di
 REGLAS OBLIGATORIAS PARA NO PARECERTE:
 - Arranque distinto: prohibido abrir con la misma frase, con la misma idea de apertura o con el
   mismo dato.
-- Vocabulario distinto: prohibido reusar sus expresiones de farándula. Buscá otras.
+- Vocabulario distinto: prohibido reusar sus expresiones de farándula. Busca otras.
 - PROHIBIDO copiar cualquier tira de más de 4 palabras seguidas de ese guion.
 - Cierre distinto, con otra pregunta o tensión abierta.
 - Mismo largo, mismo ritmo, misma calidad. No es un resumen ni una segunda parte.`;
