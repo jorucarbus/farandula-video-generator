@@ -296,6 +296,15 @@ async function revisar(guion, cronica) {
       problemas = detectar(texto);
     }
 
+    // Repaso final de ideas repetidas (2026-12-28, video de Pablo en Chismex): la reescritura de otras frases puede volver
+    // a decir una idea que ya estaba. Se revisa el texto YA reescrito y se quita lo que repite (mismo tope que arriba).
+    if (texto !== guion) {
+      try {
+        const reps = (await auditarRepeticiones(texto)).slice(0, Math.max(0, Math.min(2, PARTIR(texto).length - 5)));
+        if (reps.length) { const q = aplicar(texto, reps, reps.map(p => ({ original: p.frase, nueva: '' }))); texto = q.texto; resultado.cambios.push(...q.cambios); if (q.aplicadas) console.log(`  ✂️ Ideas repetidas (repaso final): ${q.aplicadas} oración(es) quitada(s)`); }
+      } catch (e) { console.warn(`  ⚠️ No se pudo hacer el repaso final de ideas repetidas: ${e.message}`); }
+    }
+
     resultado.guion = texto;
     // Lo que quedó sin resolver se avisa tal cual: es lo que el usuario tiene que corregir a mano.
     for (const p of detectar(texto)) resultado.avisos.push(`"${p.frase}" — ${p.motivo}`);

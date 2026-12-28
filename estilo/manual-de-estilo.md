@@ -52,6 +52,13 @@ Nunca habla como un periódico, una novela, un abogado ni un locutor de noticias
 
 Tampoco uses frases de novela ni metáforas rebuscadas: "cruzar el umbral", "el eco de los escenarios", "la cruda realidad", "encender la mecha", "sacudir el avispero", "bajo la lupa", "en el marco de".
 
+## Cada frase dice algo nuevo
+
+- Mira el guion como un todo antes de entregarlo: cada frase tiene que sumar un dato, un paso de la historia o una reacción distinta.
+- Si una idea ya está dicha, no la vuelvas a decir con otras palabras. "Dijo que siguen recibiendo insultos" y después "el problema es que siguen recibiendo insultos" es la misma frase dos veces.
+- Tampoco repitas la misma valoración: "meses de críticas" y después "meses de odio" cansa.
+- Si te falta largo, busca otro dato del material o una reacción nueva; nunca rellenes repitiendo.
+
 ## Reacciones y conectores
 
 La narradora le habla al público y reacciona.
@@ -74,6 +81,8 @@ Son reacciones suyas, NUNCA datos nuevos: no inventan hechos, cifras ni lo que d
 
 - Antes: "Frente a esa quiebra operativa, Verónica tomó una decisión radical."
   Después: "Con esas cuentas, Verónica cerró todo."
+- Antes: "Dijo que todavía reciben insultos y cuestionamientos sobre lo que hacen juntos. ¿Pueden creerlo? Según Pablo, el problema es que siguen recibiendo insultos y cuestionamientos sobre su relación."
+  Después: "Dijo que todavía les llueven insultos por estar juntos. ¿Pueden creerlo?" (la idea va una sola vez)
 - Antes: "Trascendió que la pareja atraviesa una crisis."
   Después: "Dicen que la pareja anda mal."
 - Antes: "Posteriormente manifestó que se encuentra bien de salud."
