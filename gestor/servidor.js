@@ -211,8 +211,10 @@ app.post('/api/importar', (req, res) => { try { ok(res, G.importarDeSelector(Arr
 
 // ---------------------------------------------------------------- trabajos en segundo plano (uno a la vez: comparten GPU/CPU y la rotación de clips)
 // Dos carriles: 'ligero' (guion y carpetas: casi todo es Gemini y descargas) corre a la par del 'pesado' (voz, render, tomas, todo lo demás),
-// así tus guiones salen para aprobar aunque otro video se esté armando. Dentro de cada carril, uno a la vez.
-const trabajos = [], corriendoEn = { pesado: false, ligero: false }, hijos = new Map(); // hijos: id del trabajo → proceso del paso que corre (para «Parar»)
+// así tus guiones salen para aprobar aunque otro video se esté armando. Cupo por carril en CUPO (antes uno a la vez).
+// CARRIL_PESADO (2026-12-27): con la compresión en la RTX caben 2 videos pesados a la vez (antes 1). Contadores, no booleanos.
+const CUPO = { pesado: Math.max(1, Number(process.env.CARRIL_PESADO || 2)), ligero: Math.max(1, Number(process.env.CARRIL_LIGERO || 3)) }; // ligero: guiones (casi todo Gemini y descargas) de varios videos a la vez
+const trabajos = [], corriendoEn = { pesado: 0, ligero: 0 }, hijos = new Map(); // hijos: id del trabajo → proceso del paso que corre (para «Parar»)
 const FASES_LIGERAS = new Set(['Guion', 'Carpetas']);
 // una fase sin pasos (Distribución: solo espera tu aprobación) no hace trabajo: va por el carril ligero para no hacer fila detrás de un render
 const carrilDe = t => { const f = t.fases && t.fases.length > 1 && t.fases[t.fase]; return f && (FASES_LIGERAS.has(f.titulo) || !(f.pasos || []).length) ? 'ligero' : 'pesado'; };
@@ -245,10 +247,10 @@ function anotar(...partes) {
 // así otro video puede avanzar. Un trabajo sin fases (índice, rerender…) es una sola fase, como siempre.
 function encolar(titulo, pasos, extra = {}) { const t = { id: trabajos.reduce((m, x) => Math.max(m, x.id), 0) + 1, titulo, estado: 'en cola', log: '', creado: new Date().toISOString(), inicio: null, fin: null, pasos, fases: [{ titulo: 'Trabajo', pasos }], fase: 0, ...extra }; trabajos.push(t); guardarTrabajos(); bombear(); return t; }
 function bombear() {
-  for (const c of Object.keys(corriendoEn)) { if (corriendoEn[c]) continue; const t = trabajos.find(x => x.estado === 'en cola' && carrilDe(x) === c); if (t) correrTrabajo(t, c); }
+  for (const c of Object.keys(corriendoEn)) while (corriendoEn[c] < CUPO[c]) { const t = trabajos.find(x => x.estado === 'en cola' && carrilDe(x) === c); if (!t) break; correrTrabajo(t, c); }
 }
 async function correrTrabajo(t, carril) {
-  corriendoEn[carril] = true; CRONO.espera(t.id, `en cola (carril ${carril})`, t.desdeEstado || t.creado); t.estado = 'corriendo'; t.inicio = t.inicio || new Date().toISOString(); t.pausa = null; guardarTrabajos();
+  corriendoEn[carril]++; CRONO.espera(t.id, `en cola (carril ${carril})`, t.desdeEstado || t.creado); t.estado = 'corriendo'; t.inicio = t.inicio || new Date().toISOString(); t.pausa = null; guardarTrabajos();
   try {
     const f = t.fases[t.fase]; let fallo = false; t.etapa = f.titulo;
     for (const p of f.pasos) {
@@ -271,7 +273,7 @@ async function correrTrabajo(t, carril) {
   } catch (e) { t.estado = 'falló'; t.paso = null; t.log += String(e); }
   if (t.estado === 'listo' || t.estado === 'falló') { t.fin = new Date().toISOString(); try { const d = path.join(G.DM, 'gestor', 'logs'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `trabajo-${t.id}.log`), t.log); } catch { /* opcional */ } }
   t.desdeEstado = new Date().toISOString(); if (t.estado === 'por aprobar') CRONO.marca(t.id, `pausa: espera tu aprobación (${t.pausa})`); if (['listo', 'falló'].includes(t.estado)) CRONO.resumen(t.id);
-  corriendoEn[carril] = false; guardarTrabajos(); bombear();
+  corriendoEn[carril]--; guardarTrabajos(); bombear();
 }
 // Índice de una carpeta: baja de Drive lo que falte (temporal), mide calidad y rostros, etiqueta (opcional), guarda miniaturas y libera el disco (salvo carpetas recurrentes).
 function pasosDeIndice(carpeta, etiquetar, opcionalTraer) {
@@ -424,7 +426,7 @@ app.post('/api/atras', (req, res) => {
     guardarTrabajos(); if (a.pausa === 'guion') try { previaDeTrabajo(t, 'volviste al guion'); } catch { /* opcional */ } ok(res, { id: t.id, pausa: a.pausa });
   } catch (e) { mal(res, e); }
 });
-app.get('/api/salud', (req, res) => ok(res, { ok: true, corriendo: corriendoEn.pesado || corriendoEn.ligero, carriles: corriendoEn, trabajos: trabajos.length, pid: process.pid }));
+app.get('/api/salud', (req, res) => ok(res, { ok: true, corriendo: corriendoEn.pesado + corriendoEn.ligero > 0, carriles: corriendoEn, trabajos: trabajos.length, pid: process.pid }));
 
 // ---------------------------------------------------------------- aprobar el guion y las carpetas antes de gastar voz y render
 const leerJ = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };

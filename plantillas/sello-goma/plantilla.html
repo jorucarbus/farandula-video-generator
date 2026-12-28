@@ -20,6 +20,7 @@ window.armar = d => {
   document.body.style.setProperty('--rojo', d.colores.rojo);
   const pal = String(d.texto || 'Rumor sin confirmar').split(' '); $('.g').textContent = pal[0]; $('.p').textContent = pal.slice(1).join(' ');
   if (pal.length < 2) $('.p').remove();
+  $('.g').style.display = 'inline-block'; encajarAncho($('.g'), d.ancho - 300, 60); if (pal.length > 1) { $('.p').style.display = 'inline-block'; encajarAncho($('.p'), d.ancho - 300, 28); }
   const tl = gsap.timeline({ paused: true });
   tl.fromTo('.papel', { scale: 2.5, rotation: -2, opacity: 0 }, { scale: .94, rotation: -7, opacity: 1, duration: .16, ease: 'power3.in' })
     .to('.papel', { scale: 1, duration: .18, ease: 'back.out(3)' })

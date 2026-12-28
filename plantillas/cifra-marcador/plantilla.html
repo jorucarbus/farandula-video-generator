@@ -18,6 +18,7 @@ window.armar = d => {
   $('.fin').textContent = txt(v); $('.vivo').textContent = d.conteo === false ? txt(v) : '0';
   if (d.prefijo) $('.pre').textContent = d.prefijo; else $('.pre').remove();
   if (d.sufijo) $('.suf').textContent = d.sufijo; else $('.suf').remove();
+  { const fila = $('.fila'), num = $('.num'); let t = 210; fila.style.whiteSpace = 'nowrap'; while (fila.getBoundingClientRect().width > d.ancho - 260 && t > 70) { t -= 6; num.style.fontSize = t + 'px'; } } // cifras largas: la letra baja hasta caber (medido con el número final)
   const tl = gsap.timeline({ paused: true }), c = { x: 0 };
   tl.fromTo('.tarjeta', { scale: .5, opacity: 0, y: 40 }, { scale: 1, opacity: 1, y: 0, duration: .34, ease: 'back.out(1.9)' })
     .fromTo('.barra', { scaleX: 0 }, { scaleX: 1, duration: .4, ease: 'power3.out' }, .1);

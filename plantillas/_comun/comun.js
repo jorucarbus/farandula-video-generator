@@ -4,7 +4,11 @@ window.aclarar = (hex, k) => { const n = parseInt(hex.slice(1), 16), c = s => Ma
 window.$ = s => document.querySelector(s);
 window.numero = (v, agrupar) => (agrupar === false ? String(Math.round(v)) : Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.'));
 // Achica la letra de `el` hasta que su alto quepa en `maxAlto` (px) o llegue a `min` px.
-window.ajustar = (el, maxAlto, min = 22) => { let t = parseFloat(getComputedStyle(el).fontSize); while (el.scrollHeight > maxAlto && t > min) { t -= 2; el.style.fontSize = t + 'px'; } return t; };
+// también el ancho: una palabra larga (nowrap) en letra grande se salía del cuadro y se cortaba («RESULTADO» sin la S, 2026-12-27)
+const ancha = el => { const vw = document.documentElement.clientWidth - 24; return [...el.querySelectorAll('.pal')].some(w => w.offsetWidth > el.clientWidth + 1 || w.getBoundingClientRect().width > vw) || el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().width > vw; };
+// achica la letra de un elemento hasta que su ancho quepa en `max` px
+window.encajarAncho = (el, max, min = 24) => { if (!el) return; let t = parseFloat(getComputedStyle(el).fontSize); while (el.getBoundingClientRect().width > max && t > min) { t -= 2; el.style.fontSize = t + 'px'; } };
+window.ajustar = (el, maxAlto, min = 22) => { let t = parseFloat(getComputedStyle(el).fontSize); while ((el.scrollHeight > maxAlto || ancha(el)) && t > min) { t -= 2; el.style.fontSize = t + 'px'; } return t; };
 // Una línea: achica hasta 68 % y si aún no cabe, corta con puntos suspensivos.
 window.unaLinea = (el, maxAncho) => { const t0 = parseFloat(getComputedStyle(el).fontSize); let t = t0; el.style.whiteSpace = 'nowrap'; while (el.scrollWidth > maxAncho && t > t0 * 0.68) { t -= 1; el.style.fontSize = t + 'px'; } if (el.scrollWidth > maxAncho) { let s = el.textContent; while (s.length > 4 && el.scrollWidth > maxAncho) { s = s.slice(0, -1); el.textContent = s.trimEnd() + '…'; } } };
 window.esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);

@@ -16,7 +16,7 @@ window.armar = d => {
   document.body.style.setProperty('--rojo', d.colores.rojo);
   const its = (d.items || []).slice(0, 5), caja = $('.caja'), W = d.ancho - 60, x0 = 100, x1 = W - 100;
   if (d.titulo) $('.tit').textContent = d.titulo; else $('.tit').remove();
-  const ps = its.map((it, i) => { const p = document.createElement('div'); p.className = 'p ' + (i % 2 ? 'abajo' : 'arriba'); p.style.left = (x0 + (its.length > 1 ? (x1 - x0) * i / (its.length - 1) : (x1 - x0) / 2)) + 'px'; p.innerHTML = '<div class="o"></div><div class="e"></div>'; p.querySelector('.e').textContent = it.texto; caja.appendChild(p); unaLinea(p.querySelector('.e'), its.length > 3 ? 260 : 380); return p; });
+  const ps = its.map((it, i) => { const p = document.createElement('div'); p.className = 'p ' + (i % 2 ? 'abajo' : 'arriba'); p.style.left = (x0 + (its.length > 1 ? (x1 - x0) * i / (its.length - 1) : (x1 - x0) / 2)) + 'px'; p.innerHTML = '<div class="o"></div><div class="e"></div>'; p.querySelector('.e').textContent = it.texto; caja.appendChild(p); const paso = its.length > 1 ? (x1 - x0) / (its.length - 1) : W; unaLinea(p.querySelector('.e'), Math.min(its.length > 3 ? 260 : 380, (i % 2 ? paso * 2 : paso * 2) - 30, 2 * x0 - 10)); return p; }); // vecinos del mismo lado están a 2 pasos; en los extremos no pasar del borde
   const tl = gsap.timeline({ paused: true }), ts = its.map((it, i) => Number.isFinite(it.t) ? Math.max(.25, it.t) : .3 + i * .5);
   tl.fromTo('.caja', { y: 40, opacity: 0, scale: .94 }, { y: 0, opacity: 1, scale: 1, duration: .3, ease: 'back.out(1.6)' }, 0)
     .fromTo('.lleno', { scaleX: 0 }, { scaleX: 0, duration: .01 }, 0);

@@ -25,14 +25,14 @@ function estilos() {
 const PROMPT = (lista, errores = [], extra = { escena: false, recorrido: false }) => `Eres director de arte de videos verticales de farándula (chisme contado). Te paso el guion ya partido en frases numeradas.
 Elige de 3 a 5 MOMENTOS VISUALES: los instantes que más pesan en la historia (la revelación, el giro, la acusación, el golpe, el remate, la ironía).
 NO uno por frase: el resto del video queda limpio con la toma y los subtítulos. Nunca la frase 1. Nunca dos momentos en frases seguidas.
-En cada momento se escriben en pantalla con letras animadas 1 a 5 palabras COPIADAS TAL CUAL de esa frase (las palabras clave, sin cambiar ni agregar nada; puedes ponerlas en mayúsculas).
+En cada momento se escriben en pantalla con letras animadas 1 a 5 palabras (máximo 30 letras en total, para que quepan grandes) COPIADAS TAL CUAL de esa frase (las palabras clave, sin cambiar ni agregar nada; puedes ponerlas en mayúsculas).
 Estilos de letras (elige el que pegue con el tono de ESA frase; varía, no repitas el mismo estilo más de 2 veces):
 ${lista.map(e => `- ${e.id}: ${e.descripcion}`).join('\n')}
 Campos de cada momento:
 - "frase": número de la frase
 - "estilo": uno de la lista
 - "texto": las palabras literales
-- "cambio": SOLO con letras-tachado: la palabra literal de la misma frase que corrige a "texto" (ej. texto "amigas", cambio "rivales"); si no hay ese contraste en la frase, no uses letras-tachado
+- "cambio": SOLO con letras-tachado (máximo 16 letras): la palabra literal de la misma frase que corrige a "texto" (ej. texto "amigas", cambio "rivales"); si no hay ese contraste en la frase, no uses letras-tachado
 - "etiqueta": SOLO con letras-revela: una de ${ETIQUETAS.join(', ')}
 - "tono": uno de ${TONOS.join(', ')}
 - "ambiente": el lugar o clima de la historia en ese momento, uno de ${AMBIENTES.join(', ')}

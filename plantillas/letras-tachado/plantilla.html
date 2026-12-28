@@ -12,7 +12,7 @@ window.armar = d => {
   document.body.style.setProperty('--rojo', d.colores.rojo);
   const encoger = (el, max) => { el.style.whiteSpace = 'nowrap'; let t = parseFloat(getComputedStyle(el).fontSize); while (el.getBoundingClientRect().width > max && t > 40) { t -= 3; el.style.fontSize = t + 'px'; } };
   const tx = $('.tx'); tx.style.fontStyle = 'normal'; tx.textContent = d.texto || ''; encoger($('.a span'), d.ancho - 120);
-  const b = $('.b'); b.innerHTML = '<span class="bt"></span>'; $('.bt').textContent = d.cambio || ''; encoger($('.bt'), d.ancho - 80);
+  const b = $('.b'); b.innerHTML = '<span class="bt"></span>'; $('.bt').textContent = d.cambio || ''; encoger($('.bt'), d.ancho - 200);
   const tl = gsap.timeline({ paused: true });
   tl.fromTo('.a span', { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, ease: 'power3.out' }, 0)
     .fromTo('.raya', { scaleX: 0, transformOrigin: 'left center' }, { scaleX: 1, duration: 0.3, ease: 'power2.in' }, 0.45)

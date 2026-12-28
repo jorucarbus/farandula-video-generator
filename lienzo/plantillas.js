@@ -53,9 +53,33 @@ function iconoSvg(icono) {
 }
 const mtime = f => (fs.existsSync(f) ? fs.statSync(f).mtimeMs : 0);
 
+// LÍMITES DE TEXTO por tipo (protocolo de diseño, 2026-12-27): un texto más largo que esto no cabe con buena letra en su cuadro.
+// Se recorta por palabras enteras antes de grabar; scripts/revisar-plantillas.js comprueba que cada plantilla cabe en el límite.
+const LIMITES = {
+  letras: { texto: 30, cambio: 16, etiqueta: 14 }, insignia: { etiqueta: 18 }, sello: { texto: 26 }, urgente: { texto: 24 },
+  tiempo: { titulo: 22, items: 14 }, antes: { items: 30 }, lista: { titulo: 26, items: 42 }, lupa: { etiqueta: 18 },
+  retrato: { nombre: 22 }, polemica: { texto: 14 }, cita: { autor: 24 }, historia: { etiqueta: 30 }, escena: { etiqueta: 24 },
+  recorrido: { desde: 16, hasta: 16 }, vs: { nombreA: 14, nombreB: 14 }, mapa: { lugarNombre: 20 },
+};
+function recortar(t, max) {
+  t = String(t).trim(); if (t.length <= max) return t;
+  const ps = t.split(/\s+/); let r = ps[0];
+  for (const p of ps.slice(1)) { if ((r + ' ' + p).length > max) break; r += ' ' + p; }
+  return r.replace(/[,;:]+$/, '');
+}
+function aLimite(id, datos) {
+  const f = ficha(id), L = f && LIMITES[f.tipo]; if (!L) return datos; const d = { ...datos };
+  for (const [k, max] of Object.entries(L)) {
+    if (k === 'items' && Array.isArray(d.items)) d.items = d.items.map(i => (i && typeof i.texto === 'string' ? { ...i, texto: recortar(i.texto, max) } : i));
+    else if (k === 'lugarNombre' && d.lugar && typeof d.lugar.nombre === 'string') d.lugar = { ...d.lugar, nombre: recortar(d.lugar.nombre, max) };
+    else if (typeof d[k] === 'string') d[k] = recortar(d[k], max);
+  }
+  return d;
+}
+
 // Graba la entrada de una plantilla. escala = lado corto del video / 1080. Devuelve { dir, n, fps, ancho, alto }.
 async function grabar(id, datos = {}, { escala = 1, fps = 30 } = {}) {
-  const f = ficha(id); if (!f) throw new Error('plantilla desconocida: ' + id);
+  const f = ficha(id); if (!f) throw new Error('plantilla desconocida: ' + id); datos = aLimite(id, datos);
   const html = path.join(f.dir, 'plantilla.html'), comun = path.join(DIR, '_comun', 'base.css');
   const caja = { ancho: Math.round((datos.caja && datos.caja.ancho) || f.ancho), alto: Math.round((datos.caja && datos.caja.alto) || f.alto) };
   const clave = crypto.createHash('sha1').update(JSON.stringify([id, datos, escala, fps, caja, mtime(html), mtime(path.join(f.dir, 'ficha.json')), mtime(comun), mtime(path.join(DIR, '_comun', 'comun.js'))])).digest('hex').slice(0, 16);
@@ -114,4 +138,4 @@ function pieza({ id, datos = {}, cx = 0.5, cy = 0.5, t0, t1, eventos = null, flo
 }
 const acotar = x => Math.max(0, Math.min(1, x));
 
-module.exports = { fotosComoArchivo, catalogo, ficha, estados, estadoDe, fijarEstado, aprobadas, elegir, grabar, pieza, cerrarNavegador, DIR, CACHE };
+module.exports = { LIMITES, recortar, aLimite, fotosComoArchivo, catalogo, ficha, estados, estadoDe, fijarEstado, aprobadas, elegir, grabar, pieza, cerrarNavegador, DIR, CACHE };
