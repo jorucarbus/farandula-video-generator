@@ -53,3 +53,13 @@ test('solo adultos: sin confirmar la mayoría de edad no se usa ninguna toma ni 
   assert.equal(s().toma({ carpeta: 'Eva', id: 'a', ss: 0 }), null); assert.equal(s().toma({ carpeta: '_episodio-x', id: 'b', ss: 0 }), null); assert.equal(s().foto('Eva', {}, () => 1), null); assert.equal(usos, 0);
   P.guardar('Eva', { nivel: 'siempre', adulta: true }); assert.equal(s().toma({ carpeta: 'Eva', id: 'a', ss: 0 }).estado, 'normal'); P.guardar('Eva', { nivel: 'escote' }); assert.equal(P.de('Eva').adulta, true);
 });
+
+test('tope: una toma que ya salió cubierta no se vuelve a analizar y hay un límite total de rechazos', () => {
+  const P = require('../edl/proteccion'); let analisis = 0;
+  const s = P.crearSesion({ activas: ['X'], deCarpeta: () => ({ nivel: 'escote', modo: 'sticker', adulta: true }), proteger: () => { analisis++; return { estado: 'sticker', motivo: 'm' }; } });
+  const est = [];
+  for (let i = 0; i < 40; i++) { const r = s.toma({ carpeta: 'X', id: 't' + (i % 3), ruta: 'r', ss: i, centro: 0.5 }); est.push(r ? r.estado : null); }
+  assert.ok(est.filter(e => e === 'otra').length <= 10, 'rechazos: ' + est.filter(e => e === 'otra').length);
+  assert.ok(analisis <= est.filter(e => e === 'sticker').length + 10, 'analizó ' + analisis);
+  assert.ok(est.slice(-10).every(e => e === 'sticker'), 'después del límite se acepta: ' + est.slice(-10));
+});

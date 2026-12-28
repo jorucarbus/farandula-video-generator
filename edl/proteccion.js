@@ -63,7 +63,7 @@ function protegerToma({ carpeta, id, ruta, ss, centro = 0.5, nivel, modo, cambio
 // activas: carpetas del video. Las tomas «del episodio» se protegen con el nivel más estricto de esas personas (no se reconoce a nadie por su cara).
 function crearSesion({ activas = [], texto = '', log = () => {}, proteger = protegerToma, deCarpeta = de } = {}) {
   const prot = new Map(activas.map(c => [c, deCarpeta(c)]).filter(([, x]) => x)); if (!prot.size) return null;
-  const grave = GRAVE.test(texto), estricta = [...prot].sort((a, b) => (b[1].adulta === false) - (a[1].adulta === false) || (b[1].nivel === 'siempre') - (a[1].nivel === 'siempre'))[0], hechas = []; let seguidas = 0, saltadas = 0, tapadas = 0, vistas = 0;
+  const grave = GRAVE.test(texto), estricta = [...prot].sort((a, b) => (b[1].adulta === false) - (a[1].adulta === false) || (b[1].nivel === 'siempre') - (a[1].nivel === 'siempre'))[0], hechas = []; let seguidas = 0, saltadas = 0, tapadas = 0, vistas = 0, rechazos = 0; const yaTapadas = new Set(); // rechazos: tope total; si casi todo el material pide gato, se acepta (antes re-analizaba las mismas tomas, 35 s cada una)
   log(`PROTECCIÓN: ${[...prot].map(([c, x]) => `${c} (${x.nivel === 'siempre' ? 'siempre que se vea el pecho' : 'solo si hay escote'}, ${grave ? 'difuminado: noticia grave' : x.modo})`).join(', ')}`);
   const para = c => (prot.has(c) ? [c, prot.get(c)] : /^_episodio-/.test(c || '') ? estricta : null);
   return {
@@ -72,12 +72,14 @@ function crearSesion({ activas = [], texto = '', log = () => {}, proteger = prot
     toma({ carpeta, id, ruta, ss, centro, tarjeta = false, clave = null }) { // tarjeta: un mapa o dato tapa la parte baja; el encuadre cerrado dejaría la boca debajo
       const p = para(carpeta); if (!p) { seguidas = 0; return undefined; }
       const cambio = (p[1].tomas || {})[id] || null; if (p[1].adulta === false) { hechas.push({ carpeta, id, ss: +ss.toFixed(2), estado: 'descartada', motivo: SIN_EDAD, jpg: null }); log(`  toma ${id}: descartada (${SIN_EDAD})`); return null; }
-      const pide = { ...(clave ? { clave } : {}), carpeta: p[0], id, ruta, ss, centro, nivel: p[1].nivel === 'escote' && tuvoEscote(p[0], id) ? 'siempre' : p[1].nivel, modo: grave ? 'blur' : p[1].modo, cambio: grave && cambio === 'sticker' ? 'blur' : cambio }; let r = proteger(pide);
+      const pide = { ...(clave ? { clave } : {}), carpeta: p[0], id, ruta, ss, centro, nivel: p[1].nivel === 'escote' && tuvoEscote(p[0], id) ? 'siempre' : p[1].nivel, modo: grave ? 'blur' : p[1].modo, cambio: grave && cambio === 'sticker' ? 'blur' : cambio }; const tope = () => tapadas + 1 > Math.ceil((vistas + 1) / 3) && saltadas < 6 && rechazos < 10;
+      if (!cambio && yaTapadas.has(id) && tope()) { saltadas++; rechazos++; log(`  toma ${id}: ya salió cubierta, se busca una limpia (sin volver a analizarla)`); return { estado: 'otra' }; }
+      let r = proteger(pide);
       if (tarjeta && r.estado === 'cerca') { const x = proteger({ ...pide, cubrir: true }); if (['sticker', 'blur'].includes(x.estado)) r = x; }
-      const tapada = ['sticker', 'blur'].includes(r.estado);
-      if (tapada && p[1].nivel === 'escote' && !cambio && seguidas >= 3 && saltadas < 4) { saltadas++; log(`  toma ${id}: ya van 3 cubiertas seguidas, se busca otra`); return { estado: 'otra' }; }
+      const tapada = ['sticker', 'blur'].includes(r.estado); if (tapada) yaTapadas.add(id);
+      if (tapada && p[1].nivel === 'escote' && !cambio && seguidas >= 3 && saltadas < 4 && rechazos < 10) { saltadas++; rechazos++; log(`  toma ${id}: ya van 3 cubiertas seguidas, se busca otra`); return { estado: 'otra' }; }
       // tope (pedido de ella, 2026-12-27: el video parecía del gatito): a lo más 1 de cada 3 tomas cubierta; si hay otra toma limpia, va esa
-      if (tapada && !cambio && tapadas + 1 > Math.ceil((vistas + 1) / 3) && saltadas < 6) { saltadas++; log(`  toma ${id}: ya hay ${tapadas} cubiertas de ${vistas}, se busca una limpia`); return { estado: 'otra' }; }
+      if (tapada && !cambio && tope()) { saltadas++; rechazos++; log(`  toma ${id}: ya hay ${tapadas} cubiertas de ${vistas}, se busca una limpia`); return { estado: 'otra' }; }
       if (r.estado !== 'descartada') { vistas++; if (tapada) tapadas++; }
       saltadas = 0; if (r.estado !== 'descartada') seguidas = tapada ? seguidas + 1 : 0;
       hechas.push({ carpeta, id, ss: +ss.toFixed(2), estado: r.estado, motivo: r.motivo, jpg: r.jpg && fs.existsSync(r.jpg) ? path.relative(CACHE, r.jpg).replace(/\\/g, '/') : null }); log(`  toma ${id}: ${r.estado} (${r.motivo})`);
